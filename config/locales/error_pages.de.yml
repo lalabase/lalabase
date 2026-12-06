@@ -1,5 +1,5 @@
 de:
-  # The four static error pages in public/, written by script/error_pages
+  # The static error pages in public/, written by script/error_pages
   # (Lalabase::ErrorPages). Each page shows German and English one below the
   # other: a static file cannot know the visitor's language. Change a text here,
   # then run the script; spec/architecture/public_error_pages_spec.rb is red until
@@ -22,3 +22,7 @@ de:
       title: Browser zu alt
       heading: Dieser Browser ist zu alt.
       text: Die Anwendung braucht eine aktuelle Version von Chrome, Edge, Firefox oder Safari. Bitte aktualisiere deinen Browser oder öffne die Seite in einem anderen.
+    too_large:
+      title: Anfrage zu groß
+      heading: Die Anfrage ist zu groß.
+      text: Eine Datei darf höchstens %{file_mb} MB groß sein, alles, was mit einem Mal gespeichert wird, höchstens %{request_mb} MB. Gehe zurück und hänge weniger oder kleinere Dateien an.

@@ -26,6 +26,8 @@
 #  fk_rails_...  (ticket_id => tickets.id)
 #
 class TicketDocument < ApplicationRecord
+  include AttachedFileLimit
+
   acts_as_tenant(:organisation)
   has_one_attached :ticket_document_file
   belongs_to :ticket, touch: true
@@ -33,6 +35,7 @@ class TicketDocument < ApplicationRecord
   has_many :fragments, as: :fragmentable, dependent: :destroy
 
   validates :ticket_document_file, presence: true
+  limits_attached_file :ticket_document_file
 
   # The file's name, asked by everything that has to NAME this document (the RAG
   # prompt label). Here rather than at the call sites so no consumer reaches through

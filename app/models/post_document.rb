@@ -21,6 +21,8 @@
 #
 
 class PostDocument < ApplicationRecord
+  include AttachedFileLimit
+
   acts_as_tenant(:organisation)
   has_one_attached :post_document_file
   belongs_to :post, touch: true
@@ -33,4 +35,5 @@ class PostDocument < ApplicationRecord
   end
 
   validates :post_document_file, presence: true
+  limits_attached_file :post_document_file
 end

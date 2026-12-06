@@ -14,9 +14,12 @@ module Lalabase
   #
   # Each layer asks here at its own point:
   #   Lalabase::UploadBodyLimit  the whole body, before anything parses it
+  #   AttachedFileLimit          each file, when a record attaches it (the floor for
+  #                              every writer, not only the doors)
   #
   # Not bounded here, each with a rule of its own: the codebase import (its archive
-  # goes through the direct upload endpoint, DirectUploadsGuard), rich-text embeds
+  # goes through the direct upload endpoint, DirectUploadsGuard, and its files reach
+  # the validator as :archive_import, see FILE_ORIGINS), rich-text embeds
   # (RichTextEmbeds), profile pictures (UserAvatar), contract documents
   # (AiCredentialDocument) and the public demo (Lalabase::Demo, which is stricter).
   #
@@ -24,7 +27,8 @@ module Lalabase
   # once against the sizes of the stored files (ActiveStorage::Blob byte_size of the
   # three carriers); every refusal is logged with its numbers for the same reason.
   #
-  # Guard: spec/lib/lalabase/upload_limits_spec.rb.
+  # Guards: spec/lib/lalabase/upload_limits_spec.rb (the numbers as decided),
+  # spec/architecture/upload_limits_single_owner_spec.rb (nobody else spells them).
   module UploadLimits
     # Largest single file a ticket, a comment or a document version takes.
     MAX_FILE_BYTES = 50.megabytes
@@ -44,10 +48,28 @@ module Lalabase
     # for them), so this is also what one save of a browser may carry.
     MAX_REQUEST_BYTES = (2 * MAX_FILE_BYTES) + NON_FILE_ALLOWANCE_BYTES
 
+    # Where the file a record attaches comes from, and so whether a limit holds it.
+    # A person's upload (the default) is held to MAX_FILE_BYTES. Not held:
+    #   :archive_import  the codebase import, whose archive is bounded at the direct
+    #                    upload endpoint; the limits of its contents are a plan of their
+    #                    own (CodebaseImport::UploadAssignmentService)
+    #   :stock           a maintenance task that rewrites a file already stored, which
+    #                    was taken before these limits (BmpAttachmentConversion)
+    FILE_ORIGINS = %i[upload archive_import stock].freeze
+    UNBOUNDED_ORIGINS = %i[archive_import stock].freeze
+
     # Name of the event every refusal is announced with, whichever layer refused.
     EVENT = 'refusal.upload_limits'
 
     module_function
+
+    # The largest file a record takes from this origin, nil where none is set. An
+    # unknown origin raises: a misspelt exception must not turn into no limit.
+    def max_file_bytes(origin = :upload)
+      raise ArgumentError, "unknown file origin #{origin.inspect}" unless FILE_ORIGINS.include?(origin)
+
+      MAX_FILE_BYTES unless UNBOUNDED_ORIGINS.include?(origin)
+    end
 
     # A number of bytes as the refusal texts name it, in whole megabytes.
     def megabytes(bytes)

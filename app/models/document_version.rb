@@ -37,6 +37,7 @@
 
 class DocumentVersion < ApplicationRecord
   include ActionView::RecordIdentifier
+  include AttachedFileLimit
 
   # Multi-tenant support
   acts_as_tenant(:organisation)
@@ -61,6 +62,7 @@ class DocumentVersion < ApplicationRecord
   # Validations
   validates :title, presence: true
   validates :document_version_file, presence: true
+  limits_attached_file :document_version_file
   # v1, v2, ... per document (doc/dokumentansicht_plan.md, S1): assigned by the
   # actors on create (Document#next_version_number), by documents:number_versions
   # for the stock. Nil is allowed until that task has run; the unique index

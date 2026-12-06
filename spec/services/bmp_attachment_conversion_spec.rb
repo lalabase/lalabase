@@ -74,6 +74,17 @@ RSpec.describe BmpAttachmentConversion do
       expect(blob.download[0, 8].unpack1('H*')).to eq('89504e470d0a1a0a') # PNG signature
     end
 
+    # The BMP was stored before the upload limit existed; its PNG is no new upload
+    # (Lalabase::UploadLimits, :stock) and must not leave the BMP in place.
+    it 'replaces a file above the upload limit as well' do
+      document = bmp_document
+      stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 1)
+
+      described_class.call(dry_run: false, backup_dir: backup_dir.to_s)
+
+      expect(document.reload.post_document_file.blob.content_type).to eq('image/png')
+    end
+
     it 'keeps the original file in the backup directory' do
       bmp_document
 

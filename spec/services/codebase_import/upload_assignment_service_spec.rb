@@ -90,6 +90,15 @@ RSpec.describe CodebaseImport::UploadAssignmentService, :ci_guard do
         expect(post_document.create_embeddings).to be false
       end
 
+      # Not a person's upload: the files of an archive are not held to the upload limit
+      # (Lalabase::UploadLimits, :archive_import). Their limits come with the import's own plan.
+      it 'attaches a file above the upload limit, as the import of an archive' do
+        stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 1)
+
+        expect { service.call }.to change(PostDocument, :count).by(1)
+        expect(PostDocument.last.post_document_file.byte_size).to be > 1
+      end
+
       it 'creates a CodebaseUpload tracking record' do
         expect { service.call }.to change(CodebaseUpload, :count).by(1)
 

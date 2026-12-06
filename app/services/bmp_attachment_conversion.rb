@@ -117,7 +117,9 @@ class BmpAttachmentConversion
     backup_dir.join("#{blob.key}_#{blob.filename.sanitized}").binwrite(data)
   end
 
+  # The file was taken before the upload limit existed; its PNG is not a new upload.
   def replace(record, blob, png)
+    record.file_origin = :stock
     record.post_document_file.attach(
       io: StringIO.new(png),
       filename: "#{blob.filename.base}#{TARGET_EXTENSION}",

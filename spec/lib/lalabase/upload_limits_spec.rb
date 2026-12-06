@@ -21,6 +21,14 @@ RSpec.describe Lalabase::UploadLimits do
     expect(described_class::MAX_REQUEST_BYTES).to eq(116 * 1024 * 1024)
   end
 
+  it 'holds an upload to the file limit and leaves the import of an archive and a stock rewrite unbounded' do
+    expect(described_class.max_file_bytes).to eq(described_class::MAX_FILE_BYTES)
+    expect(described_class.max_file_bytes(:upload)).to eq(described_class::MAX_FILE_BYTES)
+    expect(described_class.max_file_bytes(:archive_import)).to be_nil
+    expect(described_class.max_file_bytes(:stock)).to be_nil
+    expect { described_class.max_file_bytes(:import) }.to raise_error(ArgumentError, /unknown file origin/)
+  end
+
   it 'names a size in whole megabytes, rounded up so a refusal never names less than it refused' do
     expect(described_class.megabytes(50 * 1024 * 1024)).to eq(50)
     expect(described_class.megabytes((50 * 1024 * 1024) + 1)).to eq(51)

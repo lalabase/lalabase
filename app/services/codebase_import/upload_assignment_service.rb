@@ -332,6 +332,9 @@ class CodebaseImport::UploadAssignmentService
       organisation: @organisation,
       create_embeddings: false # No embeddings for import attachments
     )
+    # Not a person's upload: the archive is bounded at the direct upload endpoint, the
+    # files inside it are not held to the upload limit (Lalabase::UploadLimits).
+    post_document.file_origin = :archive_import
 
     # Read file content into memory to avoid stream issues
     file_content = File.read(file_path, mode: 'rb')

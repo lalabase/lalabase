@@ -2,6 +2,14 @@
 en:
   activerecord:
     attributes:
+      # The file of a ticket, a comment and a document version: the subject of
+      # their refusals ("File is too large ...").
+      document_version:
+        document_version_file: "File"
+      post_document:
+        post_document_file: "File"
+      ticket_document:
+        ticket_document_file: "File"
       invitation:
         locale: "Language of the invitation"
       # The subject of the sentences under errors.models.permission.attributes.allowed.

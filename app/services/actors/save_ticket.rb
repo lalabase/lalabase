@@ -10,10 +10,14 @@
 # The two cohesive side-effect blocks live in their own collaborators:
 # TicketDocumentSync (pure DB step, returns created docs so this actor schedules
 # their processing jobs) and TicketAssignmentSync (assignee delta + subscriptions
-# + activity tracking). The actor orchestrates: ticket write, then the syncs.
+# + activity tracking). The actor orchestrates: the check of the files, the ticket
+# write, then the syncs.
 
 module Actors
   class SaveTicket < BaseActor
+    # Keys of the form that are no attributes of the ticket: synced after its write.
+    SYNCED_KEYS = %i[assignee_ids ticket_document_files remove_document_ids].freeze
+
     def initialize(project:, params:, current_user:, id: nil)
       super()
       @project = project
@@ -31,11 +35,12 @@ module Actors
         with_actor_context do
           assignee_ids = nil
           is_new_ticket = !@ticket.persisted?
+          files = checked_files
 
           ActiveRecord::Base.transaction do
             if check_current_user
               assignee_ids = @ticket_params[:assignee_ids]
-              ticket_params_without_assignees = @ticket_params.except(:assignee_ids, :ticket_document_files, :remove_document_ids)
+              ticket_params_without_assignees = @ticket_params.except(*SYNCED_KEYS)
 
               if @ticket.id.present?
                 @ticket.updater = @current_user
@@ -50,7 +55,7 @@ module Actors
 
           # Side-effects run after the ticket transaction has committed.
           enqueue_embedding_processing if @ticket.create_embeddings?
-          sync_documents
+          sync_documents(files)
           TicketAssignmentSync.call(ticket: @ticket, assignee_ids: assignee_ids, is_new_ticket: is_new_ticket) if assignee_ids
 
           success(@ticket)
@@ -67,13 +72,24 @@ module Actors
       true
     end
 
+    # The files are stored after the ticket commits, so they are checked before it is
+    # written (FileUploads::Batch): a refusal after the commit left a saved ticket that the
+    # person created a second time. A refusal shows the form as it was sent: its values
+    # go onto the record, unsaved, as a failed validation leaves them.
+    def checked_files
+      FileUploads::Batch.call(context: :ticket, files: @ticket_params[:ticket_document_files])
+    rescue FileUploads::Batch::Refused
+      @ticket.assign_attributes(@ticket_params.except(*SYNCED_KEYS))
+      raise
+    end
+
     # TicketDocumentSync is a pure DB step that returns the documents it created;
     # the actor owns the post-commit job enqueue (guard-checked boundary).
-    def sync_documents
+    def sync_documents(files)
       created = TicketDocumentSync.call(
         ticket: @ticket,
         remove_document_ids: @ticket_params[:remove_document_ids],
-        document_files: @ticket_params[:ticket_document_files]
+        document_files: files
       )
       created.each { |td| enqueue_after_commit { TicketDocumentProcessingJob.perform_later(td) } }
     end
@@ -86,7 +102,7 @@ module Actors
       find_or_build(
         Ticket.where(organisation: project.organisation),
         id,
-        ticket_params.except(:assignee_ids, :ticket_document_files, :remove_document_ids),
+        ticket_params.except(*SYNCED_KEYS),
         build_scope: project.tickets
       )
     end

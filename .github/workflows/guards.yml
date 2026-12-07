@@ -389,6 +389,8 @@ jobs:
           spec/requests/api/auth/v1/body_limit_spec.rb
           spec/requests/upload_body_limit_spec.rb
           spec/lib/lalabase/upload_body_limit_spec.rb
+          spec/requests/upload_batch_spec.rb
+          spec/services/file_uploads/batch_spec.rb
           spec/requests/api/v1/app_session_spec.rb
           spec/services/app_sessions/authentication_spec.rb
           spec/services/actors/create_app_session_spec.rb

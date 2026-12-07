@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class Organisations::PostsController < Organisations::BaseController
+  # Failures whose text names what the person can change; FileUploads::Batch's and a validation's.
+  SHOWN_FAILURES = %i[too_many_files file_too_large validation_failed].freeze
+
   include ProjectController
   include TicketListColumns
 
@@ -32,8 +35,7 @@ class Organisations::PostsController < Organisations::BaseController
   def create
     authorize Post.new(ticket: @ticket), :create?
 
-    service = PostUpdateService.new(@ticket, post_params, nil, current_user, params)
-    result = service.call
+    result = PostUpdateService.call(ticket: @ticket, params: post_params, files: post_files, current_user: current_user)
     @post = result.resource
 
     if result.success?
@@ -121,15 +123,7 @@ class Organisations::PostsController < Organisations::BaseController
         end
       end
     else
-      @post ||= @ticket.posts.build(post_params)
-
-      if result.errors.present?
-        result.errors.each do |error|
-          @post.errors.add(:base, error)
-        end
-      end
-
-      redirect_to organisation_project_ticket_path(@current_organisation, @project, @ticket), alert: t('flash.posts.create_error')
+      respond_after_failed_save(result, t('flash.posts.create_error'))
     end
   end
 
@@ -163,8 +157,8 @@ class Organisations::PostsController < Organisations::BaseController
   def update
     authorize @post, :update?
 
-    service = PostUpdateService.new(@ticket, post_params, params[:id], current_user, params)
-    result = service.call
+    result = PostUpdateService.call(ticket: @ticket, params: post_params, id: params[:id], files: post_files,
+                                    current_user: current_user)
     @post = result.resource
 
     if result.success?
@@ -207,15 +201,7 @@ class Organisations::PostsController < Organisations::BaseController
         format.html { redirect_to organisation_project_ticket_path(@current_organisation, @ticket.project, @ticket) }
       end
     else
-      @post ||= @ticket.posts.find(params[:id])
-
-      if result.errors.present?
-        result.errors.each do |error|
-          @post.errors.add(:base, error)
-        end
-      end
-
-      render :edit, status: :unprocessable_entity
+      respond_after_failed_save(result, t('flash.posts.update_error'))
     end
   end
 
@@ -282,16 +268,39 @@ class Organisations::PostsController < Organisations::BaseController
   end
 
   def post_params
-    params_to_process = params.require(:post).permit(
+    permitted_post.except(:post_document_files)
+  end
+
+  # The files of the comment, as a list: permit drops a value of another shape.
+  def post_files
+    permitted_post[:post_document_files]
+  end
+
+  def permitted_post
+    @permitted_post ||= params.require(:post).permit(
       :content,
       :is_private,
       post_documents_attributes: %i[id post_document_file _destroy],
       post_document_files: []
     )
+  end
 
-    params_to_process.delete(:post_document_files)
+  # A failed save answers with its reason where the person can act on it (a file too
+  # many or too large, a validation), with the general text otherwise (never an
+  # exception's message). A Turbo form stays as it was, with what was typed and chosen,
+  # and the reason comes as a flash; a page without Turbo goes back to the ticket.
+  # Until 2026-12-07 a failed comment redirected (the text was gone) and a failed edit
+  # rendered a template that does not exist.
+  def respond_after_failed_save(result, general)
+    alert = result.code.in?(SHOWN_FAILURES) ? result.errors.to_sentence : general
 
-    params_to_process
+    respond_to do |format|
+      format.turbo_stream do
+        render turbo_stream: turbo_stream.prepend('flash', partial: 'layouts/flash', locals: { flash: { alert: alert } }),
+               status: :unprocessable_content
+      end
+      format.html { redirect_to organisation_project_ticket_path(@current_organisation, @project, @ticket), alert: alert }
+    end
   end
 
   # Best-effort status quick-change while commenting. Shares Actors::ApplyTicketChanges

@@ -205,6 +205,7 @@ en:
       created: "Post was successfully created."
       deleted: "Post was successfully deleted."
       create_error: "Post could not be created."
+      update_error: "Post could not be saved."
       no_create_permission: "You do not have permission to create posts."
       no_edit_permission: "You do not have permission to edit posts."
       no_delete_permission: "You do not have permission to delete posts."

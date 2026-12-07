@@ -1,13 +1,18 @@
 # frozen_string_literal: true
 
 # app/services/actors/save_post_documents.rb
+#
+# Stores the files of a comment, one PostDocument each, and schedules their
+# processing. Called by PostUpdateService inside the transaction of the post, after
+# FileUploads::Batch has checked the files: create! raises for a file its model
+# refuses, so the files are stored all or none, and the post with them.
 
 module Actors
   class SavePostDocuments < BaseActor
-    def initialize(post:, params:)
+    def initialize(post:, files:)
       super()
       @post = post
-      @post_document_params = params
+      @files = files
       @new_post_documents = []
     end
 
@@ -18,26 +23,15 @@ module Actors
     end
 
     def perform
-      @new_post_documents = create_post_documents(@post, @post_document_params)
+      @new_post_documents = @files.compact_blank.map do |file|
+        PostDocument.create!(post: @post, post_document_file: file)
+      end
     end
 
     def enqueue_jobs
       @new_post_documents.each do |post_document|
         enqueue_after_commit { PostDocumentProcessingJob.perform_later(post_document) }
       end
-    end
-
-    private
-
-    def create_post_documents(post, params)
-      new_post_documents = []
-      params[:post][:post_document_files]&.each do |file|
-          if file.present?
-            post_document = PostDocument.create(post: post, post_document_file: file)
-            new_post_documents << post_document
-          end
-        end
-      new_post_documents
     end
   end
 end

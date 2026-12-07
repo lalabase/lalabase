@@ -617,6 +617,7 @@ class Organisations::TicketsController < Organisations::BaseController
     else
       # Authorize the ticket even on failure for Pundit
       authorize @ticket
+      show_actor_errors(result)
 
       respond_to do |format|
         format.turbo_stream do
@@ -728,6 +729,7 @@ class Organisations::TicketsController < Organisations::BaseController
         format.html { redirect_to organisation_project_tickets_path(@current_organisation, @project, ticket_id: @ticket.id), notice: t('flash.tickets.updated') }
       end
     else
+      show_actor_errors(result)
       respond_to do |format|
         format.turbo_stream { render :update }
         format.html do
@@ -972,6 +974,16 @@ class Organisations::TicketsController < Organisations::BaseController
   end
 
   private
+
+  # The writing surface shows the ticket's errors. A failure the actor raised (a refused
+  # file, files not saved after the ticket) carries its text in the result instead;
+  # until then the surface came back without a word, and an update answered as saved.
+  # Never the text of an unexpected error: that is an exception's message.
+  def show_actor_errors(result)
+    return if @ticket.errors.any? || result.code == :internal_error
+
+    result.errors.each { |message| @ticket.errors.add(:base, message) }
+  end
 
   # The registry's two shapes (Tickets::Changes), told apart by the parameters:
   # a single field takes a value, or a clear when the value is null; a

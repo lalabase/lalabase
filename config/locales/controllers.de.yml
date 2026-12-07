@@ -209,6 +209,7 @@ de:
       created: "Post wurde erfolgreich erstellt."
       deleted: "Beitrag wurde erfolgreich gelöscht."
       create_error: "Post konnte nicht erstellt werden."
+      update_error: "Beitrag konnte nicht gespeichert werden."
       no_create_permission: "Sie haben keine Berechtigung, Beiträge zu erstellen."
       no_edit_permission: "Sie haben keine Berechtigung, Beiträge zu bearbeiten."
       no_delete_permission: "Sie haben keine Berechtigung, Beiträge zu löschen."

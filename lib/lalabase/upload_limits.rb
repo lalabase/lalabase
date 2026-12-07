@@ -14,6 +14,8 @@ module Lalabase
   #
   # Each layer asks here at its own point:
   #   Lalabase::UploadBodyLimit  the whole body, before anything parses it
+  #   FileUploads::Batch         the files of one request, before anything is written:
+  #                              how many, and each one's size; one over refuses all
   #   AttachedFileLimit          each file, when a record attaches it (the floor for
   #                              every writer, not only the doors)
   #

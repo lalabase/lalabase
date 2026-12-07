@@ -21,6 +21,9 @@ module Actors
     end
 
     def perform
+      # Before the lock: a refused file waits for nobody (FileUploads::Batch).
+      FileUploads::Batch.call(context: :document, files: [@document_version_params['document_version_file']])
+
       # The document's row lock serialises everything that reads or assigns a
       # version number of this document: a second upload at the same moment, and
       # the stock's numbering (Documents::NumberVersions takes the same lock).

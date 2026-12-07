@@ -285,6 +285,11 @@ de:
     file_uploads:
       refusals:
         body_too_large: "Nichts gespeichert: Eine Datei darf höchstens %{file_mb} MB groß sein, alles zusammen höchstens %{request_mb} MB."
+        too_many_files:
+          one: "Nichts gespeichert: Nur eine Datei auf einmal, gewählt waren %{chosen}."
+          other: "Nichts gespeichert: Höchstens %{count} Dateien auf einmal, gewählt waren %{chosen}."
+        file_too_large: "Nichts gespeichert: %{filename} ist %{size_mb} MB groß, eine Datei darf höchstens %{max} MB groß sein."
+        files_not_saved: "Ticket gespeichert, die Dateien nicht: %{reason}"
     post_update:
       unexpected_error: "Unerwarteter Fehler: %{error}"
     # The refusals of a comment written through a token (Posts::Comment), as

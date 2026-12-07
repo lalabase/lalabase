@@ -139,7 +139,8 @@ class Organisations::DocumentsController < Organisations::BaseController
   def update
     authorize @document
 
-    result = Actors::SaveDocument.call(project: @project, params: document_params, id: @document.id, current_user: current_user)
+    result = Actors::SaveDocument.call(project: @project, params: document_update_params, id: @document.id,
+                                       current_user: current_user)
 
     if result.success?
       respond_after_successfull_save(@project, @document)
@@ -519,10 +520,21 @@ class Organisations::DocumentsController < Organisations::BaseController
     apply_sorting(search_query || query)
   end
 
+  # The params of a create: the first version comes nested (index '0' of the form's
+  # fields_for), Actors::SaveDocument builds it and FileUploads::Batch counts every file
+  # of the nested versions.
   def document_params
     # No create_embeddings on either level: indexing is automatic since
     # doc/notizen_immer_indexiert_plan.md; the summary stays a choice.
     params.require(:document).permit(:title, :description, :tag_list, document_versions_attributes: %i[document_version_file create_summary title description])
+  end
+
+  # An update changes the document, never its versions: a new version goes through
+  # create_version (Actors::SaveDocumentVersion: its number, the document's lock, the
+  # check of its file). The edit form sends no version; until 2026-12-07 the nested
+  # attributes of an update created versions past all three.
+  def document_update_params
+    params.require(:document).permit(:title, :description, :tag_list)
   end
 
   def version_params

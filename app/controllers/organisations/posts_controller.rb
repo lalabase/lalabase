@@ -276,11 +276,15 @@ class Organisations::PostsController < Organisations::BaseController
     permitted_post[:post_document_files]
   end
 
+  # The nested documents take an id and _destroy, the remove box of the edit form, and
+  # no file: a new file comes through post_document_files, where FileUploads::Batch
+  # checks it. Until 2026-12-07 a file in the nested attributes was stored past that
+  # check and without its processing job.
   def permitted_post
     @permitted_post ||= params.require(:post).permit(
       :content,
       :is_private,
-      post_documents_attributes: %i[id post_document_file _destroy],
+      post_documents_attributes: %i[id _destroy],
       post_document_files: []
     )
   end

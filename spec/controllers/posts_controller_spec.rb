@@ -109,7 +109,9 @@ RSpec.describe Organisations::PostsController, type: :controller do
 
         # Verify permitted parameters
         expect(result.to_h).to include('content' => 'Test content')
-        expect(result.to_h).to include('post_documents_attributes')
+        # The nested documents keep the remove box and lose the file: a new file
+        # comes through post_document_files, where its check stands.
+        expect(result.to_h['post_documents_attributes']).to eq('0' => { 'id' => 1, '_destroy' => '0' })
 
         # Verify post_document_files is removed (as per the controller code)
         expect(result.to_h).not_to include('post_document_files')

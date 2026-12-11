@@ -8,9 +8,8 @@ require 'rails_helper'
 # Type:  Request spec.
 # Why:   a conversation row is read only as far as its reader was shown, and only
 #        Actors::MarkConversationRead knows what was shown. The address of a row shows
-#        no message, so it must not read the row: with conversations switched off (as
-#        here) it leads to the organisation's inbox, switched on to the conversation,
-#        whose page says what it showed (spec/requests/organisations/conversations_spec.rb,
+#        no message, so it must not read the row: it leads to the conversation, whose
+#        page says what it showed (spec/requests/organisations/conversations_spec.rb,
 #        "from the inbox"). Rows about other things still read as before.
 RSpec.describe 'Opening a conversation row', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
@@ -30,7 +29,7 @@ RSpec.describe 'Opening a conversation row', :ci_guard, type: :request do
     Prosopite.resume
   end
 
-  it 'leaves the row unread and leads to the start page' do
+  it 'leaves the row unread and leads to the conversation' do
     row, conversation = conversation_notification_row(organisation: organisation, recipient: reader, author: author)
     expect(row.notifiable).to eq(conversation)
     expect(row.reload.state).to eq('queued')
@@ -38,7 +37,7 @@ RSpec.describe 'Opening a conversation row', :ci_guard, type: :request do
     get open_organisation_notification_path(organisation, row)
 
     expect(response).to have_http_status(:see_other)
-    expect(response.location).not_to include(conversation.id)
+    expect(response.location).to eq("http://www.example.com#{organisation_conversations_path(organisation, conversation: conversation.id)}")
     expect(row.reload.state).to eq('queued')
     expect(row.read_at).to be_nil
   end

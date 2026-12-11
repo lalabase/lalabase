@@ -165,31 +165,18 @@ Mobile full-list requests retain their page number; the existing
 desktop page-1 redirect remains. Ticket and Post streams must handle mobile
 list rows as well as table rows.
 
-## Conversations behind their switch: `ConversationsSwitch` (since 30 November 2026, per organisation since 2 December 2026)
+## The lane above the organisations: `LaneAboveOrganisations` (since 2026-12-05)
 
-* Included by every controller of the conversations. It answers 404 before anything else while
-  conversations are off for the organisation in the address (`ConversationsSwitch.shut?`, which asks
-  `Conversations.doors_shut?`: `LALABASE_CONVERSATIONS` or the organisation's own switch, the id read
-  as ActiveRecord reads it), also for a request sent by hand; the routes ask the same question in a
-  constraint, finding the person through `ConversationsSwitch.person_of` (it marks a live load before
-  the user is loaded). Only somebody with a membership row in that organisation hears the 404:
-  anybody else goes on to the sign-in or the picker, as on any page of an organisation they cannot
-  open, the same way whether it is on or off. Only doors
-  hang on the switch, never a right: who reads is `Conversation.visible_to` (root `CLAUDE.md`,
-  conversation section, "The switch").
-* `InboxLane#lane_conversations_on?`: the lane of an organisation's inbox asks that organisation
-  (`Conversations.enabled_in?`); `LaneAboveOrganisations` answers it with the person
-  (`Conversations.enabled_for?`) for both pages above the organisations that hold a lane. The lane
-  parameters are read before the question.
-* `LaneAboveOrganisations` (`lane_above_organisations.rb`, since 2026-12-05): what the inbox and the
+* Conversations are on in every organisation (since 2026-12-11): no controller of the
+  conversations asks a switch, and who reads is `Conversation.visible_to` (root `CLAUDE.md`,
+  conversation section).
+* `LaneAboveOrganisations` (`lane_above_organisations.rb`): what the inbox and the
   conversations above the organisations share (`AllInboxesController`, `AllConversationsController`).
-  It includes `InboxLane` and holds the three things that are different without an organisation:
-  that question, `conversation_lane_organisation` (the organisation the person reads
-  `?conversation=` in: `Conversations::Locate`, then `Conversations.enabled_in?`) and
-  `in_lane_organisation` (the tenant, `@current_organisation`, the membership and
-  `Current.organisation` for as long as the lane is drawn, put back afterwards; the session keeps
-  its organisation). The only file of the two pages that asks the switch
-  (`spec/services/conversations_spec.rb`, "is asked by the doors").
+  It includes `InboxLane` and holds the two things that are different without an organisation:
+  `conversation_lane_organisation` (the organisation the person reads `?conversation=` in:
+  `Conversations::Locate`) and `in_lane_organisation` (the tenant, `@current_organisation`, the
+  membership and `Current.organisation` for as long as the lane is drawn, put back afterwards; the
+  session keeps its organisation).
 
 
 ## The head of an open conversation: `ConversationHead` (since 2026-12-08)
@@ -274,10 +261,10 @@ since 2026-12-09, `:settings` (the settings of the notifications at `?settings=1
 `inbox_pane_partial` picks the partial for each state.
 The including controller provides `filter_params` (the lane request's list state, for the
 redrawn row's bundle size). That bundle is read through the seam of the list
-(`Inbox::MasterListPresenter.narrow`), with `listed_elsewhere_here`: the lane's organisation while
-a conversation row has a place of its own there (`Inbox::ListedElsewhere`); the inbox of an
+(`Inbox::MasterListPresenter.narrow`), with `listed_elsewhere_here`: the lane's organisation, where
+a conversation row has a place of its own (`Inbox::ListedElsewhere`); the inbox of an
 organisation uses the same method for its list, its numbers and its actions on everything. Since 2026-12-04 an inbox
-shows no conversation. Where a conversation has a kind (switched on) its row is listed elsewhere, and
+shows no conversation: its row is listed elsewhere, and
 the three lane addresses of the conversations (`?notification=<row of one>`, `?conversation=<id>`,
 `?new=conversation`, read in that order, `inbox_lane_requested?`) are doors to the list of the
 conversations. `messages_door` answers the address there for a PAGE (`full_page_request?`): the
@@ -292,7 +279,7 @@ address of a row (`open`, `show`): the lane and the `viewport`, nothing else of 
 The row comes through the policy scope and the conversation through the read rule: an id the
 person does not read yields no address and gets the answer of an id that names nothing. A frame is
 never redirected (the whole target page would be drawn into the lane): `load_inbox_pane_context`
-answers `:missing` for the three. Where conversations are off they name nothing, as before.
+answers `:missing` for the three.
 `load_conversation_lane` and the conversation parts of
 `_pane` are reached by no address and stay until the kinds of the lane are tidied up.
 `lane_kind_for_head` resolves the

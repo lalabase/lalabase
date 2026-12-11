@@ -284,7 +284,7 @@ guard stood before the first reader did.
 | the people of a conversation, for a list or a head | `policy_scope(Conversation).with_people`, then `conversation.people` |
 | whom somebody may write to | `Conversations::Recipients.for(user:, organisation:)` |
 | the list of the conversations, naming its last message | `Conversations::LastMessages`: `ConversationPost.visible_to(user).newest_messages(ids)` (one row of the index per conversation, never its history) |
-| the conversations of a person above the organisations, as one list | `Conversations::AcrossOrganisations.call(user:, per_page:, org:, page:)`: every organisation in which conversations are on, each read under its own tenant through `Conversation.visible_to`; plain values leave it, no model |
+| the conversations of a person above the organisations, as one list | `Conversations::AcrossOrganisations.call(user:, per_page:, org:, page:)`: every active organisation of the person, each read under its own tenant through `Conversation.visible_to`; plain values leave it, no model |
 | an old inbox address that names one | `InboxLane#messages_door` (`policy_scope(Conversation)` under the organisation; above the organisations `Conversations::Locate.call(user:, id:)` first), which leads a page to the list of the conversations (of the organisation, or the one above them for a person with several) |
 
 * **No project term and no admin term.** The project on a conversation is a label: a member with
@@ -354,7 +354,7 @@ guard stood before the first reader did.
      `stream_from` in another channel would open the stream without the rule just the same. Not
      seen: a name put together from parts, the owner behind a variable.
 * The guard knows the models by their constants, not by the word: the module `Conversations`
-  (the switch) and `ConversationPolicy` are not models.
+  (a namespace) and `ConversationPolicy` are not models.
 * The allow list `OWNERS` (a file and its reason) only shrinks; an entry without a finding or
   for a missing file is red. It has one entry, `app/services/user_data_exports/registry.rb`: the
   personal data export lists a person's own rows by `user_id`, dates only, and on purpose not
@@ -373,61 +373,10 @@ guard stood before the first reader did.
   organisation above it as well: its conversations hang on it by the database cascade alone.
   No path deletes an organisation today; the first one that does destroys its conversations
   through the model first.
-* **The switch** (`app/services/conversations.rb`): conversations are on in an organisation when
-  the switch of the instance is on, or the organisation's own. The instance switch,
-  `Conversations.enabled?`, is the environment variable `LALABASE_CONVERSATIONS`, read at every
-  call, on for the value `1` only: on for every organisation. Without it, each organisation has its
-  own switch, the column `organisations.conversations_enabled` (off until set), which the operator
-  sets in the admin list of organisations (`Admin::OrganisationsController#toggle_conversations`);
-  while the variable is set, the head of that column says so. It closes the DOORS and nothing
-  else, and each door asks the organisation it opens:
-  * `Conversations.enabled_in?(organisation)`, a record (it reads no row; in a block where finding
-    the record would read one, run only while the instance switch is off): the row redraw and the
-    way from a row (`NotificationsController#row`, `#conversation_redirect_target`), the lane of an
-    organisation's inbox (`InboxLane#lane_conversations_on?`), the kind of a row
-    (`Inbox::LaneKind`, the row's organisation, which the lists preload), which rows the lists of
-    the notifications leave out (`Inbox::ListedElsewhere`), the sidebar and the phone's "Mehr" page, the live signal (the writer hands it the
-    conversation's organisation) and its channel, the mail of a conversation
-    (`Conversations::MailGate`, asked where its clock starts, before `Conversations::MailJob`
-    writes and before `EmailDeliveryJob` sends: switched off, no mail), the hourly sweep of
-    conversations nobody else reads (`Conversations::AloneSweepJob`: an organisation that is off
-    is not looked at for spells; its first two steps, which end participations whose membership is
-    gone and mark since when nobody reads a conversation, ask nothing), where the start of an
-    organisation leads a guest of a conversation (`Organisations::BriefingsController`: the list,
-    or the inbox where they are off), the members page (the handover sentence and "Um Übergabe
-    bitten", asked once by the page) and the row of a request to hand over
-    (`Conversations::HandoverRequest.on?`: its words and its target).
-  * `Conversations.enabled_for_id?(id)`, the organisation in the address, read as ActiveRecord reads
-    the id (braces, groups of four): the route constraint and `ConversationsSwitch` (first, before
-    the organisation is looked up), both through `ConversationsSwitch.shut?`, which asks
-    `Conversations.doors_shut?`. While the variable is unset it finds the person first (the route
-    through `ConversationsSwitch.person_of`, which marks a live load before the user is loaded),
-    asks whether they have a membership row in that organisation (active or not), and only then the
-    switch. It shuts the doors only for somebody who belongs; anybody else is answered as on any page
-    of an organisation they cannot open (the sign-in, the picker), the same way and with the same
-    statements whether it is on or off, so no answer tells a stranger the switch.
-  * `Conversations.enabled_for?(user)`, a person above the organisations: the lane
-    parameters of both pages there that hold a lane (`LaneAboveOrganisations#lane_conversations_on?`:
-    `/inbox` and `/conversations`), the draft guard of `/inbox`
-    (`InboxHelper#inbox_conversations_on?`), and through `InboxHelper#inbox_conversations_for_viewer?`
-    the row "Alle Nachrichten" (the sidebar above the organisations, the phone's "Mehr" page) and
-    the kind icon of every row in both inboxes, which follows the person who looks (handed to the
-    row as `kind_icons:`). Asked once per page; no statement while the variable is set.
-  * `Conversations.organisations_for(user)`: the organisations a person may write in above them,
-    only those that are on ("In" of the form, `from`), and the organisations the list above them
-    reads (`Conversations::AcrossOrganisations`). `Conversations::Locate` keeps every active
-    organisation; the lane above asks `enabled_in?` of the one it found.
-
-  An organisation that is off is drawn as before conversations: its rows in the inbox, by their
-  event, no lane, `open` to the row's own target, every door 404. Flipping the switch writes and deletes nothing.
-  The models, the policy, the actors, `Notification.readable` and the export never ask it: who
-  reads is a rule of the data. The bare instance switch stands in the module and in the admin
-  list only (`spec/architecture/conversation_switch_guard_spec.rb`, a list of two that only
-  shrinks): a new door (a route, a job that shows something) asks the organisation it opens. A
-  spec switches every organisation through the environment (`:conversations_on`,
-  `spec/support/conversations_switch.rb`) and one organisation through the factory trait
-  `:conversations_enabled` with the variable unset.
-* **The first screen** (since 2026-11-30, behind the switch), inside one organisation:
+* **In every organisation** (since 2026-12-11): conversations are on in every organisation, and
+  who reads one is the read rule above and nothing else (guard:
+  `spec/requests/conversations_always_on_spec.rb`, `:ci_guard`).
+* **The first screen** (since 2026-11-30), inside one organisation:
   `Organisations::ConversationsController` (list, one conversation, a page of its posts, the form
   that starts one, the read of what a page showed) and `Organisations::ConversationPostsController`
   (a reply). Guards: `spec/requests/organisations/conversations_spec.rb` (`:ci_guard`),
@@ -466,8 +415,8 @@ guard stood before the first reader did.
     * ⚠️ **One ear, and it asks the rule.** A page listens through `Conversations::LiveChannel`
       (`ConversationsHelper#conversation_live_source`: the channel and the conversation's id, no
       signed name). The channel streams only to a person `Conversation.visible_to` lets read the
-      conversation, in a session not signed out since the connection was made (`session_version`),
-      while conversations are switched on. It asks that again for every signal and stops the
+      conversation, in a session not signed out since the connection was made (`session_version`).
+      It asks that again for every signal and stops the
       stream once the answer is no: until 2026-11-30 it asked at the subscription only, and a tab
       left open in the background (it asks nothing while hidden, so it never met the 404) kept
       hearing when and how often the conversation was written in. Never `turbo_stream_from` for a
@@ -670,27 +619,25 @@ guard stood before the first reader did.
     `spec/models/conversation_post_spec.rb`.
 * **The list above the organisations** (since 2026-12-05): `AllConversationsController`,
   `GET /conversations`, "Alle Nachrichten". The list of one organisation with a wider reach: one
-  list over every organisation of a person in which conversations are on, the newest post first,
+  list over every active organisation of a person, the newest post first,
   each row naming its organisation, drawn by the row and the lane of the first screen. Guards:
   `spec/requests/all_conversations_spec.rb` and
   `spec/services/conversations/across_organisations_spec.rb` (both `:ci_guard`),
   `spec/system/all_conversations_spec.rb`.
-  * **Whom it exists for:** two or more active organisations, conversations on in at least one
-    (`#require_conversations` asks `Conversations.organisations_for`, the organisations, not the
-    bare switch: with the instance switch set, `enabled_for?` says yes to a person who has none).
-    On nowhere, or no active organisation: 404, for the page, its lane and its refetch alike.
+  * **Whom it exists for:** two or more active organisations (`#require_an_organisation` asks
+    `Conversations.organisations_for`). No active organisation: 404, for the page, its lane and
+    its refetch alike.
     One organisation: the list of that organisation, with the lane the address named. The row
     "Alle Nachrichten" (sidebar above the organisations, "Mehr" on a phone) stands on the same
     condition.
   * **No tenant and no session.** The page never sets the session's organisation, and `org`
     (the select that narrows the list) is never called `organisation_id`. Everything that names
-    no organisation of the list (off, left, foreign, missing, malformed) is ONE 404, raised, so
-    the page of a 404 is drawn. An organisation that is off contributes no row and is not named,
-    not in the select either.
+    no organisation of the list (left, foreign, missing, malformed) is ONE 404, raised, so
+    the page of a 404 is drawn.
   * ⚠️ **Everything the address names is asked inside the narrowing** (`#narrowing_unknown?`): the
     lane and a phone's way on are answered before the list is read, so they ask `org` themselves
     (the missing lane, the 404 of the list). Until 2026-12-05 they did not, and a tab narrowed to
-    an organisation that was switched off meanwhile opened the form in the one that was left. The
+    an organisation that had left the list meanwhile opened the form in the one that was left. The
     way to the form keeps the narrowing (`ConversationsHelper#conversation_compose_in_list_path`).
   * ⚠️ **Plain values leave the read** (`Conversations::AcrossOrganisations::Row`: id, title,
     time, people as accounts, the organisation, the unread count, the last message). The views
@@ -700,8 +647,8 @@ guard stood before the first reader did.
     both a `Conversation` and a `Row` answer.
   * **The lane is the one place with an organisation.** Its frame asks the page's own address;
     the answer is drawn inside the organisation the person reads the conversation in
-    (`LaneAboveOrganisations#in_lane_organisation`; found by `Conversations::Locate`, asked
-    `enabled_in?`, then through the rule again under that tenant). Everything else is ONE answer,
+    (`LaneAboveOrganisations#in_lane_organisation`; found by `Conversations::Locate`, then
+    through the rule again under that tenant). Everything else is ONE answer,
     the missing lane with status 200: never a 403, a title or the name of an organisation.
   * **The form leaves the frame of the lane** (`data-turbo-frame="_top"`, lane value `above`,
     `InboxLane::LIST_LANES`), like the form of an organisation's list. It posts to the route of
@@ -712,8 +659,8 @@ guard stood before the first reader did.
     lane again (422). ⚠️ Until 2026-12-05 the form stayed in the frame: a start from the second
     page left the list there without the new row, and the frame, once told to advance the
     history, pushed its own address with every row opened afterwards (Turbo keeps a frame's
-    action). "In" is chosen only where the page says so (one organisation that is on, or the
-    list narrowed to one), never guessed.
+    action). "In" is chosen only where the page says so (one organisation, or the list narrowed
+    to one), never guessed.
   * **The open list asks again without a stream**, like the list of an organisation
     (`?live=1`, the list alone, the page's request and not the person's;
     `Rack::Attack::CONVERSATION_LIST_PATH` knows both addresses): when the tab is looked at again,
@@ -807,10 +754,9 @@ guard stood before the first reader did.
   * **The mail**: `Conversations::AloneSweepJob`, every hour (`config/recurring.yml`, production and
     staging, as the mail sweep). (1) Participant rows whose person has no membership row in the
     organisation (`ConversationLeftovers`) end through `ConversationParticipationRelease.release`,
-    under the account lock a removal takes, whatever the switch says; an erased account ends its
-    rows without an entry. (2) The mark of a conversation nobody reads (`frozen_at`, "Nobody reads it" below),
-    whatever the switch says. (3) In organisations where conversations are on, a marked row
-    (`conversation_participants.alone_notified_at`) whose person is not alone any more loses the
+    under the account lock a removal takes; an erased account ends its rows without an entry.
+    (2) The mark of a conversation nobody reads (`frozen_at`, "Nobody reads it" below). (3) A
+    marked row (`conversation_participants.alone_notified_at`) whose person is not alone any more loses the
     mark. (4) An unmarked row of somebody who reads the conversation and is alone in it is marked,
     under the conversation row lock, then the row's, `state_for` asked again there
     (`ConversationAloneSpells`, which only narrows in SQL); after the commit ONE mail per person and
@@ -861,8 +807,7 @@ guard stood before the first reader did.
 * **Handover** (since 2026-12-09): before a member leaves, the conversations in which they would
   leave at most one person behind are handed over by the member, never read by an admin. No admin
   learns which conversations those are, or how many.
-  * **The sentence**: where conversations are on in the organisation
-    (`Conversations.enabled_in?`, asked once by the members page), the question before "remove"
+  * **The sentence**: the question before "remove"
     (`ConversationsHelper#member_remove_question`) and the hint under "Aktiv / Gesperrt" of the
     panel say "Bitte <name> vorher, die eigenen Unterhaltungen zu übergeben.": for every member
     alike, without a number, so it tells nothing about the member (not in the admin's own panel:
@@ -870,19 +815,17 @@ guard stood before the first reader did.
   * **"Um Übergabe bitten"**, the first entry of a member's "···" (`MembershipPolicy#request_handover?`:
     an account admin, another person, an active membership). `POST
     /org/:id/memberships/:membership_id/handover_request`
-    (`Organisations::ConversationHandoverRequestsController`, inside the constraint of the
-    conversations) runs `Actors::RequestConversationHandover`, which reads no conversation and
+    (`Organisations::ConversationHandoverRequestsController`) runs
+    `Actors::RequestConversationHandover`, which reads no conversation and
     asks the policy again under a lock of the member's row (`FOR SHARE`): the answer is the same
     whether the member takes part in none or in many, and leads back to the list as it stood. It writes one inbox row
     for the member (`system_message`, the organisation as its subject, no project, payload
     `{ 'action' => 'conversation_handover_requested' }`, at most one per admin, member and day by
     the fingerprint) and announces it after the commit (`Notifications::AnnounceRows`). No mail.
-  * **The row** has one owner, `Conversations::HandoverRequest` (`.row?`, and `.on?`, which also
-    asks the switch of the row's organisation): the words of the row (`Inbox::ActivityLine#label`,
-    so the token inbox names it the same) and both target helpers ask it. Where conversations are
-    on it leads to the handover list, and `open` reads every request of that organisation with
-    it; switched off, it is a system message, led where each helper leads one (the start of the
-    organisation; the fallback `ApplicationHelper#notification_target_path` to the inbox).
+  * **The row** has one owner, `Conversations::HandoverRequest` (`.row?`): the words of the row
+    (`Inbox::ActivityLine#label`, so the token inbox names it the same) and both target helpers
+    ask it. It leads to the handover list, and `open` reads every request of that organisation
+    with it.
   * **The handover list** is a mode of the organisation's list, `?handover=1`
     (`ConversationsHelper::HANDOVER_PARAM`, `#conversation_list_handover?`; it wins over
     `archived=1`): `Conversation.short_without(user)` behind the rule, the conversations in which
@@ -909,10 +852,9 @@ guard stood before the first reader did.
     admin learns nothing of the conversations, not a count and not an outcome (an admin who names
     themselves joins where somebody agrees, as any newcomer does).
     * **The admin's door**: "Nachfolge vorschlagen …" in the "···" of the members page's head,
-      where conversations are on, for an account admin (`ConversationSuccessorProposalPolicy#create?`,
-      which never asks the switch: the doors do), leads to a page below the list
-      (`Organisations::ConversationSuccessionsController`, inside the constraint of the
-      conversations). It offers the candidates, `Conversations::SuccessorCandidates`: active
+      for an account admin (`ConversationSuccessorProposalPolicy#create?`), leads to a page below
+      the list (`Organisations::ConversationSuccessionsController`). It offers the candidates,
+      `Conversations::SuccessorCandidates`: active
       members whose role takes a seat (`ConversationSuccessions.candidates_in`, the one place of
       that rule; never a guest). Sending it enqueues `Conversations::SuccessorProposalJob` and
       answers at once with the members page and "weitergegeben": the same statements, the same
@@ -920,7 +862,7 @@ guard stood before the first reader did.
       `conversation_successions/user`, the POST alone). Guards:
       `spec/requests/conversation_successor_admin_answers_spec.rb`,
       `spec/requests/conversation_succession_throttle_spec.rb` (both `:ci_guard`).
-    * **The job** asks the switch, the candidate and the proposer (still an account admin) again,
+    * **The job** asks the candidate and the proposer (still an account admin) again,
       reads the rows of the people who read and are alone (`ConversationAloneSpells.alone`, the
       SQL of the hourly sweep) and writes per row, in a transaction of its own,
       `ConversationSuccessions.propose!`: the conversation, the participant row, the open
@@ -965,8 +907,8 @@ guard stood before the first reader did.
   answer that draws the head): the creator while they read it, and once the creator is no active
   member of the organisation (removed or deactivated), every reader, a guest too. Nobody else: no
   account admin who takes no part, no operator, no job, no token (the token API deletes nothing).
-  * **The door**: `DELETE /org/:organisation_id/conversations/:id`, inside the constraint of the
-    switch (`Organisations::ConversationsController#destroy`): the conversation through
+  * **The door**: `DELETE /org/:organisation_id/conversations/:id`
+    (`Organisations::ConversationsController#destroy`): the conversation through
     `policy_scope(Conversation)`, then `Actors::DestroyConversation`, which locks the row
     (`FOR NO KEY UPDATE`) and asks `destroy?` there again. A refusal (a reader who may not delete,
     a participation that ended meanwhile, a second delete) is the 404 of an id that names nothing,
@@ -1029,7 +971,7 @@ guard stood before the first reader did.
   (`Actors::DestroyConversation`, "Deleting a conversation" above), which takes the conversation
   and what hangs on it.
   * **A guest's side** (since 2026-12-08): a member whose role is the guest role (`Role#guest?`)
-    starts at the list of the conversations, or at the inbox where conversations are off
+    starts at the list of the conversations
     (`Organisations::BriefingsController#show`, carrying the assistant panel's parameters). A guest
     given the times keeps the overview, as the sidebar offers its row then; a member whose role
     grants nothing else keeps it too. The sidebar of an organisation opens for every signed-in member and each row keeps
@@ -1192,9 +1134,9 @@ guard stood before the first reader did.
     Writing reads nothing by itself: a reply reads only up to the message its
     caller names as shown (`seen_up_to:`). Opening a conversation row through its own address
     (`NotificationsController#open`, `#show`) leaves it unread: that address shows no message.
-    `#open` leads to the conversation while the switch is on, and the conversation's page books
+    `#open` leads to the conversation, and the conversation's page books
     the read of what it showed.
-  * **A conversation row leaves the lists of the notifications where conversations are on**
+  * **A conversation row leaves the lists of the notifications**
     (since 2026-12-04, N4 of the notifications plan): a conversation stands under "Nachrichten"
     with a count of its own, and its inbox row would be the same message twice. ONE owner says
     which rows those are, `Inbox::ListedElsewhere`; it decides where a row is LISTED, never who
@@ -1215,19 +1157,18 @@ guard stood before the first reader did.
     organisation, to the list of that organisation as before
     (`AllInboxesController#messages_door_in`, `#compose_door`). A frame is never redirected: it gets the missing
     lane. An id the person does not read is answered like one that names nothing. Neither inbox
-    head has "+ Nachricht" any more; the list of the conversations has that action. Where
-    conversations are off, the inbox lists the row by its event, as before. Nothing names an inbox
-    row by its conversation (`Conversations::RowFacts` is gone).
+    head has "+ Nachricht" any more; the list of the conversations has that action. Nothing names
+    an inbox row by its conversation (`Conversations::RowFacts` is gone).
   * **A surface that still shows such a row names it by its event**, never by the conversation's
-    title: the cockpit, the broadcast card, the token inbox, the mail of a row, the inbox search,
-    and both lists where conversations are off. The preferences page leaves the type out
+    title: the cockpit, the broadcast card, the token inbox, the mail of a row and the inbox
+    search. The preferences page leaves the type out
     (`Notifications::Constants::PREFERENCE_HIDDEN_EVENT_TYPES`). One mail is no such surface:
     the mail about new messages (`NotificationMailer#conversation_posts`, written by
     `Conversations::MailJob`) goes to one participant, who reads the conversation when the row is
     written and again before it leaves, and carries the messages themselves. It names the
     conversation by its title; its mail log keeps neither (`Notifications::DeliveryRules`).
-    Whether it goes at all is `Conversations::MailGate` (the switch, the person's answer and a
-    stop after failed deliveries, a muted conversation), asked where a clock starts, where the
+    Whether it goes at all is `Conversations::MailGate` (the person's answer and a stop after
+    failed deliveries, a muted conversation), asked where a clock starts, where the
     job writes and, through `DeliveryRules`, where `EmailDeliveryJob` sends, so a retry and the
     admin's resend keep to it too. `DeliveryRules` also lets the mail leave only while one of the
     messages it carries is unread (`Conversation#unread_among?`): a row that reaches the job late
@@ -1245,8 +1186,7 @@ guard stood before the first reader did.
     (a branch on `notifiable_type == 'Conversation'`). `Inbox::LaneKind` knows a row by its TYPE
     (`TYPED`, never `notification.notifiable`); no lane opens a conversation any more, the kind is
     still asked for the head that a tab open before the change redraws, until the kinds of the
-    lane are tidied up. Every inbox row carries a kind icon (`Inbox::RowKind`), drawn while the
-    person who looks has conversations in one of their organisations ("The switch"). Guards:
+    lane are tidied up. Every inbox row carries a kind icon (`Inbox::RowKind`). Guards:
     `spec/services/inbox/listed_elsewhere_spec.rb`, `spec/requests/inbox_without_conversation_rows_spec.rb`,
     `spec/requests/inbox_lane_kinds_spec.rb`, `spec/requests/all_inboxes_lane_spec.rb`,
     `spec/services/conversations/locate_spec.rb`, `spec/system/inbox_conversations_spec.rb`,
@@ -1274,15 +1214,15 @@ guard stood before the first reader did.
     (list above the organisations, one conversation, `read`) and
     `Api::V1::ConversationPostsController` (a page of posts, a new message). Both open a
     conversation through `ConversationsController::Door#with_conversation`: `Conversations::Locate`
-    within the reach of the token, the switch of that organisation, then
-    `policy_scope(Conversation)` under its tenant. ⚠️ The reach is the organisation **with
+    within the reach of the token, then `policy_scope(Conversation)` under its tenant.
+    ⚠️ The reach is the organisation **with
     every project** (`PersonalAccessToken::Reach#every_project?`): a conversation belongs to no
     project, the rule of `Notification.readable` for its rows. ⚠️ **The reach narrows where the
     organisations are found, never afterwards**: the door hands it on as `reach:`
     (`Conversations.organisations_for`, `Conversations::AcrossOrganisations`,
     `Conversations::Locate`), and there it is a condition of the statement
     (`Organisation.reached_with_every_project`). Until 2026-12-06 the door loaded every
-    organisation of the owner in which conversations are on and dropped the others in Ruby, and
+    organisation of the owner and dropped the others in Ruby, and
     the lookup went through every active one: the answers were right, the reads were not the
     token's. The pages hand in no reach and read as before. Every refusal is the one 404; neither
     controller answers 403 `forbidden` (an actor's `forbidden` is the 404 too), only
@@ -2482,8 +2422,8 @@ with `[]` for an organisation out of reach and shows an admin archived projects 
 MCP answers `not_found`, shows archived projects on request, pages by 100 and cuts a description.
 MCP also lists only what the project gate opens; REST lists what the policy scope shows, which
 is wider for a role holding nothing but time tracking. Since API 1.18 a REST organisation row
-also carries `conversations_enabled` (`Conversations.enabled_in?`), added in the controller,
-not in the listing: the MCP rows stay as they were
+also carries `conversations_enabled`, true on every row since API 1.27.1 (conversations are on in
+every organisation), added in the controller, not in the listing: the MCP rows stay as they were
 (`spec/requests/api/v1/organisations_conversations_enabled_spec.rb`).
 Guards: `spec/services/personal_access_tokens/reach_listing_spec.rb`,
 `spec/requests/api/mcp_list_projects_spec.rb`, `spec/requests/api/v1/projects_listing_spec.rb`.

@@ -1,4 +1,4 @@
-# Map: app/services (as of 2026-12-10)
+# Map: app/services (as of 2026-12-11)
 
 **Entry-point convention for NEW services: `Klass.call(**kwargs)`** (class method; an
 instance `#call` implementation behind it is allowed). Required: at least 1 comment line
@@ -192,21 +192,20 @@ Directory overview (selection):
   `last_messages.rb` (the newest message of each conversation of a list, one read for the list and
   one row of the index per conversation, never its history; the list of the conversations is its
   reader, and no inbox names a row by its conversation any more) and `locate.rb` (the organisation of a
-  conversation above the organisations, per organisation under its tenant, every active one: the door
-  asks the switch) and `across_organisations.rb` (since 2026-12-05: the conversations of a person
-  as ONE list for `GET /conversations`, across the organisations in which conversations are on.
+  conversation above the organisations, per organisation under its tenant, every active one) and
+  `across_organisations.rb` (since 2026-12-05: the conversations of a person
+  as ONE list for `GET /conversations`, across the person's active organisations.
   Keys first: per organisation one count and the keys up to the end of the page, merged and cut
   in memory, then only the rows of the page are loaded, again under each tenant. It hands out
   plain values and accounts, never a `Conversation`, because the page draws them without a
   tenant; `org` that names no organisation of the list raises `UnknownOrganisation`); `Conversations.organisations_for` is the one list of organisations a person may
-  write in above them, only those where conversations are on, and the list that read walks.
+  write in above them (the active ones), and the list that read walks.
   ⚠️ A door of a token hands its reach to all three (`reach:` on `organisations_for`, `AcrossOrganisations`
   and `Locate`): they narrow to the organisations the token reaches with every project in the
   statement (`Organisation.reached_with_every_project`), so none outside it is loaded or
   searched; never filter the organisations in Ruby afterwards. Without `reach:` (the pages, the
-  live channel) nothing is narrowed. The questions of the switch live in
-  `conversations.rb`: `enabled?` (the instance), `enabled_in?` (an organisation), `enabled_for_id?`
-  (an address), `enabled_for?` (a person); root `CLAUDE.md`, "The switch";
+  live channel) nothing is narrowed. Conversations are on in every organisation (since
+  2026-12-11): `conversations.rb` holds `organisations_for` and asks no switch;
   `live_signal.rb` is the one sender of a broadcast about a conversation (a stamp, never content).
   What follows the commit of a conversation write never raises into the actor in production
   (`notifications/announce_rows.rb`, `LiveSignal#draw` and `#deliver`): a written message is answered

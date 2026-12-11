@@ -1,4 +1,4 @@
-# Map: app/models (as of 2026-12-10)
+# Map: app/models (as of 2026-12-11)
 
 ~80 models sit directly in this directory; namespaces exist only for `admin/`,
 `knowledge/`, `overview/`, `smart_folders/`, `time_sessions/`, `user/`. Domain membership cannot be
@@ -294,7 +294,7 @@ inferred from the directory layout — this map groups them:
   `spec/models/action_text/rich_text_embed_key_rotation_spec.rb`,
   `spec/services/rich_text_sgid_resign_spec.rb`.
 * **Conversations** (as of 30 November 2026: tables, models, the read rule, the writers in
-  `app/services/actors/` and a first screen behind the switch `LALABASE_CONVERSATIONS`):
+  `app/services/actors/` and a first screen; on in every organisation since 2026-12-11):
   `conversation`, `conversation_participant`, `conversation_post`, and `conversation_invitation`
   (since 2026-12-07: the conversations an invitation was sent for; accepting it makes the person
   a participant, `Conversations::JoinByInvitation`; the row names no person and opens nothing by
@@ -426,15 +426,11 @@ inferred from the directory layout — this map groups them:
     A column of the post's row and no table of its own: it is deleted with the message also by
     the cascade of the database, and it has no reader beside the readers of the message. Text a
     model wrote: never rendered as markup. Who makes one: `Conversations::PostTranslation`.
-  * **Export and switch**: the personal export lists only data about the person's own messages and
+  * **Export**: the personal export lists only data about the person's own messages and
     participations, by `user_id`, not through the read rule (`user_data_exports/registry.rb`,
     the guard's single allowlist entry): somebody who left a conversation or was deactivated
     still receives that data; somebody removed from the organisation receives nothing from it,
-    as elsewhere in the export. The switch (`app/services/conversations.rb`:
-    `LALABASE_CONVERSATIONS=1` for every organisation, else the column
-    `organisations.conversations_enabled`, which the operator sets in the admin area) closes the
-    doors (routes, controllers, navigation, the live signal; list in the root `CLAUDE.md`, "The
-    switch"); models, policy and export never consult it.
+    as elsewhere in the export.
 * **Documents/Documentation/Codebase**: `document`, `document_version`, `documentation_*`
   (`documentation_asset` = an image from synchronized documentation, copied from the repository;
   the cached page references it by ID, served only through `FileDownloadsController`),

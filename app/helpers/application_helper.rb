@@ -512,8 +512,8 @@ module ApplicationHelper
 
     return organisation_notifications_path(organisation_id) unless notification.notifiable
     # The request to hand over as NotificationsHelper#notification_target_path leads it (views
-    # reach that one first); switched off, it is a plain row and falls to the inbox below.
-    return organisation_conversations_path(organisation_id, ConversationsHelper::HANDOVER_QUERY) if Conversations::HandoverRequest.on?(notification)
+    # reach that one first).
+    return organisation_conversations_path(organisation_id, ConversationsHelper::HANDOVER_QUERY) if Conversations::HandoverRequest.row?(notification)
 
     notifiable = notification.notifiable
 

@@ -109,7 +109,7 @@ RSpec.describe 'Mobile application navigation', type: :request do
     expect(html.at_css('.mobile-header a[data-turbo-frame="writing_surface"]')).to be_nil
     expect(html.at_css('.mobile-ticket-check')).to be_nil
   end
-  it 'explains an empty project list and omits empty organisation menu groups' do
+  it 'explains an empty project list and offers only the conversations in the organisation menu group' do
     user.memberships.find_by!(organisation: organisation).update!(role: create(:role, organisation: organisation))
     get organisation_mobile_projects_path(organisation)
     expect(response).to have_http_status(:ok)
@@ -117,7 +117,9 @@ RSpec.describe 'Mobile application navigation', type: :request do
     expect(html.at_css('[data-mobile-project-search-target="empty"]')['hidden']).to be_nil
     get organisation_mobile_more_path(organisation)
     expect(response).to have_http_status(:ok)
-    expect(html.css('.mobile-destination h2').map(&:text)).to eq([I18n.t('mobile.me')])
+    expect(html.css('.mobile-destination h2').map(&:text)).to eq([I18n.t('mobile.organisation'), I18n.t('mobile.me')])
+    group = html.xpath("//h2[normalize-space()='#{I18n.t('mobile.organisation')}']/following-sibling::ul[1]//a")
+    expect(group.map { |link| link['href'] }).to eq([organisation_conversations_path(organisation)])
   end
   it 'shows project time navigation only with a persisted viewing permission' do
     user.memberships.find_by!(organisation: organisation).update!(role: create(:role, organisation: organisation))

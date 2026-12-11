@@ -878,16 +878,6 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(page.at_css('#all_inboxes_nav a[aria-current="page"]').text.strip).to eq('Overview')
     end
 
-    it 'has no such row while conversations are on in none of the person\'s organisations' do
-      [north, south].each { |organisation| organisation.update!(conversations_enabled: false) }
-
-      get select_organisation_path, params: { locale: 'de' }
-
-      expect(response).to have_http_status(:ok)
-      expect(level_rows).to eq(['Übersicht', 'Alle Mitteilungen', 'Personen'])
-      expect(page.css(%(a[href="#{all_conversations_path}"]))).to be_empty
-    end
-
     # The phone has no shell above the organisations: its way to this page is a row on
     # the "Mehr" page of an organisation, under the way to the inbox above them.
     it 'has a row on the phone\'s "Mehr" page of an organisation, under "Alle Mitteilungen"' do
@@ -901,13 +891,7 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(entries.map(&:parent).map(&:parent).uniq.size).to eq(1)
     end
 
-    it 'has no such row on "Mehr" while conversations are on in none of the person\'s organisations, nor with one organisation' do
-      [north, south].each { |organisation| organisation.update!(conversations_enabled: false) }
-      get organisation_mobile_more_path(north)
-      expect(page.at_css('[data-all-inboxes-entry="mobile"]')).to be_present
-      expect(page.at_css('[data-all-conversations-entry="mobile"]')).to be_nil
-
-      north.update!(conversations_enabled: true)
+    it 'has no such row on "Mehr" with one organisation' do
       [south, quiet].each { |organisation| Membership.find_by(user: user, organisation: organisation).update!(active: false) }
       get organisation_mobile_more_path(north)
       expect(response).to have_http_status(:ok)

@@ -78,14 +78,6 @@ module InboxHelper
     inbox_list_url(inbox_list_query(query).merge('notification' => notification.id))
   end
 
-  # Whether the person who looks has conversations anywhere: the instance switch, or one of
-  # their active organisations switched on (Conversations.enabled_for?). Asked once per
-  # page. Memoised on the view, which lives for one response (the false answer in an array, as
-  # PeopleHelper#people_takeover_target? keeps it).
-  def inbox_conversations_for_viewer?
-    (@inbox_conversations_for_viewer ||= [Conversations.enabled_for?(current_user)]).first
-  end
-
   # The lane of a conversation without a row (?conversation=) and the form that starts one
   # (?new=conversation) stay in the address the search writes, as ?notification= does.
   def inbox_conversation_lane_fields

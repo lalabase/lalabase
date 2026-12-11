@@ -61,20 +61,16 @@
               a count of their own in the same form: one per conversation with
               something unread, in its own permanent frame (notifications/_nav_count
               with place: :messages; the link stays outside the frame, as for the
-              notifications). Only while they are switched on in this organisation
-              (the instance switch or its own): switched off there is no row, and
-              what the inbox counts stands at "Mitteilungen" as one number.
+              notifications).
               With two or more organisations it carries the globe to "Alle Nachrichten"
-              (/conversations), like the inbox row: that page exists for the person,
-              as conversations are on here (AllConversationsController#require_an_organisation). %>
-          <% if Conversations.enabled_in?(current_organisation) %>
-            <%= render 'common/navigation_item',
-                       name: render('notifications/nav_count', unread_count: sidebar_unread.messages_count, place: :messages),
-                       path: organisation_conversations_path(organisation_id: current_organisation.id),
-                       icon: 'bi bi-chat', active: %w[conversations conversation_posts].include?(controller_name),
-                       across_path: (all_conversations_path if across_organisations),
-                       across_label: t('navigation.across_organisations.conversations') %>
-          <% end %>
+              (/conversations), like the inbox row: that page exists for the person
+              (AllConversationsController#require_an_organisation). %>
+          <%= render 'common/navigation_item',
+                     name: render('notifications/nav_count', unread_count: sidebar_unread.messages_count, place: :messages),
+                     path: organisation_conversations_path(organisation_id: current_organisation.id),
+                     icon: 'bi bi-chat', active: %w[conversations conversation_posts].include?(controller_name),
+                     across_path: (all_conversations_path if across_organisations),
+                     across_label: t('navigation.across_organisations.conversations') %>
 
           <%# The assistant, last of the first group: after what the reader reads every
               day, not between the search and it. Like the search field it opens a layer

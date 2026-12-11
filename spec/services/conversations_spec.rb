@@ -328,17 +328,10 @@ RSpec.describe Conversations, :ci_guard do
         app/controllers/organisations/notifications_controller.rb
         app/channels/conversations/live_channel.rb
         app/services/conversations/live_signal.rb
-        app/views/common/_navigation_application.html.erb
-        app/views/organisations/mobile_navigation/more.html.erb
-        app/helpers/inbox_helper.rb
         app/views/admin/organisations/index.html.erb
-        app/components/neo_mobile_nav_component.rb
         app/controllers/api/v1/organisations_controller.rb
         app/services/conversations/mail_gate.rb
-        app/controllers/organisations/briefings_controller.rb
         app/jobs/conversations/alone_sweep_job.rb
-        app/views/organisations/memberships/index.html.erb
-        app/services/conversations/handover_request.rb
         app/jobs/conversations/successor_proposal_job.rb
       ]
     )

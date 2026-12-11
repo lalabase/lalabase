@@ -436,13 +436,13 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
       end
     end
 
-    it 'has no row for the messages on the "Mehr" page where conversations are switched off' do
+    it 'has the row for the messages on the "Mehr" page and the dot at "Mehr" in an organisation that never had conversations switched on as well' do
       mix_in(sued)
 
       doc = bar_of(sued)
 
-      expect(doc.at_css('.mobile-menu-list')).to be_present
-      expect(messages_row(doc, sued)).to be_nil
+      expect(messages_row(doc, sued)).to be_present
+      expect(dot_of(bar_link(doc, organisation_mobile_more_path(sued)))).to be_present
     end
   end
 end

@@ -29,11 +29,9 @@
       <%= render 'common/navigation_item', name: t('navigation.all_inboxes'), path: all_inboxes_path,
                                            icon: 'bi bi-bell', active: page == :all_inboxes,
                                            aria_current: ('page' if page == :all_inboxes) %>
-      <% if inbox_conversations_for_viewer? %>
-        <%= render 'common/navigation_item', name: t('navigation.all_conversations'), path: all_conversations_path,
-                                             icon: 'bi bi-chat', active: page == :all_conversations,
-                                             aria_current: ('page' if page == :all_conversations) %>
-      <% end %>
+      <%= render 'common/navigation_item', name: t('navigation.all_conversations'), path: all_conversations_path,
+                                           icon: 'bi bi-chat', active: page == :all_conversations,
+                                           aria_current: ('page' if page == :all_conversations) %>
       <%= render 'common/navigation_item', name: t('navigation.people'), path: all_people_path,
                                            icon: 'bi bi-people', active: page == :all_people,
                                            aria_current: ('page' if page == :all_people) %>

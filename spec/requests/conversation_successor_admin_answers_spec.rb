@@ -231,7 +231,7 @@ RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conver
   describe 'the row "Nachfolge vorschlagen …" of the members page' do
     def menu_row = page.at_css("[data-members-head-menu] a[href='#{proposal_page}']")
 
-    it 'stands in the head for an account admin, and not for a member or where conversations are off' do
+    it 'stands in the head for an account admin, and not for a member' do
       sign_in ada
       get members_page
       expect(menu_row.text.strip).to eq(I18n.t('member_management.succession.menu'))
@@ -239,12 +239,6 @@ RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conver
       sign_in ben
       get members_page
       expect(response).to have_http_status(:ok)
-      expect(page.at_css('#members_workspace')).to be_present
-      expect(menu_row).to be_nil
-
-      switch_conversations(on: false)
-      sign_in ada
-      get members_page
       expect(page.at_css('#members_workspace')).to be_present
       expect(menu_row).to be_nil
     end

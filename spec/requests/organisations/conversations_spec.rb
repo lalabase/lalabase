@@ -97,17 +97,6 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     in_org { [Conversation.count, ConversationPost.count, ConversationParticipant.sum(:last_read_position), Notification.unread.count] }
   end
 
-  describe 'the switch' do
-    it 'names the conversations in the sidebar only while they are switched on' do
-      as(ben).get organisation_notifications_path(organisation, state_filters: %w[read unread])
-      expect(response.body).not_to include('/conversations')
-
-      switch_conversations(on: true)
-      as(ben).get organisation_notifications_path(organisation, state_filters: %w[read unread])
-      expect(page.at_css("a[href='#{organisation_conversations_path(organisation)}']").text).to include(I18n.t('navigation.conversations'))
-    end
-  end
-
   describe 'the list', :conversations_on do
     def rows = page.css('[data-conversation-row]').pluck('data-conversation-row')
 
@@ -2070,12 +2059,9 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
   end
 
-  # The switch of one organisation (organisations.conversations_enabled, set by the operator
-  # in the admin area), with LALABASE_CONVERSATIONS unset: Ben is a member of Nord, switched
-  # on, and of Süd, switched off. Every door of Nord opens for him and every door of Süd
-  # answers 404 and writes nothing; somebody outside Nord gets the same answer whether it is
-  # switched on or off, so no answer tells a stranger the switch.
-  describe 'the switch of one organisation, the variable unset' do
+  # Ben is a member of Nord and of Süd, an organisation nobody switched conversations on
+  # in: the navigation of both names the conversations.
+  describe 'an organisation nobody switched on' do
     let(:sued_role) { in_org(other_organisation) { create(:admin_role, organisation: other_organisation) } }
     let(:sued_conversation) do
       Prosopite.pause do
@@ -2091,13 +2077,9 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
       end
     end
 
-    before do
-      switch_conversations(on: false)
-      organisation.update!(conversations_enabled: true)
-      sued_conversation
-    end
+    before { sued_conversation }
 
-    it 'names the conversations in the sidebar and on the "Mehr" page of the organisation that is switched on, not of the other' do
+    it 'names the conversations in the sidebar and on the "Mehr" page of both organisations' do
       nord_link = "a[href='#{organisation_conversations_path(organisation)}']"
       sued_link = "a[href='#{organisation_conversations_path(other_organisation)}']"
 
@@ -2108,13 +2090,10 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
 
       as(ben).get organisation_notifications_path(other_organisation, state_filters: %w[read unread])
       expect(response).to have_http_status(:ok)
-      expect(page.at_css(sued_link)).to be_nil
+      expect(page.at_css(sued_link).text).to include(I18n.t('navigation.conversations'))
       as(ben).get organisation_mobile_more_path(other_organisation)
       expect(response).to have_http_status(:ok)
-      expect(page.at_css(sued_link)).to be_nil
-      # The one way to conversations there is the person's own, above the organisations
-      # (they have conversations in the other one); nothing of this organisation.
-      expect(page.css('a[href*="/conversations"]').map { |link| link['href'] }).to eq([all_conversations_path])
+      expect(page.at_css(sued_link).text).to include(I18n.t('navigation.conversations'))
     end
   end
 

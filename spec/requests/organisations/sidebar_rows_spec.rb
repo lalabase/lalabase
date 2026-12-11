@@ -150,13 +150,6 @@ RSpec.describe 'The rows of the sidebar inside an organisation', type: :request 
       expect(hairlines.first['class'].split).to contain_exactly('mx-3', 'my-2', 'border-cream-300')
     end
 
-    it 'leaves the messages out while conversations are off, and nothing else moves' do
-      switch_conversations(on: false)
-      every_row_member
-
-      expect(rows(sidebar)).to eq([field, overview, notifications, assistant, '|', times, meetings, people])
-    end
-
     it 'puts the hairline right after the messages when there is no assistant' do
       organisation.update!(assistant_enabled: false)
       every_row_member

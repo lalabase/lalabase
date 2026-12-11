@@ -1,4 +1,4 @@
-# Map: app/controllers/concerns (as of 2026-12-09)
+# Map: app/controllers/concerns (as of 2026-12-11)
 
 > For the ticket **domain** (attribute system, Kanban, actors, pitfalls), also consult
 > `docs/architektur/tickets_lesepfad.md`. This map describes only the **stack**.
@@ -57,6 +57,14 @@ Reading order for understanding a list page:
    `meeting_in_project.rb` (24 October 2026: `with_meeting_in_project { ... }`, the controller-level lock
    for a meeting write path; section on `Meeting#lock_in_project!` in the
    root `CLAUDE.md`; the guard checks every write action of the meeting controllers),
+   `answering_frame.rb` (11 December 2026, `AnsweringFrame`, in `MeetingsController` only): which
+   frame a display answers into. `frame_id` from the address, else the `Turbo-Frame` header, each
+   only when the controller names it in `answering_frames` (home first; for a meeting also the
+   form frame of "Alle Meetings" and `Inbox::ObjectFrame::FRAME_ID`, the frame of the activity
+   page and of both inbox lanes), else the home frame. A link that names the home frame without
+   a `frame_id` (the summary's refresh link, also drawn by its broadcast) asks from the frame it
+   stands in, and an answer for the home frame showed "Content missing" there. A new frame a
+   meeting is drawn in joins the list; any other id never reaches the answer.
    `organisations/management_return.rb` (11 November 2026, in `Organisations::BaseController`):
    on entering management, remembers the app page the person came from for “‹ Back”
    in the management sidebar. ⚠️ A `before_action` must never call `helpers` here: the proxy

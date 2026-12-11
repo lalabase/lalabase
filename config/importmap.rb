@@ -61,6 +61,9 @@ pin 'message_translation', to: 'lib/message_translation.js'
 # on another number of unread conversations, on a tab looked at again, which answer to draw, the
 # pause after a failure. Pure, node:test.
 pin 'conversation_list_live', to: 'lib/conversation_list_live.js'
+# When the open overview draws its widgets again (overview_refresh_controller): on a return after
+# a while, which answer to draw. Pure, node:test.
+pin 'overview_refresh', to: 'lib/overview_refresh.js'
 pin 'ticket_selection', to: 'lib/ticket_selection.js'
 pin 'ticket_bulk_draft', to: 'lib/ticket_bulk_draft.js'
 pin 'new_tag_name', to: 'lib/new_tag_name.js'
@@ -271,6 +274,7 @@ else
   pin 'controllers/note_actions_controller', to: 'controllers/note_actions_controller.js'
   pin 'controllers/notification_count_data_controller', to: 'controllers/notification_count_data_controller.js'
   pin 'controllers/notification_count_listener_controller', to: 'controllers/notification_count_listener_controller.js'
+  pin 'controllers/overview_refresh_controller', to: 'controllers/overview_refresh_controller.js'
   pin 'controllers/page_outline_controller', to: 'controllers/page_outline_controller.js'
   pin 'controllers/pane_mark_read_delay_controller', to: 'controllers/pane_mark_read_delay_controller.js'
   pin 'controllers/participant_link_modal_controller', to: 'controllers/participant_link_modal_controller.js'

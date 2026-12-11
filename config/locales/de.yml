@@ -882,6 +882,7 @@ de:
       scope_personal_hint: Deine persönliche Übersicht in dieser Organisation
       scope_default: Standard für alle
       scope_default_hint: Wird für alle Mitglieder als Standard-Übersicht der Organisation verwendet; ersetzt dabei auch deine eigene persönliche Anpassung
+      today_limit: Einträge je Gruppe
       projects_table:
         mode_label: Welche Projekte anzeigen
         mode_all: Alle Projekte

@@ -280,6 +280,34 @@ RSpec.describe 'Organisations::OverviewConfigurations', type: :request do
         end
       end
 
+      # The editor opens a settings section for every widget whose registry entry carries
+      # :extra_params (_edit_slot's has_settings), and the surface's _widget_settings draws its
+      # fields by key. A key without a `when` branch there gets an empty section: so it was for
+      # the three lists above until 2026-12-08 and for "Heute" until 2026-12-11.
+      it 'draws a field in the settings of every widget that has settings' do
+        get edit_organisation_overview_configuration_path(organisation)
+        page = Nokogiri::HTML(response.body)
+
+        Overview::WidgetRegistry::WIDGETS.each do |key, entry|
+          next unless entry.key?(:extra_params)
+
+          template = page.at_css("template[data-widget-template='#{key}']")
+          expect(template).to be_present, "no template for #{key}"
+          fields = Nokogiri::HTML.fragment(template.inner_html).css('[data-name-suffix]').map { |f| f['data-name-suffix'] }
+          expect(fields - %w[[key] [units]]).to be_present, "no setting for #{key}"
+        end
+      end
+
+      # Its limit cuts every group of the widget, not one list (Overview::Today#groups).
+      it 'names the list length of "Heute" by the groups it cuts' do
+        get edit_organisation_overview_configuration_path(organisation)
+        slot = Nokogiri::HTML(response.body).at_css("[data-dashboard-inline-edit-target='rows'] [data-widget-key='today']")
+
+        field = slot.at_css('select[data-name-suffix="[limit]"]')
+        expect(field).to be_present
+        expect(field.parent.at_css('label').text).to eq(I18n.t('overview.configuration.today_limit'))
+      end
+
       # The projects_table "selected projects" picker lists the viewer's accessible projects as
       # checkboxes (the [project_ids][] field only renders when at least one project is selectable).
       it 'lists accessible projects as checkboxes in the projects_table picker' do

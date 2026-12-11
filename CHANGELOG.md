@@ -51,6 +51,21 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   picture; `null` for a contact and for a person without a picture. A field and no
   capability; `GET /api/v1/me` and the MCP tools are as before. API version 1.27.0.
 
+### Changed
+
+- An overview of an organisation that stays open draws its widgets again when the person
+  comes back to it: when the tab is looked at again or the page is shown again from the
+  history (and once the browser is back online, when that return found no network), and only
+  when the widgets were drawn 5 minutes ago or more. Nothing is asked by the clock or while the editor is open, and the head of the page
+  stays as it is. The person came back, so "Since your last visit" counts it as a visit, as
+  a reload does.
+
+### Fixed
+
+- The editor of the overview opened an empty settings section for "Today". It offers the
+  length of the list now, named "Entries per group": the number cuts each group of the
+  widget.
+
 ### Upgrade notes
 
 - Push is **on** after the update. What leaves the server: for a new notification that

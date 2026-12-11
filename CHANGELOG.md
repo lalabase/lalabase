@@ -51,6 +51,12 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   picture; `null` for a contact and for a person without a picture. A field and no
   capability; `GET /api/v1/me` and the MCP tools are as before. API version 1.27.0.
 
+### Fixed
+
+- The editor of the overview opened an empty settings section for "Today". It offers the
+  length of the list now, named "Entries per group": the number cuts each group of the
+  widget.
+
 ### Upgrade notes
 
 - Push is **on** after the update. What leaves the server: for a new notification that

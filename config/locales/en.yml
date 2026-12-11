@@ -826,6 +826,7 @@ en:
       scope_personal_hint: Your personal overview in this organisation
       scope_default: Default for everyone
       scope_default_hint: Used as the organisation's default overview for all members; also replaces your own personal customization
+      today_limit: Entries per group
       projects_table:
         mode_label: Which projects to show
         mode_all: All projects

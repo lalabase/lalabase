@@ -28,7 +28,7 @@ require 'rails_helper'
 #
 # The model is stubbed at the routing seam and answers "[<language>] <text>".
 # Every text and person here is invented.
-RSpec.describe 'Translating a message somebody else wrote', :conversations_on, type: :system do
+RSpec.describe 'Translating a message somebody else wrote', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH', ai_enabled: true) }
   let(:admin_role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:member_role) { create(:role, organisation: organisation, title: 'Mitarbeit') }

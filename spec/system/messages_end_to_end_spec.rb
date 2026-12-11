@@ -21,7 +21,7 @@ require 'rails_helper'
 # examples hold the jobs on the test adapter and run the broadcasts once the write is
 # done, as the worker would.
 RSpec.describe 'A message reaches its reader in the place of the messages', :ci_guard, type: :system do
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Leserin') }
   let(:ben) { create(:user, first_name: 'Ben', last_name: 'Schreiber') }

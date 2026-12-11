@@ -15,7 +15,7 @@ require 'rails_helper'
 #       bar, or whether anything is to be seen at all. Each example prints
 #       what it measured (MEASURE ...), so a reader of the log sees the
 #       numbers and not only a green line.
-RSpec.describe 'The dot of unread messages at "Mehr" on a phone', :conversations_on, type: :system do
+RSpec.describe 'The dot of unread messages at "Mehr" on a phone', type: :system do
   let(:organisation) { create(:organisation) }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }

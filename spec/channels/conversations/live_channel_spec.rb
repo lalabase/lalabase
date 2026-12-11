@@ -15,7 +15,7 @@ require 'rails_helper'
 #        left open in the background, or a client that ignored the 404 of its
 #        next question, kept hearing every signal after the participation, the
 #        membership or the session had ended. The channel asks for every signal.
-RSpec.describe Conversations::LiveChannel, :ci_guard, :conversations_on, type: :channel do
+RSpec.describe Conversations::LiveChannel, :ci_guard, type: :channel do
   let(:organisation) { create(:organisation) }
   let(:role) do
     ActsAsTenant.with_tenant(organisation) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }

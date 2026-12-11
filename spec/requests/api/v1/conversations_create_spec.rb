@@ -318,7 +318,7 @@ RSpec.describe 'API V1 a new conversation', :ci_guard, type: :request do
     end
 
     it 'answers 404 for an organisation the owner is no active member of, an unknown id and a malformed one' do
-      elsewhere = create(:organisation, name: 'Fremdwerk Probe', conversations_enabled: true)
+      elsewhere = create(:organisation, name: 'Fremdwerk Probe')
       deactivate!(south)
       before = counts
 

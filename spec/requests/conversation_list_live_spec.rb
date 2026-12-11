@@ -19,7 +19,7 @@ require 'rails_helper'
 #        switched on (a double for env['warden'] cannot end a session), each
 #        refusal beside the same request of somebody who gets through; and the
 #        discriminators themselves on requests built like the browser's.
-RSpec.describe 'The refetch of the open list of conversations', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The refetch of the open list of conversations', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }

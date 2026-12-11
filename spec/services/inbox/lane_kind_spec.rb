@@ -412,7 +412,7 @@ RSpec.describe Inbox::LaneKind do
       Conversation.visible_to(user).find(row.notifiable_id)
     end
 
-    it 'answers a frame without a project, by the type alone and without reading a conversation', :conversations_on do
+    it 'answers a frame without a project, by the type alone and without reading a conversation' do
       row = Notification.find(conversation_row.id)
       expect(row.notifiable_type).to eq(Notification::CONVERSATION_TYPE)
 
@@ -430,7 +430,7 @@ RSpec.describe Inbox::LaneKind do
       expect(row.association(:notifiable)).not_to be_loaded
     end
 
-    it 'leads to the conversation it was handed through the rule, in the frame of the lane', :conversations_on do
+    it 'leads to the conversation it was handed through the rule, in the frame of the lane' do
       row = Notification.find(conversation_row.id)
       conversation = conversation_of(row)
       kind = described_class.for(row).resolve!(conversation)
@@ -453,7 +453,7 @@ RSpec.describe Inbox::LaneKind do
       expect(described_class.for_conversation(nil)).to be_nil
     end
 
-    it 'keeps the kinds of the registry as they were', :conversations_on do
+    it 'keeps the kinds of the registry as they were' do
       ticket = create(:ticket, project: project, organisation: organisation, title: 'Login bricht ab')
       row = create(:notification, recipient: user, organisation: organisation, project: project,
                                   notifiable: ticket, event_type: 'ticket_commented', channel: 'in_app')

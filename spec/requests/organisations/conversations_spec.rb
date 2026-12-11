@@ -97,7 +97,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     in_org { [Conversation.count, ConversationPost.count, ConversationParticipant.sum(:last_read_position), Notification.unread.count] }
   end
 
-  describe 'the list', :conversations_on do
+  describe 'the list' do
     def rows = page.css('[data-conversation-row]').pluck('data-conversation-row')
 
     it 'shows a participant their conversations, with the count of what they were not shown' do
@@ -158,7 +158,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
 
   # The pages read per page, not per row: the people of every conversation of
   # the list come with it, the authors and the texts of the posts with the page.
-  describe 'the reads of the two pages', :conversations_on do
+  describe 'the reads of the two pages' do
     def statements(path)
       as(ben).get path # caches of a first request
       capture_sql { as(ben).get path }.size
@@ -192,7 +192,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # or the form that starts one in the lane beside it. The address names what the lane
   # shows (?conversation=<id>, ?new=conversation), and the lane's frame asks that same
   # address for the lane alone.
-  describe 'the list with its lane', :conversations_on do
+  describe 'the list with its lane' do
     def list_path(**query) = organisation_conversations_path(organisation, **query)
     def wrapper = page.at_css('.conversations-page')
     def lane = page.at_css('turbo-frame#ticket_pane')
@@ -370,7 +370,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # A row says what the reader needs to pick a conversation: whether something is unread
   # (the dot and the count of their own inbox row), its title or the people in it, the
   # newest message with who wrote it, and when it came.
-  describe 'the rows of the list', :conversations_on do
+  describe 'the rows of the list' do
     def list_path(**query) = organisation_conversations_path(organisation, **query)
     def row(id = conversation.id) = page.at_css("ul[data-conversation-list] > li#conversation_row_#{id}[data-conversation-row='#{id}']")
     def last_line(id = conversation.id) = row(id).at_css('[data-conversation-last]').text.strip
@@ -529,7 +529,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   end
 
   # One main action: the square "+" in the head opens the form in the lane.
-  describe 'the main action of the list', :conversations_on do
+  describe 'the main action of the list' do
     def list_path(**query) = organisation_conversations_path(organisation, **query)
     def lane = page.at_css('turbo-frame#ticket_pane')
     def plus = page.css('.conversations-page .people-head a[data-conversation-new]')
@@ -650,7 +650,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
   end
 
-  describe 'one conversation', :conversations_on do
+  describe 'one conversation' do
     it 'shows a participant the posts, the people and the label they may read' do
       as(ben).get conversation_path
 
@@ -735,7 +735,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # the conversation without the page's head, crumb and width, under the frame id the
   # lane holds whatever an address names, with the live source and its name marked as
   # the lane's title. Through the same rule as the page.
-  describe 'the frame of the lane', :conversations_on do
+  describe 'the frame of the lane' do
     def frame_answer(conversation_id = conversation.id, **query)
       get organisation_conversation_path(organisation, conversation_id, frame: 'content', **query),
           headers: { 'Turbo-Frame' => 'ticket_display_frame' }
@@ -788,7 +788,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # answers whom the person may write to there and its projects, as the frame the form
   # holds; people chosen before stay chosen when they are recipients here too, the others
   # are named once, and only as recipients of the organisation the form came from.
-  describe 'the recipients of the form', :conversations_on do
+  describe 'the recipients of the form' do
     let(:paul) { create(:user, first_name: 'Paul', last_name: 'Krause') }
     let(:stranger) { create(:user, first_name: 'Sina', last_name: 'Fremd') }
 
@@ -899,7 +899,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # The lane value `above` is the list above the organisations (GET /conversations,
   # spec/requests/all_conversations_spec.rb): a start leads there, never into the list of
   # the organisation it was written in.
-  describe 'starting a conversation from a lane', :conversations_on do
+  describe 'starting a conversation from a lane' do
     def start(lane:, recipient_ids: [ada.id], body: 'Aus der Spalte')
       post organisation_conversations_path(organisation),
            params: { lane: lane, conversation: { body: body, recipient_ids: recipient_ids } }.compact,
@@ -1064,7 +1064,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
   end
 
-  describe 'ownership of replies and timeline answers', :conversations_on do
+  describe 'ownership of replies and timeline answers' do
     it 'gives each opening a new token and carries it on every request that can draw posts or a composer' do
       as(ben).get conversation_path
       first = page.at_css('[data-conversation-view]')['data-conversation-view']
@@ -1113,7 +1113,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
   end
 
-  describe 'the pages of the posts', :conversations_on do
+  describe 'the pages of the posts' do
     before do
       stub_const('Conversations::Timeline::DEFAULT_LIMIT', 3)
       Prosopite.pause { 6.times { |index| write(index.even? ? ben : ada, "Nachricht #{index + 2}") } }
@@ -1174,7 +1174,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # on the page, so the page takes back a line a neighbour already says
   # (conversation-days; its browser guard is "keeps the date once per day" in
   # spec/system/conversations_spec.rb).
-  describe 'the days of the posts', :conversations_on do
+  describe 'the days of the posts' do
     let(:morning) { ben.time_zone.local(2026, 3, 4, 9, 5) }
     let(:first_day) { I18n.l(Date.new(2026, 3, 4), locale: :de) }
     let(:second_day) { I18n.l(Date.new(2026, 3, 5), locale: :de) }
@@ -1247,7 +1247,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
   end
 
-  describe 'starting a conversation', :conversations_on do
+  describe 'starting a conversation' do
     def offered = people_field_offered(page)
 
     def start(as_user, **fields)
@@ -1330,7 +1330,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
   end
 
-  describe 'a reply', :conversations_on do
+  describe 'a reply' do
     def reply(as_user, body, **fields)
       as(as_user).post organisation_conversation_posts_path(organisation, conversation),
                        params: { post: { body: body } }.merge(fields), headers: stream_headers
@@ -1482,7 +1482,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
   end
 
-  describe 'the read of what a page showed', :conversations_on do
+  describe 'the read of what a page showed' do
     # The token by which the page that sends the read names the list it draws.
     let(:list_scope) { "#{'c0ffee' * 5}ab" }
 
@@ -1603,7 +1603,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # A page was open, then the participation ended: the page is still on the
   # screen, and every request it can send answers like a conversation that does
   # not exist. Nothing is written, nothing more is shown.
-  describe 'a page that was open when the access went', :conversations_on do
+  describe 'a page that was open when the access went' do
     it 'answers 404 at every door of the conversation and writes nothing, after the participation ended' do
       as(ben).get conversation_path
       expect(response).to have_http_status(:ok)
@@ -1673,7 +1673,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # through the channel that asks the read rule (Conversations::LiveChannel, its
   # own spec). Every post carries the stamp of its position, so the newest post
   # on the page is the stamp of what the page shows, whichever answer drew it.
-  describe 'the live signal', :conversations_on do
+  describe 'the live signal' do
     def stamp_at(position) = Conversations::LiveSignal.stamp(conversation_id: conversation.id, position: position)
     def stream(html = response.body) = Nokogiri::HTML(html)
     def seen_up_to_field(html = response.body) = stream(html).at_css('input[name="seen_up_to"]')
@@ -2027,7 +2027,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   describe 'from the inbox' do
     # The row is no row of the inbox list; its address (a mail
     # carries it) leads to the list of the conversations with the conversation in the lane.
-    it 'leads from the address of the row to the conversation in the lane of the list, and reads nothing on the way', :conversations_on do
+    it 'leads from the address of the row to the conversation in the lane of the list, and reads nothing on the way' do
       row = row_of(ben)
 
       as(ben).get open_organisation_notification_path(organisation, row)
@@ -2048,7 +2048,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
       expect(read_mark(ben)).to eq(0)
     end
 
-    it 'refuses the address of a row to somebody who left, and names no conversation', :conversations_on do
+    it 'refuses the address of a row to somebody who left, and names no conversation' do
       row = row_of(ben)
       in_org { ConversationParticipant.where(conversation_id: conversation.id, user_id: ben.id).delete_all }
 
@@ -2102,7 +2102,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # hint line. The page and the actor ask the same question, so a reply sent anyway is
   # refused as before, its text kept. Every "alone" stands beside the same page drawn
   # open a moment before.
-  describe 'a conversation nobody else reads', :conversations_on do
+  describe 'a conversation nobody else reads' do
     def name_of(user) = user.display_name(mode: User::PreferenceStore::NAME_DISPLAY_DEFAULT)
     def notice_frame(doc = page, id = conversation.id) = doc.at_css("turbo-frame#alone_conversation_#{id}")
     def field(doc = page) = doc.at_css('#conversation_composer fieldset[data-conversation-head-target="field"]')
@@ -2368,7 +2368,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   # The handover list (?handover=1): the conversations in which, without the reader, at
   # most one other person would stay (Conversation.short_without, behind the rule).
   # Ben and Ada are the two of `conversation`; in `long` Finn reads as well.
-  describe 'the handover list', :conversations_on do
+  describe 'the handover list' do
     let!(:long) do
       in_org do
         Actors::StartConversation.call(

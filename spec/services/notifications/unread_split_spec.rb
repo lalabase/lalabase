@@ -12,7 +12,7 @@ require 'rails_helper'
 # How:   the same reader with the same mix of rows in two organisations, side
 #        by side.
 RSpec.describe Notifications::UnreadSplit, :ci_guard do
-  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
   let(:sued) { create(:organisation, name: 'Süd GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }

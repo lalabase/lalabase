@@ -19,7 +19,7 @@ RSpec.describe Notifications::InboxQuery, :ci_guard do
   # counts were cut in two: the organisations of the reach and one grouped count
   # (what the person may open is kept from the read before).
   let(:reading_statements) { 2 }
-  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
   let(:sued) { create(:organisation, name: 'Sued GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }

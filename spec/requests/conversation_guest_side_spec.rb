@@ -19,7 +19,7 @@ require 'rails_helper'
 #        overview with nothing to show.
 # How:   requests of signed-in people; the markup read for links and names.
 RSpec.describe 'The side of a guest', :ci_guard, type: :request do
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
   let(:seat_role) { in_org { create(:role, organisation: organisation) } }
   let(:guest_role) { in_org { Role.guest_for(organisation) } }
@@ -206,7 +206,7 @@ RSpec.describe 'The side of a guest', :ci_guard, type: :request do
     end
 
     it 'goes by the role in the organisation of the conversation, also above the organisations' do
-      south = create(:organisation, :conversations_enabled, name: 'Süd GmbH')
+      south = create(:organisation, name: 'Süd GmbH')
       in_org(south) do
         create(:membership, user: ada, organisation: south, role: create(:admin_role, organisation: south), active: true)
         create(:membership, user: gus, organisation: south, role: create(:role, organisation: south), active: true)

@@ -18,7 +18,7 @@ require 'rails_helper'
 #          about it.
 # How:   requests of signed-in people; each refusal beside the creator's delete in
 #        the same state, each place of the item beside a reader it is not drawn for.
-RSpec.describe 'Deleting a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'Deleting a conversation', :ci_guard, type: :request do
   include_context 'with conversations over a token'
 
   let(:member_role) { in_org(north) { create(:role, organisation: north) } }

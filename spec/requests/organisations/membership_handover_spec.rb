@@ -88,7 +88,7 @@ RSpec.describe 'Handing over before leaving, on the members page', :ci_guard, ty
 
   def handover_requests = in_org { Notification.where(event_type: 'system_message').count }
 
-  describe 'the fixed sentence', :conversations_on do
+  describe 'the fixed sentence' do
     it 'stands in the remove question of the row and of the panel and under the hint of the access, in both languages' do
       sign_in ada
       get members_page(membership_id: membership_of(ben).id)
@@ -161,7 +161,7 @@ RSpec.describe 'Handing over before leaving, on the members page', :ci_guard, ty
     end
   end
 
-  describe '"Um Übergabe bitten" in the "···" of a member', :conversations_on do
+  describe '"Um Übergabe bitten" in the "···" of a member' do
     def menu_entries(user) = row(user)&.css('.more-menu__items > *').to_a
     def request_entry(user) = row(user)&.at_css("form[action='#{organisation_membership_handover_request_path(organisation, membership_of(user))}']")
 

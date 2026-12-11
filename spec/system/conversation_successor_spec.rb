@@ -14,7 +14,7 @@ require 'rails_helper'
 # How:   Ada and Ben (members who share a project) write; Ben is deactivated, so
 #        Ada is alone. Paula, an account admin who takes no part, proposes Cleo.
 #        The job of the proposal runs from its queue after Paula's answer.
-RSpec.describe 'A successor proposed for a conversation', :conversations_on, type: :system do
+RSpec.describe 'A successor proposed for a conversation', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
   let(:member_role) { in_org { create(:role, organisation: organisation) } }

@@ -15,7 +15,7 @@ require 'rails_helper'
 RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:seat_role) { in_org { create(:role, organisation: organisation) } }
   let(:admin_role) { in_org { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) } }
   let(:paula) { member('Paula', 'Admin', role: admin_role) }
@@ -234,7 +234,7 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
     end
 
     it 'writes nothing for a candidate of another organisation' do
-      other = create(:organisation, :conversations_enabled)
+      other = create(:organisation)
       stranger = member('Sven', 'Fremd', other)
 
       expect(run_job(candidate: stranger)).to be_empty

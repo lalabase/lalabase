@@ -12,7 +12,7 @@ require 'rails_helper'
 # How:   Ada, an account admin, started a conversation with Ben; the state is
 #        read from the database after each step. The line of the answer hides
 #        itself after a moment, so it is read in the request spec, not here.
-RSpec.describe 'Deleting a conversation', :conversations_on, type: :system do
+RSpec.describe 'Deleting a conversation', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin') }

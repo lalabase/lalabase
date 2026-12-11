@@ -14,7 +14,7 @@ require 'rails_helper'
 # How:   one reader with three unread rows about tickets and one unread row
 #        about a conversation, in two organisations.
 RSpec.describe 'The surfaces of the notifications without the rows of conversations', :ci_guard, type: :component do
-  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
   let(:sued) { create(:organisation, name: 'Sued GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }

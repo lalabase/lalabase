@@ -17,7 +17,7 @@ require 'rails_helper'
 RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:ada) { member('Ada', 'Autorin') }
   let(:ben) { member('Ben', 'Leser') }
   let(:conversation) { conversation_with(ada, ben, title: 'Angebot') }

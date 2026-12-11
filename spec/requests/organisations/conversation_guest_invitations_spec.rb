@@ -15,7 +15,7 @@ require 'rails_helper'
 #        reused, and an expired one is not taken again.
 # How:   requests through the controllers, the rows counted before and after, the mails
 #        read from the test queue.
-RSpec.describe 'Inviting an address into a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'Inviting an address into a conversation', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }

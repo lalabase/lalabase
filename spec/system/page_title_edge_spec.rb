@@ -244,7 +244,7 @@ RSpec.describe 'Page title edge', type: :system do
   # bar's divider is the line above the rows. Until 2026-12-04 the head dropped its
   # margin with no bar under it, and the list's ink line sat right under the
   # organisation's name; with the bar the list's own ink line would double the divider.
-  it 'puts the bar of Nachrichten right under its title box, and its divider above the rows', :conversations_on do
+  it 'puts the bar of Nachrichten right under its title box, and its divider above the rows' do
     other = create(:user)
     ActsAsTenant.with_tenant(organisation) do
       create(:membership, user: other, organisation: organisation, role: role, active: true)

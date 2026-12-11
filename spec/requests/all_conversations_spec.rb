@@ -21,8 +21,8 @@ require 'rails_helper'
 RSpec.describe 'The conversations above the organisations', :ci_guard, type: :request do
   let(:user) { create(:user, first_name: 'Ben', last_name: 'Leser') }
   let(:colleague) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
-  let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
-  let(:south) { create(:organisation, :conversations_enabled, name: 'Suedhang AG') }
+  let(:north) { create(:organisation, name: 'Nordwind GmbH') }
+  let(:south) { create(:organisation, name: 'Suedhang AG') }
   # A member here as well: a third organisation of the list, in which the person reads no
   # conversation. Its own switch stays off, which the navigation still asks.
   let(:quiet) { create(:organisation, name: 'Mittelweg KG') }
@@ -136,7 +136,6 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
     # showed them an empty list and a "+" that led nowhere.
     it 'answers a person without an active organisation 404 while the switch of the instance is on as well' do
       [north, south, quiet].each { |organisation| Membership.find_by(user: user, organisation: organisation).update!(active: false) }
-      switch_conversations(on: true)
 
       get all_conversations_path
       expect_not_found
@@ -249,9 +248,9 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       end
 
       it 'answers 404 for everything that names no organisation of the list' do
-        left = create(:organisation, :conversations_enabled, name: 'Ehemals GmbH')
+        left = create(:organisation, name: 'Ehemals GmbH')
         member(user, left, active: false)
-        stranger = create(:organisation, :conversations_enabled, name: 'Fremd AG')
+        stranger = create(:organisation, name: 'Fremd AG')
         get all_conversations_path(org: north.id)
         expect(response).to have_http_status(:ok)
 

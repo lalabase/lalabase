@@ -9,7 +9,7 @@ require 'rails_helper'
 #
 # The doors are the table of invitation_acceptance_doors_spec.rb; a new door
 # joins both.
-RSpec.describe 'An invitation into a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'An invitation into a conversation', :ci_guard, type: :request do
   let(:organisation) { create(:organisation) }
   let(:inviter) { create(:user, first_name: 'Ida', last_name: 'Einladend') }
   let(:colleague) { create(:user) }

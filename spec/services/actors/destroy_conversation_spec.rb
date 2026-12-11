@@ -183,7 +183,7 @@ RSpec.describe Actors::DestroyConversation, :ci_guard, type: :service do
     end
 
     # With conversations switched on, so a signal could be sent at all.
-    it 'enqueues no job and sends no broadcast', :conversations_on do
+    it 'enqueues no job and sends no broadcast' do
       with_test_queue_adapter do
         seen = broadcasts { expect(delete(as: creator)).to be_success }
 
@@ -195,7 +195,7 @@ RSpec.describe Actors::DestroyConversation, :ci_guard, type: :service do
     # The counters above see what they count: a ticket writes an activity and an
     # outbox event, a ticket with an image in its text an entry in the register
     # when it is deleted, a message to a conversation a job and its live signal.
-    it 'counts what other writes of the application write', :conversations_on do
+    it 'counts what other writes of the application write' do
       ticket = nil
       expect { Current.set(user: creator) { ticket = create(:ticket, project: project, organisation: organisation, creator: creator) } }
         .to change(Activity, :count).by_at_least(1).and change(OutboxEvent, :count).by_at_least(1)

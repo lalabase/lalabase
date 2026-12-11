@@ -18,7 +18,7 @@ require 'rails_helper'
 #   somebody who gets through. The model is stubbed at the routing seam, for the
 #   key of the translation only, and answers "[<language>] <text>". Every text
 #   and person here is invented.
-RSpec.describe 'Translating a message of a conversation for its reader', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'Translating a message of a conversation for its reader', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH', ai_enabled: true) }
   let(:other_organisation) { create(:organisation, name: 'Süd GmbH', ai_enabled: true) }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }

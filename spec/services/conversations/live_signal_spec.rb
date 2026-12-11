@@ -16,7 +16,7 @@ require 'rails_helper'
 #        into "not sent".
 #        Who may hear the stream is Conversations::LiveChannel's question
 #        (spec/channels/conversations/live_channel_spec.rb).
-RSpec.describe Conversations::LiveSignal, :ci_guard, :conversations_on, type: :service do
+RSpec.describe Conversations::LiveSignal, :ci_guard, type: :service do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:ada) { member('Ada', 'Autorin') }
   let(:ben) { member('Ben', 'Leser') }

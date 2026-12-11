@@ -13,7 +13,7 @@ require 'rails_helper'
 #        person is removed only after a question.
 # How:   Ada, an account admin, started a conversation with Ben and Gus; the
 #        state is read from the database after each step.
-RSpec.describe 'The head of a conversation', :conversations_on, type: :system do
+RSpec.describe 'The head of a conversation', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin') }

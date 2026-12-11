@@ -14,7 +14,7 @@ require 'rails_helper'
 #        conversation, the surfaces side by side: both inboxes, the count of the
 #        sidebar, the cockpit, the widget of the overview, the card a broadcast
 #        draws, the token inbox over REST and MCP, and the address of the row.
-RSpec.describe 'The inbox row of a request to hand over', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The inbox row of a request to hand over', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
   let(:member_role) { in_org { create(:role, organisation: organisation) } }

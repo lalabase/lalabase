@@ -627,7 +627,7 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
   # this inbox answers the missing lane for its row, for ?conversation= and for
   # ?new=conversation, whoever asks. A page that names one of them is led to that list
   # (spec/requests/inbox_conversation_doors_spec.rb).
-  describe 'a row about a conversation', :conversations_on do
+  describe 'a row about a conversation' do
     let(:lane_frame) { 'turbo-frame#ticket_pane' }
 
     def missing?(answer)
@@ -968,7 +968,7 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
     # Review round 5 (finding 8): the head of an open conversation, drawn again after an action
     # on its row, keeps its way to the conversation (lane_kind_for_head resolves the kind
     # through the read rule), as it does above the organisations.
-    it 'swaps the head of an open conversation row with its way to the conversation', :conversations_on do
+    it 'swaps the head of an open conversation row with its way to the conversation' do
       row, conversation = conversation_notification_row(organisation: organisation, recipient: user, author: colleague)
 
       doc = stream_patch(mark_read_organisation_notification_path(organisation, row), open: row)

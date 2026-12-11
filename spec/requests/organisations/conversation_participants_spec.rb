@@ -17,7 +17,7 @@ require 'rails_helper'
 #          removed person reads nothing from then on.
 # How:   requests of signed-in people; the people of the conversation counted
 #        before and after every refusal.
-RSpec.describe 'The participants of a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The participants of a conversation', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
   let(:member_role) { in_org { create(:role, organisation: organisation) } }

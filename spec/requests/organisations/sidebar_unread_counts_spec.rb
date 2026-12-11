@@ -16,7 +16,7 @@ require 'rails_helper'
 #        splits the numbers all the same. The page in German and in English,
 #        then each writer's stream answer.
 RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
-  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
   let(:sued) { create(:organisation, name: 'Süd GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }

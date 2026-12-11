@@ -211,7 +211,7 @@ RSpec.describe EmailDeliveryJob, type: :job do
   # along (the job is discarded), and keeps a row whose mail was tried, for its
   # log: that row names a conversation nobody reads, so the access rule says no.
   # Beside them, the same row of a conversation that lives goes.
-  describe 'a mail about new messages in a conversation that was deleted', :conversations_on do
+  describe 'a mail about new messages in a conversation that was deleted' do
     include ActiveSupport::Testing::TimeHelpers
 
     let(:author) { conversation_member }

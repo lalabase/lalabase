@@ -14,7 +14,7 @@ require 'rails_helper'
 #   uses. The time of a message is moved in the database where an example needs one from before.
 #   The reader lives in New York, so the zone of the application (UTC) and the default zone of
 #   an account (Berlin) would both show another time.
-RSpec.describe 'The line after sending a message', :conversations_on, type: :system do
+RSpec.describe 'The line after sending a message', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin', timezone: 'America/New_York') }

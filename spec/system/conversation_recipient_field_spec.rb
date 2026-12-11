@@ -17,7 +17,7 @@ require 'rails_helper'
 # * Escape closes the list and leaves the lane with its draft alone;
 # * a person is found by their whole name where the reader's spelling shortens it.
 RSpec.describe 'Choosing the people of a new conversation', type: :system do
-  let(:north) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:north) { create(:organisation, name: 'Nord GmbH') }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
   let(:bea) { create(:user, first_name: 'Bea', last_name: 'Beispiel', email: 'bea@example.com', email_visibility: 'login') }
   let(:ben) { create(:user, first_name: 'Ben', last_name: 'Leser') }

@@ -16,7 +16,7 @@ require 'rails_helper'
 #        * an answer draws the head into the opening that asked and no other.
 # How:   requests of signed-in people, each refusal beside the same request of
 #        somebody who gets through.
-RSpec.describe 'The head of a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The head of a conversation', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
@@ -471,7 +471,7 @@ RSpec.describe 'The head of a conversation', :ci_guard, :conversations_on, type:
   end
 
   describe 'above the organisations' do
-    let(:south) { create(:organisation, :conversations_enabled, name: 'Süd GmbH') }
+    let(:south) { create(:organisation, name: 'Süd GmbH') }
 
     before do
       ActsAsTenant.with_tenant(south) do

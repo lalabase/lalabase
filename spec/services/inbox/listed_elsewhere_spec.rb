@@ -11,7 +11,7 @@ require 'rails_helper'
 # How:   one reader with a row about a ticket and a row about a conversation in two
 #        organisations.
 RSpec.describe Inbox::ListedElsewhere, :ci_guard do
-  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
   let(:sued) { create(:organisation, name: 'Süd GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }

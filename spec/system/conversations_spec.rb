@@ -21,7 +21,7 @@ require 'rails_helper'
 #   and the count at "Nachrichten" follow the read without a reload, the "+"
 #   opens the form in the lane and a sent message leaves the list with the new
 #   conversation open, and typed text is not lost without a question.
-RSpec.describe 'A conversation between two people', :conversations_on, type: :system do
+RSpec.describe 'A conversation between two people', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin') }

@@ -217,7 +217,7 @@ RSpec.describe NeoInboxMasterItemComponent, type: :component do
   # Every row carries a kind icon (Inbox::RowKind). A row about a conversation is no row
   # of a list of the notifications (Inbox::ListedElsewhere); drawn all the same, it is
   # titled by its event, and its markup names no id and no address of a conversation.
-  describe 'the kind icon and a row about a conversation', :conversations_on do
+  describe 'the kind icon and a row about a conversation' do
     let(:author) { create(:user, organisation: organisation, first_name: 'Nina', last_name: 'Beispiel') }
 
     def row_about(notifiable_type_object, **attributes)

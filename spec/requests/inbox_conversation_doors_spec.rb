@@ -17,7 +17,7 @@ require 'rails_helper'
 #        lane. An id the reader does not read gets the answer of an id that names
 #        nothing, compared with it, and no address that names it.
 RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_transactions, type: :request do
-  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
   let(:sued) { create(:organisation, name: 'Sued GmbH') }
   let(:reader) { create(:user, first_name: 'Lea', last_name: 'Leserin') }
   let(:author) { create(:user, first_name: 'Wilhelmine', last_name: 'Zeisig') }
@@ -356,7 +356,7 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
     # Until the page above existed there was no place to choose "In", and the form of a
     # reader who may write in several was led back to the inbox without the parameter.
     it 'leads the form there as well while the reader may write in several, where "In" is a choice' do
-      second = create(:organisation, :conversations_enabled, name: 'West GmbH')
+      second = create(:organisation, name: 'West GmbH')
       join(second)
       expect(Conversations.organisations_for(reader).to_a).to contain_exactly(nord, sued, second)
 
@@ -443,7 +443,7 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
       _row, left = own_conversation_in(nord, title: 'Verlassen')
       leave!(nord, left)
       _theirs, others = others_conversation_in(nord)
-      foreign = create(:organisation, :conversations_enabled, name: 'Fremd GmbH')
+      foreign = create(:organisation, name: 'Fremd GmbH')
       _foreign_row, elsewhere = others_conversation_in(foreign)
       named = [left, others, elsewhere].map(&:id) + ['no-uuid']
 

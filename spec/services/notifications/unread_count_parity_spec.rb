@@ -196,7 +196,7 @@ RSpec.describe 'Unread count parity across surfaces', :ci_guard do
       expect(split.transform_values(&:sum)).to eq(inbox_rule).and eq(expected)
     end
 
-    it 'are what the bottom bar of a phone shows and marks (NeoMobileNavComponent)', :conversations_on do
+    it 'are what the bottom bar of a phone shows and marks (NeoMobileNavComponent)' do
       counts = per_organisation do |org|
         bar = NeoMobileNavComponent.new(user: user, organisation: org)
         [bar.send(:unread_count), bar.send(:messages_count)]
@@ -204,7 +204,7 @@ RSpec.describe 'Unread count parity across surfaces', :ci_guard do
       expect(counts).to eq(split).and eq(org_admin.id => [2, 0], org_member.id => [2, 1])
     end
 
-    it 'resolve project access once per area for both numbers', :conversations_on do
+    it 'resolve project access once per area for both numbers' do
       event_areas = Activities::AreaRegistry.project_actions_by_area.keys - [Activities::AreaRegistry::PROJECT_LEVEL]
       [nil, *Notification::AREA_BY_NOTIFIABLE_TYPE.values, *event_areas].uniq.each do |area|
         expect(AccessCheck::ProjectAccessService).to receive(:accessible_projects)

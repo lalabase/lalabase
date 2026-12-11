@@ -235,7 +235,7 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
       end
 
       it 'answers an organisation that is unknown, out of the token or left as one 404' do
-        stranger = create(:organisation, name: 'Fremdland Muster', conversations_enabled: true)
+        stranger = create(:organisation, name: 'Fremdland Muster')
         project = in_org(south) { create(:project, organisation: south, name: 'Eschenallee') }
 
         Prosopite.pause do

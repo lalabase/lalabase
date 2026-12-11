@@ -9,7 +9,7 @@ require 'rails_helper'
 #   ConversationPolicy. The switch is asked by the doors, not here.
 # Each refusal stands next to a yes, and a person is loaded fresh after their
 #   membership changed (User#active_member_of_organisation? remembers a yes).
-RSpec.describe ConversationSuccessorProposalPolicy, :conversations_on, type: :policy do
+RSpec.describe ConversationSuccessorProposalPolicy, type: :policy do
   let(:organisation) { create(:organisation) }
   let(:other_organisation) { create(:organisation) }
   let(:admin) { member_of(organisation, role: role_in(organisation, title: Role::ACCOUNT_ADMIN_TITLE)) }

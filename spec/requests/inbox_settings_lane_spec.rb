@@ -167,7 +167,7 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
       expect(html.css('[data-testid="notification-settings"] noscript button[type=submit]').size).to eq(5)
     end
 
-    it 'asks about the mail of messages only where conversations are on', :conversations_on do
+    it 'asks about the mail of messages only where conversations are on' do
       inbox(settings: 1)
 
       sections = html.css('[data-settings-section]').map { |section| section['data-settings-section'] }

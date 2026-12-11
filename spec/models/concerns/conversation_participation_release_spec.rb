@@ -12,7 +12,7 @@ require 'rails_helper'
 #        the person is invited back.
 # How:   each door by name; the rows, the entries and the signals counted.
 RSpec.describe 'ConversationParticipationRelease', :ci_guard, type: :model do
-  let(:organisation) { create(:organisation, name: 'Nord GmbH', conversations_enabled: true) }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:other_organisation) { create(:organisation, name: 'Sued GmbH') }
   let(:admin_role) { in_org { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) } }
   let(:member_role) { in_org { create(:role, organisation: organisation) } }

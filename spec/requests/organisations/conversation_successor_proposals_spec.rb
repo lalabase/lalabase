@@ -14,7 +14,7 @@ require 'rails_helper'
 # How:   requests of signed-in people at desk and phone width and in the lane of
 #        the list above the organisations; every refusal stands beside a request
 #        that gets through.
-RSpec.describe 'A successor proposed for a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'A successor proposed for a conversation', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:second_organisation) { create(:organisation, name: 'Süd GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }

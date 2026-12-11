@@ -17,7 +17,7 @@ require 'rails_helper'
 RSpec.describe 'The inbox lists without the rows of conversations', :ci_guard, :real_transactions, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
   let(:sued) { create(:organisation, name: 'Sued GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user, first_name: 'Wilhelmine', last_name: 'Zeisig') }

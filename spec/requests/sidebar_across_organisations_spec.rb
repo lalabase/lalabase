@@ -107,7 +107,7 @@ RSpec.describe 'Globe to the pages above the organisations in the sidebar', :rea
   # The messages row stands in every organisation, and its globe follows the rule of the
   # other two: two or more active organisations.
   context 'the messages row, with two organisations' do
-    let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
+    let(:north) { create(:organisation, name: 'Nordwind GmbH') }
 
     before { join(south) }
 
@@ -145,7 +145,7 @@ RSpec.describe 'Globe to the pages above the organisations in the sidebar', :rea
   end
 
   context 'the messages row, with one organisation' do
-    let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
+    let(:north) { create(:organisation, name: 'Nordwind GmbH') }
 
     it 'shows the messages row without a globe' do
       sidebar = sidebar_of(inbox_page)

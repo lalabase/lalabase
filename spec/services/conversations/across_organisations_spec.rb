@@ -14,8 +14,8 @@ require 'rails_helper'
 RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
   let(:user) { create(:user) }
   let(:colleague) { create(:user) }
-  let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
-  let(:south) { create(:organisation, :conversations_enabled, name: 'Suedhang AG') }
+  let(:north) { create(:organisation, name: 'Nordwind GmbH') }
+  let(:south) { create(:organisation, name: 'Suedhang AG') }
 
   before do
     switch_conversations(on: false)
@@ -131,8 +131,8 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
     end
 
     it 'refuses everything that names no organisation of the list, with one error' do
-      foreign = create(:organisation, :conversations_enabled, name: 'Fremd AG')
-      left = create(:organisation, :conversations_enabled, name: 'Ehemals GmbH')
+      foreign = create(:organisation, name: 'Fremd AG')
+      left = create(:organisation, name: 'Ehemals GmbH')
       Prosopite.pause do
         ActsAsTenant.with_tenant(left) { create(:membership, user: user, organisation: left, active: false) }
       end

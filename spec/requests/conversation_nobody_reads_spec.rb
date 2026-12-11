@@ -19,7 +19,7 @@ require 'rails_helper'
 #        names nothing (status and redirect), and in the same example the same
 #        door answered the last reader before they went. The ways back set
 #        frozen_at by hand and run no job.
-RSpec.describe 'A conversation nobody reads', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'A conversation nobody reads', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   include_context 'with conversations over a token'

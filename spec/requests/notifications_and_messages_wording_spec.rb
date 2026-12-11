@@ -16,7 +16,7 @@ require 'rails_helper'
 #        that holds the messages.
 # How:   every example first proves its page (status 200, the new word in its place) and only
 #        then says that the old words are gone from the whole answer, markup included.
-RSpec.describe 'The words for notifications and messages', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The words for notifications and messages', :ci_guard, type: :request do
   # Read in the whole answer: text, attributes and comments. A name in the markup is written
   # small (the address /inbox, a controller "all-inboxes-live"), a word for a person is not.
   old_words = {

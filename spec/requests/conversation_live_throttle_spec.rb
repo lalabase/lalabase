@@ -142,7 +142,7 @@ RSpec.describe 'The throttle buckets of a live load of a conversation', :ci_guar
   # Warden::Manager, and the request was counted in NO bucket, requests/ip
   # (defined last) included: the cookie of an ended session could be replayed
   # against these paths without a limit.
-  describe 'through the middleware stack, with Rack::Attack switched on', :conversations_on do
+  describe 'through the middleware stack, with Rack::Attack switched on' do
     include ActiveSupport::Testing::TimeHelpers
 
     let(:organisation) { create(:organisation) }

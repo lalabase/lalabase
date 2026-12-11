@@ -18,7 +18,7 @@ require 'rails_helper'
 # The model is stubbed at the routing seam and answers "[<language>] <text>",
 # so the field shows what was sent and into which language. Every text and
 # person here is invented.
-RSpec.describe 'Translating a message before it is sent', :conversations_on, type: :system do
+RSpec.describe 'Translating a message before it is sent', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH', ai_enabled: true) }
   let(:admin_role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:member_role) { create(:role, organisation: organisation, title: 'Mitarbeit') }

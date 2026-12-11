@@ -10,7 +10,7 @@ require 'rails_helper'
 #        would let one admin mail the same people again and again.
 # How:   the discriminator on requests built like the browser's, and the real
 #        middleware with Rack::Attack switched on for the limit itself.
-RSpec.describe 'The throttle bucket of successor proposals', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The throttle bucket of successor proposals', :ci_guard, type: :request do
   let(:person) { instance_double(User, id: 'user-1') }
   let(:path) { '/org/nord/conversation_succession' }
 

@@ -16,7 +16,7 @@ require 'rails_helper'
 #   (the first example of each group), the posts are written through the actor the page
 #   uses, the jobs run from their serialized form at the time they were enqueued for, and
 #   the mail and its log are read as delivered and as stored.
-RSpec.describe Conversations::MailJob, :ci_guard, :conversations_on, type: :job do
+RSpec.describe Conversations::MailJob, :ci_guard, type: :job do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }

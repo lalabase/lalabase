@@ -14,7 +14,7 @@ require 'rails_helper'
 #        normalised_headers and #normalised); the statements of a request are
 #        counted (spec/support/sql_capture.rb). Every refusal stands beside a
 #        request that gets through.
-RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:other_organisation) { create(:organisation, name: 'Süd GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }

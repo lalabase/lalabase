@@ -3,8 +3,7 @@
 module Organisations
   # "Zustimmen" and "Ablehnen" at a successor proposed for a conversation, in
   # the notice above the reply field of the person who is alone in it
-  # (Actors::DecideConversationSuccessor). Behind the switch like the
-  # conversations themselves (ConversationsSwitch).
+  # (Actors::DecideConversationSuccessor).
   #
   # The conversation is found through the rule (policy_scope): whoever does not
   # read it, an account admin who does not take part and the proposer get the
@@ -19,7 +18,6 @@ module Organisations
   # page through the live signal. Without a script, a decision leads back to
   # the conversation.
   class ConversationSuccessorProposalsController < BaseController
-    include ConversationsSwitch
     include ConversationHead
 
     before_action :set_conversation

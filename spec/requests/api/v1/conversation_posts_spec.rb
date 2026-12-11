@@ -7,8 +7,8 @@ require 'rails_helper'
 #        /api/v1/conversations/:conversation_id/posts pages by the position of a
 #        post, POST writes a message through the writer of the web with origin
 #        `token`. Both open the conversation by the doors of the list: the read
-#        rule, the switch of its organisation and the reach of the token, and
-#        every refusal of them is the one 404.
+#        rule and the reach of the token, and every refusal of them is the one
+#        404.
 # Why:   a message is read by the people in the conversation and by nobody
 #        else, whatever role or project somebody holds, and a message that is
 #        written cannot be taken back: a retry must not write it twice, a
@@ -148,10 +148,9 @@ RSpec.describe 'API V1 conversation posts', :ci_guard, type: :request do
     it 'is 404 for a conversation the token does not open, also with parameters it would refuse' do
       Prosopite.pause do
         elsewhere = start_conversation(north, to: [third], title: 'Ohne die Leserin')
-        hushed = start_conversation(quiet, title: 'Abgeschaltet')
         project = in_org(north) { create(:project, organisation: north, name: 'Kiefernweg') }
 
-        [[elsewhere.id, token_for], [hushed.id, token_for], [SecureRandom.uuid, token_for], ['kein-uuid', token_for],
+        [[elsewhere.id, token_for], [SecureRandom.uuid, token_for], ['kein-uuid', token_for],
          [offer.id, token_for(organisations: [south])],
          [offer.id, token_for(project_scopes: { north => [project] })]].each do |id, pat|
           page(id, pat)
@@ -373,10 +372,9 @@ RSpec.describe 'API V1 conversation posts', :ci_guard, type: :request do
     it 'is 404 for a conversation the token does not open, and writes nothing' do
       Prosopite.pause do
         elsewhere = start_conversation(north, to: [third], title: 'Ohne die Leserin')
-        hushed = start_conversation(quiet, title: 'Abgeschaltet')
         project = in_org(north) { create(:project, organisation: north, name: 'Kiefernweg') }
 
-        [[elsewhere.id, token_for], [hushed.id, token_for], [SecureRandom.uuid, token_for], ['kein-uuid', token_for],
+        [[elsewhere.id, token_for], [SecureRandom.uuid, token_for], ['kein-uuid', token_for],
          [offer.id, token_for(organisations: [south])],
          [offer.id, token_for(project_scopes: { north => [project] })],
          [elsewhere.id, token_for(author, organisations: [south])]].each do |id, pat|
@@ -387,7 +385,7 @@ RSpec.describe 'API V1 conversation posts', :ci_guard, type: :request do
         send_message(offer.id, 'Darf nicht ankommen.')
         expect_not_found
 
-        [offer, elsewhere, hushed].each { |conversation| expect(messages_of(conversation)).not_to include('Darf nicht ankommen.') }
+        [offer, elsewhere].each { |conversation| expect(messages_of(conversation)).not_to include('Darf nicht ankommen.') }
       end
     end
 

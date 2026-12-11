@@ -148,8 +148,7 @@ class AllInboxesController < ApplicationController
 
   # Which list a door of this page leads to, for something found in `organisation`: the
   # list above the organisations (GET /conversations) for a person that page exists for,
-  # somebody with several organisations (conversations are on in the one the door
-  # found). A person with one organisation has nothing above it: the list of that
+  # somebody with several organisations. A person with one organisation has nothing above it: the list of that
   # organisation, as before the page above existed.
   def messages_door_in(organisation, **lane)
     messages_door_to(single_inbox_path ? organisation : ABOVE_ORGANISATIONS, **lane)

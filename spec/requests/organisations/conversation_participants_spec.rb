@@ -116,17 +116,6 @@ RSpec.describe 'The participants of a conversation', :ci_guard, :conversations_o
       expect(people).to eq(before_people)
     end
 
-    it 'answers 404 at every door while conversations are switched off' do
-      switch_conversations(on: false)
-      before_people = people
-      doors.each do |door, request|
-        sign_in ben
-        request.call
-        expect(response).to have_http_status(:not_found), "#{door} answered #{response.status}"
-      end
-      expect(people).to eq(before_people)
-    end
-
     it 'leads a participant who was deactivated to the organisation picker at every door, and changes nobody' do
       in_org { Membership.find_by(user: ben).update!(active: false) }
       before_people = people

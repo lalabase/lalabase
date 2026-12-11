@@ -808,15 +808,4 @@ RSpec.describe 'Inviting an address into a conversation', :ci_guard, :conversati
     expect(invitation.reload.sent_at).to be < Invitation::VALIDITY.ago
     expect(invitation_mails).to be_empty
   end
-
-  it 'is closed while conversations are switched off' do
-    conversation, invitation = waiting_conversation(sent_at: 4.days.ago)
-    sign_in ben
-    switch_conversations(on: false)
-
-    post resend_organisation_conversation_invitation_path(organisation, conversation, invitation)
-
-    expect(response).to have_http_status(:not_found)
-    expect(invitation.reload.sent_at).to be < Invitation::VALIDITY.ago
-  end
 end

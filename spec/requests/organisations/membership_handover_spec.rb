@@ -279,7 +279,7 @@ RSpec.describe 'Handing over before leaving, on the members page', :ci_guard, ty
       expect(flash[:alert]).to eq(I18n.t('shared.errors.not_authorized'))
     end
 
-    it 'refuses a non-admin, oneself, a deactivated member, another organisation, and where it is off, writing nothing' do
+    it 'refuses a non-admin, oneself, a deactivated member and another organisation, writing nothing' do
       sign_in ada
       post organisation_membership_handover_request_path(organisation, membership_of(cleo))
       expect(response).to have_http_status(:see_other)
@@ -310,12 +310,6 @@ RSpec.describe 'Handing over before leaving, on the members page', :ci_guard, ty
         end
         expect(handover_requests).to eq(1), name
       end
-
-      switch_conversations(on: false)
-      sign_in ada
-      post organisation_membership_handover_request_path(organisation, membership_of(ben))
-      expect(response).to have_http_status(:not_found)
-      expect(handover_requests).to eq(1)
     end
   end
 end

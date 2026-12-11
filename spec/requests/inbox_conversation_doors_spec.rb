@@ -377,31 +377,19 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
       expect(Conversations::Locate).to have_received(:call).with(user: reader, id: conversation.id)
     end
 
-    it 'leads the form there, where "In" names the one organisation the reader may write in' do
-      expect(Conversations.organisations_for(reader).to_a).to eq([on])
-
-      get inbox_above(new: 'conversation')
-      led_to(messages_above(new: 'conversation'))
-
-      get response.location, headers: lane_frame
-      form = html.at_css('turbo-frame#ticket_pane #new_conversation_form')
-      expect(form['action']).to eq(organisation_conversations_path(on))
-      expect(form.at_css('[data-conversation-in]').text).to eq('Nord GmbH')
-    end
-
     # Until the page above existed there was no place to choose "In", and the form of a
     # reader who may write in several was led back to the inbox without the parameter.
     it 'leads the form there as well while the reader may write in several, where "In" is a choice' do
       second = create(:organisation, :conversations_enabled, name: 'West GmbH')
       join(second)
-      expect(Conversations.organisations_for(reader).to_a).to contain_exactly(on, second)
+      expect(Conversations.organisations_for(reader).to_a).to contain_exactly(on, off, second)
 
       get all_inboxes_path(state_filters: %w[unread], search: 'Budget', new: 'conversation')
       led_to(messages_above(new: 'conversation'))
 
       get response.location, headers: lane_frame
       offered = html.css('#new_conversation_form select#conversation_in option').map { |option| option['value'] }.compact_blank
-      expect(offered).to contain_exactly(on.id, second.id)
+      expect(offered).to contain_exactly(on.id, off.id, second.id)
     end
 
     it 'keeps the viewport a page names, and no other word of its address' do
@@ -449,9 +437,8 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
       end
     end
 
-    it 'answers the form as before for a reader with no organisation to write in' do
+    it 'answers the form as before while conversations are on in none of the reader\'s organisations' do
       on.update!(conversations_enabled: false)
-      expect(Conversations.organisations_for(reader).to_a).to eq([])
 
       get inbox_above(new: 'conversation')
 
@@ -523,7 +510,7 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
       row, conversation = own_conversation_in(off)
 
       aggregate_failures do
-        [{ notification: row.id }, { conversation: conversation.id }].each do |lane|
+        [{ notification: row.id }].each do |lane|
           get inbox_above(**lane)
           expect(response).to have_http_status(:ok), lane.inspect
           expect(response.location).to be_nil, lane.inspect

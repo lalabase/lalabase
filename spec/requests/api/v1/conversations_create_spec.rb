@@ -303,16 +303,16 @@ RSpec.describe 'API V1 a new conversation', :ci_guard, type: :request do
       expect(response).to have_http_status(:created)
     end
 
-    it 'answers 404 where conversations are off, for a token that does not reach the organisation or only some projects of it' do
+    it 'answers 404 for a token that does not reach the organisation or only some projects of it' do
       before = counts
 
-      each_request([[quiet, token_for], [north, token_for(organisations: [south])],
+      each_request([[north, token_for(organisations: [south])],
                     [north, token_for(project_scopes: { north => [project_a] })]]) do |organisation, pat|
         start(organisation, pat, recipient_ids: [author.id], body: 'Hallo.')
         expect_not_found
       end
       expect(counts).to eq(before)
-      # The counterpart: a token that reaches every project of an organisation where they are on.
+      # The counterpart: a token that reaches every project of the organisation.
       start(north, token_for(organisations: [north]), recipient_ids: [author.id], body: 'Hallo.')
       expect(response).to have_http_status(:created)
     end

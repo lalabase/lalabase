@@ -209,20 +209,6 @@ RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conver
       expect(proposal_jobs).to be_empty
     end
 
-    it 'answers 404 where conversations are off, page and request, where they are on it gets through' do
-      sign_in ada
-      propose(cleo.id)
-      expect(proposal_jobs.size).to eq(1)
-      clear_enqueued_jobs
-
-      switch_conversations(on: false)
-      get proposal_page
-      expect(response).to have_http_status(:not_found)
-      propose(cleo.id)
-      expect(response).to have_http_status(:not_found)
-      expect(proposal_jobs).to be_empty
-    end
-
     it 'answers as every page of an organisation the admin is no member of, and enqueues nothing' do
       sign_in ada
       propose(cleo.id)

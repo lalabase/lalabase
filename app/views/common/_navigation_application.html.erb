@@ -66,7 +66,7 @@
               what the inbox counts stands at "Mitteilungen" as one number.
               With two or more organisations it carries the globe to "Alle Nachrichten"
               (/conversations), like the inbox row: that page exists for the person,
-              as conversations are on here (AllConversationsController#require_conversations). %>
+              as conversations are on here (AllConversationsController#require_an_organisation). %>
           <% if Conversations.enabled_in?(current_organisation) %>
             <%= render 'common/navigation_item',
                        name: render('notifications/nav_count', unread_count: sidebar_unread.messages_count, place: :messages),

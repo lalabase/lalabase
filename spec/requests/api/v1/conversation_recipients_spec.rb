@@ -230,15 +230,6 @@ RSpec.describe 'API V1 conversation recipients', :ci_guard, type: :request do
   end
 
   describe 'who is answered' do
-    it 'answers 404 where conversations are off, with the one body' do
-      recipients(quiet, token_for)
-
-      expect_not_found
-      # The counterpart: the same person in an organisation where they are on.
-      recipients(north, token_for)
-      expect(response).to have_http_status(:ok)
-    end
-
     it 'answers 404 for an organisation the token does not reach, and for a token limited to one project there' do
       each_request([token_for(organisations: [south]), token_for(project_scopes: { north => [project_a] })]) do |pat|
         recipients(north, pat)

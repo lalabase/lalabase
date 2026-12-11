@@ -279,40 +279,6 @@ RSpec.describe 'Deleting a conversation', :ci_guard, :conversations_on, type: :r
 
       expect(answer_for(author, organisation_conversation_path(north, conversation)).first).to eq(303)
     end
-
-    it 'answers everybody with the 404 while conversations are off, the creator too, and changes nothing' do
-      switch_conversations(on: false)
-      north.update_columns(conversations_enabled: false)
-      before_state = stored
-      [author, reader].each do |person|
-        expect(answer_for(person, organisation_conversation_path(north, conversation)))
-          .to eq(answer_for(person, nothing_path))
-        expect(response).to have_http_status(:not_found)
-      end
-      expect(stored).to eq(before_state)
-
-      north.update_columns(conversations_enabled: true)
-      switch_conversations(on: true)
-      expect(answer_for(author, organisation_conversation_path(north, conversation)).first).to eq(303)
-    end
-
-    # The route asks the switch by itself: with the second door (ConversationsSwitch)
-    # held open, the address of an organisation that is off still names no route.
-    it 'closes the route of the delete by itself while conversations are off, without the second door' do
-      allow_any_instance_of(Organisations::ConversationsController).to receive(:require_conversations)
-      switch_conversations(on: false)
-      north.update_columns(conversations_enabled: false)
-      as(author)
-      remove!(conversation)
-      expect(response).to have_http_status(:not_found)
-      expect(gone?).to be(false)
-
-      north.update_columns(conversations_enabled: true)
-      as(author)
-      remove!(conversation)
-      expect(response).to have_http_status(:see_other)
-      expect(gone?).to be(true)
-    end
   end
 
   describe 'after the delete' do

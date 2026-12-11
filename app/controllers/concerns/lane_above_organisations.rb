@@ -28,13 +28,11 @@ module LaneAboveOrganisations
     @lane_conversations_on = Conversations.enabled_for?(current_user)
   end
 
-  # The organisation in which the person reads the conversation ?conversation= names, if
-  # conversations are on there (the instance switch or its own): a conversation of an
-  # organisation switched off names nothing, like any other refusal. Found through the
-  # read rule, per organisation under its own tenant (Conversations::Locate).
+  # The organisation in which the person reads the conversation ?conversation= names.
+  # Found through the read rule, per organisation under its own tenant
+  # (Conversations::Locate): a conversation the person does not read names nothing.
   def conversation_lane_organisation
-    organisation = Conversations::Locate.call(user: current_user, id: params[:conversation])
-    organisation if organisation && Conversations.enabled_in?(organisation)
+    Conversations::Locate.call(user: current_user, id: params[:conversation])
   end
 
   # The organisation of the lane as the current one of this request, for its

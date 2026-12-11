@@ -15,11 +15,8 @@ module Organisations
   #
   # A refusal is the page's own (Pundit, as for the other writes of the members
   # page); a candidate the select does not offer (no seat, deactivated, of
-  # another organisation, nobody) draws the form again. Behind the switch like
-  # the conversations themselves (ConversationsSwitch and the route constraint).
+  # another organisation, nobody) draws the form again.
   class ConversationSuccessionsController < BaseController
-    include ConversationsSwitch
-
     def new
       authorize ConversationSuccessorProposal, :new?
       @candidates = candidates.to_a

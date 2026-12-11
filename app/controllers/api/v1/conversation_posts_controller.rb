@@ -4,8 +4,8 @@ module Api
   module V1
     # The posts of one conversation (API 1.18): a page of them, and a new
     # message. The conversation is opened by the doors of
-    # Api::V1::ConversationsController (Door): the read rule, the switch of its
-    # organisation and the reach of the token, one 404 for every refusal.
+    # Api::V1::ConversationsController (Door): the read rule and the reach of
+    # the token, one 404 for every refusal.
     #
     # The page is Conversations::Timeline, the reader of the web: cut by the
     # position of a post, never by a page number or a time. The write is

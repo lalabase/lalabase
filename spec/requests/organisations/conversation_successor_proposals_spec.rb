@@ -445,17 +445,6 @@ RSpec.describe 'A successor proposed for a conversation', :ci_guard, :conversati
         expect(proposal_state(proposal)).to eq([nil, nil])
       end
     end
-
-    it 'answers 404 where conversations are off' do
-      proposal = propose
-      switch_conversations(on: false)
-      sign_in ada
-      patch accept_organisation_conversation_successor_proposal_path(organisation, conversation, proposal),
-            params: { conversation_view: SecureRandom.hex(16) }, headers: stream_headers
-
-      expect(response).to have_http_status(:not_found)
-      expect(proposal_state(proposal)).to eq([nil, nil])
-    end
   end
 
   describe 'the entry' do

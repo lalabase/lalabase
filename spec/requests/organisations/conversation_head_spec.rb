@@ -132,17 +132,6 @@ RSpec.describe 'The head of a conversation', :ci_guard, :conversations_on, type:
       expect(state).to eq(before_state)
     end
 
-    it 'answers 404 at every door while conversations are switched off' do
-      switch_conversations(on: false)
-      before_state = state
-      doors.each do |door, request|
-        sign_in ben
-        request.call
-        expect(response).to have_http_status(:not_found), "#{door} answered #{response.status}"
-      end
-      expect(state).to eq(before_state)
-    end
-
     # A deactivated member is sent to the organisation picker before any door
     # runs (ApplicationController#load_tenant_from_session reads only active
     # organisations); nothing is changed.

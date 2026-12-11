@@ -425,18 +425,6 @@ RSpec.describe 'The refetch of the open list of conversations', :ci_guard, :conv
       expect(counted).not_to have_key('conversation_live/user')
     end
 
-    it 'answers 404 once conversations are switched off' do
-      sign_in ben
-      refetch
-      expect_list_alone(budget.id)
-
-      switch_conversations(on: false)
-      refetch
-
-      expect(response).to have_http_status(:not_found)
-      expect(response.body).not_to include('Budget-Giraffe')
-    end
-
     # In front of every controller of an organisation: the way to the picker.
     # The script does not follow it; the page leaves, as a visit would.
     it 'sends a member who was deactivated to the organisation picker' do

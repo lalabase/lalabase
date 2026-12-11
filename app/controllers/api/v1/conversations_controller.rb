@@ -8,13 +8,11 @@ module Api
     # The posts of a conversation are Api::V1::ConversationPostsController,
     # the people to write to Api::V1::ConversationRecipientsController.
     #
-    # Who is answered is the rule of the data and three doors in front of it,
+    # Who is answered is the rule of the data and two doors in front of it,
     # the same for every action of both controllers (Door below):
     # * the read rule, Conversation.visible_to, as policy_scope(Conversation)
     #   under the tenant of the conversation's organisation: a participant row,
     #   an active membership, an account. No project and no admin role.
-    # * the switch of the conversations, asked of the organisation that is
-    #   opened (Conversations.organisations_for, Conversations.enabled_in?).
     # * the reach of the token: an organisation it reaches with every project.
     #   A conversation belongs to no project, so a token limited to some
     #   projects reads none (the rule of Notification.readable for the rows
@@ -50,8 +48,7 @@ module Api
         private
 
         # The organisations whose conversations this token reads, by name: the
-        # owner's active organisations in which conversations are on, reached
-        # by the token with every project. One statement finds them; no other
+        # owner's active organisations reached by the token with every project. One statement finds them; no other
         # organisation of the owner is loaded.
         def conversation_organisations
           @conversation_organisations ||= Conversations.organisations_for(current_user, reach: current_token.reach).to_a
@@ -61,12 +58,10 @@ module Api
         # tenant of that organisation. Raises RecordNotFound (the 404 of every
         # refusal) for an id that is no id, a conversation the owner does not
         # read, an organisation the token does not reach with every project
-        # (the lookup does not go there), and an organisation in which
-        # conversations are off.
+        # (the lookup does not go there).
         def with_conversation(id)
           organisation = Conversations::Locate.call(user: current_user, id: id, reach: current_token.reach)
           raise ActiveRecord::RecordNotFound if organisation.nil?
-          raise ActiveRecord::RecordNotFound unless Conversations.enabled_in?(organisation)
 
           ActsAsTenant.with_tenant(organisation) do
             yield policy_scope(Conversation).with_people.find(Lalabase::Uuid.dashed(id)), organisation
@@ -77,7 +72,7 @@ module Api
         # tenant, for the doors that start something in it (API 1.20: whom to
         # write to, a new conversation). It is one of conversation_organisations
         # (the token reaches it with every project, the owner is an active
-        # member, conversations are on there), and the owner may start a
+        # member), and the owner may start a
         # conversation in it (ConversationPolicy#create?). A malformed or unknown
         # id and every refusal raise RecordNotFound or Pundit::NotAuthorizedError:
         # the one 404, never a 403.
@@ -152,8 +147,8 @@ module Api
 
       # GET /api/v1/conversations?organisation_ids[]=<uuid>&page=&per_page=
       #
-      # Every conversation the owner reads in the organisations of the token in
-      # which conversations are on, the newest post first (last_post_at, then
+      # Every conversation the owner reads in the organisations of the token,
+      # the newest post first (last_post_at, then
       # id). organisation_ids[] narrows; one that is not among them is a 404,
       # as notifications.list answers an organisation out of reach. Every
       # number of `meta` counts the same narrowed selection. A page past the
@@ -307,7 +302,7 @@ module Api
       end
 
       # The organisations of the list and its page. An organisation can leave
-      # between the two (its switch, the membership), and the reader then knows
+      # between the two (the membership), and the reader then knows
       # it no longer. A request that named it gets the 404. A request that
       # named none never does: it chooses again, once and past the query cache,
       # and lists what is there now.
@@ -332,9 +327,9 @@ module Api
       #
       # Without `org` the reader finds the organisations by itself, a moment
       # after the choice here. Its page is the answer only when it read the
-      # chosen ones and no other: an organisation that joined in between (its
-      # switch) waits for the next request. One the token does not reach is
-      # never among them, whenever it is switched on.
+      # chosen ones and no other: an organisation that joined in between (a
+      # new membership) waits for the next request. One the token does not
+      # reach is never among them.
       def listing_of(chosen, page:, per_page:)
         return merged_listing(chosen, page: page, per_page: per_page) unless chosen.one? || chosen.size == conversation_organisations.size
 

@@ -112,6 +112,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   draft or a message can be translated by the organisation's AI where AI is set up. The column
   `organisations.conversations_enabled` is no longer read and stays in the database until a
   later release removes it.
+- One migration removes the column `organisations.conversations_enabled`, which nothing reads
+  any more. It runs by itself when the container starts.
 
 ## [2026.12.2] - 2026-12-09
 

@@ -1170,7 +1170,7 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
         card = doc(lane(row.id)).at_css('turbo-frame#ticket_pane [data-inbox-event-card="bulk"]')
 
         expect(card.at_css('.inbox-lane-notice__title').text).to eq('Mehrere Tickets in Versand')
-        expect(card.at_css('.inbox-lane-notice__body').text).to include('Kai Kollege', '4 Tickets nach „Lager“ verschoben')
+        expect(card.at_css('.inbox-lane-notice__body').text).to start_with('Kai Kollege · 4 Tickets nach „Lager“ verschoben · ')
         expect(card.css('a').map { |a| [a['href'], a['target']] })
           .to eq([["/org/#{south.id}/projects/#{south_project.id}", '_top']])
       end

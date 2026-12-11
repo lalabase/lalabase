@@ -8,14 +8,15 @@
     row of the list shows. kind.card is one of a closed list of keys.
     A bulk run says what it did in the activity feed's own sentence
     (TimelineHelper#timeline_bulk_sentence, "4 Tickets geändert"), from the numbers the row's
-    payload carries (Inbox::LaneKind#bulk_run): no second wording of it. %>
+    payload carries (Inbox::LaneKind#bulk_run): no second wording of it, so the line names the
+    person alone in front of it, not the event's label as well. %>
 <% line = Inbox::ActivityLine.new(notification) %>
 <% link_name, link_address = kind.card_link %>
 <% bulk_run = kind.bulk_run %>
-<% what = bulk_run ? timeline_bulk_sentence(bulk_run) : line.object_name %>
+<% who, what = bulk_run ? [line.actor_name, timeline_bulk_sentence(bulk_run)] : [line.who_did_what, line.object_name] %>
 <div class="inbox-lane-notice" data-inbox-event-card="<%= kind.card %>">
   <h2 class="inbox-lane-notice__title"><%= t("views.organisations.notifications.pane.event_card.#{kind.card}.title", project: kind.project.name) %></h2>
-  <p class="inbox-lane-notice__body"><%= [line.who_did_what, what, line.time_ago].compact_blank.join(' · ') %></p>
+  <p class="inbox-lane-notice__body"><%= [who, what, line.time_ago].compact_blank.join(' · ') %></p>
   <%= link_to t("views.organisations.notifications.pane.event_card.links.#{link_name}"), link_address,
               target: '_top', class: 'inbox-lane-notice__link' %>
 </div>

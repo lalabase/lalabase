@@ -587,7 +587,7 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
 
       card = pane.at_css('[data-inbox-event-card="bulk"]')
       expect(card.at_css('.inbox-lane-notice__title').text).to eq('Mehrere Tickets in Portal')
-      expect(card.at_css('.inbox-lane-notice__body').text).to include('Kai Kollege', '4 Tickets nach „Lager“ verschoben')
+      expect(card.at_css('.inbox-lane-notice__body').text).to start_with('Kai Kollege · 4 Tickets nach „Lager“ verschoben · ')
       expect(card.css('a').map { |a| [a['href'], a['target']] }).to eq([[organisation_project_path(organisation, project), '_top']])
       expect(pane.at_css('#inbox_pane_status_pills a')).to be_nil
       expect(pane.at_css('turbo-frame#ticket_display_frame')).to be_nil

@@ -1058,6 +1058,134 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
       end
     end
 
+    # S4d: a ticket created in a project, moved in or moved out opens inline, like a ticket row.
+    describe 'about a ticket created in the project' do
+      let(:third) { create(:user, first_name: 'Tom', last_name: 'Dritter') }
+      let!(:created_row) do
+        Prosopite.pause do
+          ActsAsTenant.with_tenant(south) do
+            create(:membership, user: colleague, organisation: south, active: true)
+            create(:membership, user: third, organisation: south, active: true)
+            create(:post, ticket: south_ticket, user: colleague, organisation: south, content: '<div>Fuer alle sichtbar</div>')
+            create(:post, ticket: south_ticket, user: colleague, organisation: south, is_private: true,
+                          visible_to_user_id: third.id, content: '<div>Nur fuer Dritte</div>')
+          end
+          project_event_row(south, south_project, 'ticket_created', recipient: user, actor: colleague, secondary: south_ticket,
+                                                                    parameters: { 'ticket_title' => 'Paket fehlt' })
+        end
+      end
+
+      def ticket_page(project = south_project)
+        "/org/#{south.id}/projects/#{project.id}/tickets/#{south_ticket.id}"
+      end
+
+      it 'answers the ticket inline under its organisation, with its reply field and the actions of this page' do
+        body = lane(created_row.id)
+
+        pane = doc(body).at_css('turbo-frame#ticket_pane')
+        expect(pane.at_css('.inbox-lane-head__project').text).to eq('Versand')
+        expect(pane.at_css('turbo-frame#ticket_display_frame').text).to include('Paket fehlt')
+        expect(pane.at_css("#new-post-composer-#{south_ticket.id}")).to be_present
+        expect(pane.at_css('[data-inbox-event-card]')).to be_nil
+        expect(pane.at_css('#inbox_pane_status_pills a.inbox-lane-actions__open')['href']).to eq(ticket_page)
+        expect(doc(body).css('#inbox_pane_status_pills form').pluck('action')).to all(start_with("/inbox/#{created_row.id}/"))
+        timeline = doc(body).at_css('turbo-frame[id^="ticket-timeline-"]')
+        expect(timeline['src']).to start_with("/org/#{south.id}/")
+        expect(session[:current_organisation_id]).to eq(north.id)
+        expect(ActsAsTenant.current_tenant).to be_nil
+      end
+
+      it 'shows no private comment of somebody else, beside the public one, in the lane and in its timeline' do
+        body = lane(created_row.id)
+        expect(body).to include('Paket fehlt')
+        expect(body).not_to include('Nur fuer Dritte')
+
+        timeline = doc(body).at_css('turbo-frame[id^="ticket-timeline-"]')
+        get timeline['src'], headers: { 'Turbo-Frame' => timeline['id'] }
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('Fuer alle sichtbar')
+        expect(response.body).not_to include('Nur fuer Dritte')
+      end
+
+      # This page answers every refusal with the one body of a row that does not exist,
+      # as it does for a meeting that moved out of reach: it names nothing of the project.
+      it 'refuses a ticket that moved out into a project the person cannot read, with the missing body' do
+        moved = Prosopite.pause do
+          project_event_row(south, south_project, 'ticket_moved_out', recipient: user, actor: colleague, secondary: south_ticket,
+                                                                      parameters: { 'ticket_title' => 'Paket fehlt' })
+        end
+        expect(doc(lane(moved.id)).at_css('turbo-frame#ticket_display_frame').text).to include('Paket fehlt')
+        expected = missing_body
+        hidden_project = project_in(south, name: 'Geheim')
+        ActsAsTenant.with_tenant(south) { south_ticket.update_column(:project_id, hidden_project.id) }
+
+        body = lane(moved.id)
+
+        expect(body).to eq(expected)
+        expect(body).not_to include(hidden_project.id, 'Geheim', 'Paket fehlt')
+      end
+
+      it 'draws the head after a row action only while the person may read the ticket where it is now' do
+        stream = { 'Accept' => 'text/vnd.turbo-stream.html' }
+        head = %(turbo-stream[targets="#inbox_pane_status_pills[data-notification-id='#{created_row.id}']"] template)
+        patch all_inbox_mark_read_path(created_row, open: true, quiet: true), headers: stream
+        expect(doc.at_css(head).at_css('a.inbox-lane-actions__open')['href']).to eq(ticket_page)
+        hidden_project = project_in(south, name: 'Geheim')
+        ActsAsTenant.with_tenant(south) { south_ticket.update_column(:project_id, hidden_project.id) }
+
+        patch all_inbox_mark_unread_path(created_row, open: true, quiet: true), headers: stream
+
+        expect(response).to have_http_status(:ok)
+        expect(created_row.reload).to be_state_queued
+        expect(doc.at_css(head)).to be_nil
+        expect(response.body).not_to include(hidden_project.id, 'Geheim')
+      end
+
+      it "refuses another person's row about the ticket" do
+        other = create(:user)
+        theirs = Prosopite.pause do
+          make_token_owner_a_member(other, south, projects: [south_project])
+          project_event_row(south, south_project, 'ticket_created', recipient: other, actor: colleague, secondary: south_ticket,
+                                                                    parameters: { 'ticket_title' => 'Paket fehlt' })
+        end
+        expect(doc(lane(created_row.id)).at_css('turbo-frame#ticket_display_frame').text).to include('Paket fehlt')
+        expected = missing_body
+
+        expect(lane(theirs.id)).to eq(expected)
+      end
+    end
+
+    # S4d: a bulk run over several tickets gets one card, in the activity feed's own sentence.
+    describe 'about a bulk run' do
+      def bulk_row(action, parameters)
+        Prosopite.pause do
+          project_event_row(south, south_project, action, recipient: user, actor: colleague, parameters: parameters,
+                                                          event_type: 'tickets_bulk_changed')
+        end
+      end
+
+      it 'answers the bulk card with the sentence of the feed and the project as its link' do
+        row = bulk_row('tickets_bulk_moved', 'count' => 4, 'target' => 'Lager', 'changes' => 'nach Lager verschoben')
+
+        card = doc(lane(row.id)).at_css('turbo-frame#ticket_pane [data-inbox-event-card="bulk"]')
+
+        expect(card.at_css('.inbox-lane-notice__title').text).to eq('Mehrere Tickets in Versand')
+        expect(card.at_css('.inbox-lane-notice__body').text).to include('Kai Kollege', '4 Tickets nach „Lager“ verschoben')
+        expect(card.css('a').map { |a| [a['href'], a['target']] })
+          .to eq([["/org/#{south.id}/projects/#{south_project.id}", '_top']])
+      end
+
+      it 'says it in English for a reader who reads English' do
+        user.update!(language_preference: 'en')
+        row = bulk_row('tickets_bulk_deleted', 'count' => 2, 'numbers' => '#7, #8')
+
+        card = doc(lane(row.id)).at_css('[data-inbox-event-card="bulk"]')
+
+        expect(card.at_css('.inbox-lane-notice__title').text).to eq('Several tickets in Versand')
+        expect(card.at_css('.inbox-lane-notice__body').text).to include('2 tickets deleted')
+      end
+    end
+
     # No read with the tenant lifted, for the tables a note row touches: the notification,
     # the activity its payload names, the project and the note.
     it 'reads notifications, activities, projects and notes only under the tenant of an organisation of the person' do

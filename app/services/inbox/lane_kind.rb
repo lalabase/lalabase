@@ -16,11 +16,13 @@
 # repository, an old row filed under a note): such a row keeps leaving for its full view.
 # For a ticket and for a project it answers a value that says what the lane draws:
 #
-#   body :inline  the ticket, rendered by the inbox itself as before
+#   body :inline  a ticket, rendered by the inbox itself: the subject of a ticket row, or the
+#                 object of a project event (a ticket created in the project, moved in or out)
 #   body :frame   an object with a display of its own (a note, a document, a meeting): the lane holds
 #                 turbo-frame#ticket_display_frame with `frame_path` as its src, and the
 #                 object's own controller draws it under its own policy (Inbox::ObjectFrame)
-#   body :card    an event without a display (a new member), or one whose object is gone
+#   body :card    an event without a display (a new member, a bulk run), or one whose object
+#                 is gone
 #
 # Nothing is read until it is asked for: the list asks `for` once per row and loads nothing
 # (above the organisations a row has no tenant, and a read there raises). The lane asks
@@ -50,8 +52,8 @@ module Inbox
     # Assistant::PanelRegistry: a class without an entry has no display, and the class is
     # looked up, never built from a name.
     REGISTRY = {
-      # The subject of a ticket notification. A ticket that arrives through a project event
-      # (created, moved in or out) keeps the card until the lane takes those rows too.
+      # The subject of a ticket notification, and the object of a project event about a
+      # ticket (created, moved in or out): one way to show a ticket in the lane, inline.
       Ticket => Entry.new(key: 'ticket', body: :inline).freeze,
       # The objects of a project event that are drawn by their own controller.
       Note => Entry.new(key: 'note', body: :frame).freeze,
@@ -76,8 +78,24 @@ module Inbox
       note_created document_created meeting_created meeting_deleted
     ].freeze
     DEFAULT_CARD = 'default'
+    # A bulk run over several tickets (changed, undone, moved, moved in, deleted): one card,
+    # whose sentence is the activity feed's (TimelineHelper#timeline_bulk_sentence). The
+    # actions are the feed's own list, so a new bulk action gets this card with its sentence.
+    BULK_CARD = 'bulk'
+    BULK_ACTIONS = TimelineHelper::BULK_DETAIL_PARAMS.keys.freeze
+    # What the bulk card hands the feed's sentence: the action and the run's numbers.
+    BulkRun = Struct.new(:action, :parameters, keyword_init: true)
     # The object of the event was deleted, or the activity that names it is gone (retention).
     GONE_CARD = 'gone'
+
+    # The card of a project event without a display, by its action: the one map from action
+    # to card key (Inbox::ActivityLine words a row by the same keys).
+    def self.card_for(action)
+      return action if WORDED_CARDS.include?(action)
+      return BULK_CARD if BULK_ACTIONS.include?(action)
+
+      DEFAULT_CARD
+    end
 
     def self.for(notification)
       # Asked first, and by the type alone: nothing of the conversation is loaded.
@@ -147,7 +165,11 @@ module Inbox
       return :frame if conversation?
       return :inline unless project_event?
 
-      target_entry&.body == :frame && frame_address ? :frame : :card
+      case target_entry&.body
+      when :inline then :inline
+      when :frame then frame_address ? :frame : :card
+      else :card
+      end
     end
 
     # The address the lane's frame loads, for an object with a display of its own.
@@ -168,7 +190,18 @@ module Inbox
       return if conversation? || body != :card
       return GONE_CARD if gone?
 
-      WORDED_CARDS.include?(action) ? action : DEFAULT_CARD
+      self.class.card_for(action)
+    end
+
+    # What the bulk card says, read from the row's payload (the fanout copies the activity's
+    # parameters there: count, and the target or source project's name of a move). The
+    # payload, not the activity: it is what the row and its mail already say to this
+    # reader, and it outlives the activity's retention. Nil for every other card.
+    def bulk_run
+      return unless card == BULK_CARD
+
+      parameters = notification.payload['parameters']
+      BulkRun.new(action: action, parameters: parameters.is_a?(Hash) ? parameters : {})
     end
 
     def gone?
@@ -176,9 +209,9 @@ module Inbox
     end
 
     # Where the card leads: the project. [what the link names, its address]. A card's event
-    # is about the project itself, its object is gone, or the lane does not show that object
-    # yet (a ticket that arrives through a project event). Every object with a worded card
-    # has a display of its own since the meeting got one.
+    # is about the project itself (a bulk run has no page of its own either), or its object
+    # is gone. Every object with a worded card has a display of its own since the meeting
+    # got one, and a ticket of a project event is shown inline since S4d.
     def card_link
       return unless body == :card
 

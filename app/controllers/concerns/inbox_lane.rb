@@ -97,10 +97,12 @@ module InboxLane
   # policy scope, asks Inbox::LaneKind what it opens and sets @selected_notification,
   # @lane_kind, @project, @pane_state, @new_activities, @lane_row_bundle,
   # @lane_bundle_unread (and @ticket for a ticket). States:
-  #   :ticket        a ticket, rendered inline
+  #   :ticket        a ticket, rendered inline (of a ticket row, or of a project event about
+  #                  a ticket: created, moved in or out)
   #   :kind          an object with a display of its own, in a nested frame
   #   :card          an event without a display, or one whose object is gone
-  #   :unauthorized  the object's own policy refuses
+  #   :unauthorized  the object's own policy refuses (a ticket that moved out into a project
+  #                  the person cannot read: the notice names nothing of that project)
   #   :non_ticket    a subject the lane does not know: a notice with a link
   #   :compose       the form that starts a conversation (?new=conversation)
   #   :missing       no such row for this person, or no such conversation for them

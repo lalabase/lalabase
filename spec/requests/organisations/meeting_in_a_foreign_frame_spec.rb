@@ -15,7 +15,7 @@ require 'rails_helper'
 #       2. On /inbox both AI sections said "the assistant is not enabled for you" to a writer
 #          whose gate is open: assistant_available? is false there only because the page
 #          above the organisations has no assistant panel. The sentence now asks the gate.
-RSpec.describe 'A meeting in a frame that is not its own', type: :request do
+RSpec.describe 'A meeting in a frame that is not its own', :ci_guard, type: :request do
   before { Prosopite.pause }
   after { Prosopite.resume }
 
@@ -177,6 +177,18 @@ RSpec.describe 'A meeting in a frame that is not its own', type: :request do
 
         get organisation_project_meetings_path(organisation, project, meeting_id: meeting.id)
         expect(sentences(html)).to eq([analyses, suggestions])
+      end
+
+      # The sentence tells where creation went in an organisation that has AI. Without AI
+      # there is nothing to enable: both sections are drawn and neither says it.
+      it 'says it in neither section where the organisation has no AI' do
+        organisation.update!(ai_enabled: false)
+
+        answer = frame_from(all_inboxes_path)
+
+        expect(answer.at_css("turbo-frame#analyses_meeting_#{meeting.id}")).to be_present
+        expect(answer.at_css("turbo-frame#ticket_suggestions_meeting_#{meeting.id}")).to be_present
+        expect(sentences(answer)).to eq([])
       end
     end
   end

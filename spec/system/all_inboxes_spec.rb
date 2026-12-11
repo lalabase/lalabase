@@ -779,6 +779,47 @@ RSpec.describe 'Inbox above the organisations (System)', type: :system do
       expect(page).to have_css('#sidebar [data-sidebar-header] summary', text: 'Nordwind GmbH')
     end
 
+    # S4c: the refresh link under a summary that is being written names the meeting's home
+    # frame and no frame_id. Clicked in the lane, Turbo asks with the lane frame's id in the
+    # Turbo-Frame header; the display answered for its home frame and the lane showed
+    # "Content missing". The summary is finished past the callbacks, so no broadcast draws
+    # it: what the lane shows afterwards is the answer of the click.
+    it 'loads the finished summary of a meeting into the lane by its refresh link' do
+      colleague = create(:user, first_name: 'Kai', last_name: 'Kollege')
+      project = south_ticket.project
+      meeting = ActsAsTenant.with_tenant(south) do
+        create(:meeting, organisation: south, project: project, creator: colleague, title: 'Kickoff Versand',
+                         notes: '<div>Der Versand zieht um.</div>', summary_creation_flag: true)
+      end
+      meeting_row = project_event_row(south, project, 'meeting_created', recipient: user, actor: colleague, secondary: meeting,
+                                                                         parameters: { 'meeting_title' => 'Kickoff Versand' },
+                                                                         created_at: 20.minutes.ago)
+
+      visit all_inboxes_path(state_filters: %w[read unread], view_mode: 'chronological')
+      row = "[data-notification-item='#{meeting_row.id}']"
+      rows = all('.inbox-row').size
+      wait_for_stimulus("#{row} a.inbox-row__link", 'inbox-master-item')
+      find("#{row} a.inbox-row__link").click
+
+      lane = '#ticket_pane #ticket_display_frame'
+      refresh = I18n.t('views.organisations.meetings.show.summary_refresh')
+      expect(page).to have_css("#{lane} #meeting-header h2", text: 'Kickoff Versand')
+      expect(page).to have_css("#{lane} a", text: refresh)
+      expect(page).to have_no_text('Umzug im Mai beschlossen')
+
+      ActsAsTenant.with_tenant(south) do
+        meeting.update_columns(summary_creation_flag: false, generated_summary: 'Umzug im Mai beschlossen.')
+      end
+      within(lane) { click_link refresh }
+
+      expect(page).to have_css("#{lane} #meeting-header h2", text: 'Kickoff Versand')
+      expect(page).to have_css(lane, text: 'Umzug im Mai beschlossen.')
+      expect(page).to have_no_css("#{lane} a", text: refresh)
+      expect(page).to have_no_text('Content missing')
+      expect(page).to have_css('.inbox-row', count: rows)
+      expect(URI(page.current_url).path).to eq('/inbox')
+    end
+
     # Review S3b round 2: the head and the 5 s timer of the lane redraw the list. They take the
     # list state the page's address names when they leave, as the bulk bar does, not the one
     # of the moment the lane opened.

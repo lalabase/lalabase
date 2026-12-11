@@ -407,6 +407,23 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
         expect(pane.at_css('turbo-frame#ticket_display_frame')).to be_nil
         expect(response.body).not_to include(meeting_page(elsewhere), elsewhere.id, 'Geheimprojekt')
       end
+
+      # The head an action on the open row draws again links to the object's page: it is
+      # drawn only for an object the lane would show (InboxLane#lane_kind_for_head).
+      it 'names nothing of it in the head an action on the open row draws again' do
+        referer = "http://www.example.com#{organisation_notifications_path(organisation, state_filters: %w[read unread], notification: row.id)}"
+        stream = { 'Accept' => 'text/vnd.turbo-stream.html', 'Referer' => referer }
+        patch mark_read_organisation_notification_path(organisation, row), headers: stream
+        expect(Nokogiri::HTML(response.body).at_css('turbo-stream[target="inbox_pane_status_pills"] a.inbox-lane-actions__open')['href'])
+          .to eq(meeting_page)
+        ActsAsTenant.with_tenant(organisation) { meeting.update_column(:project_id, elsewhere.id) }
+
+        patch mark_unread_organisation_notification_path(organisation, row), headers: stream
+
+        expect(response).to have_http_status(:ok)
+        expect(row.reload).to be_state_queued
+        expect(response.body).not_to include(meeting_page(elsewhere), elsewhere.id, 'Geheimprojekt')
+      end
     end
   end
 

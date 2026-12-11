@@ -267,9 +267,15 @@ module InboxLane
   # The kind of a row whose head is drawn again after an action on it (the answer of a
   # row action, in the tenant of the row). A conversation is linked to only once it was
   # found through the read rule; one the person no longer reads has no head to redraw.
+  # Any other object is linked to only while its own policy lets the person see it, the
+  # question the lane asks before it draws (#lane_object_allowed?): the link names the
+  # object's page in the project it is in now, and a meeting moved into a project the
+  # person cannot read has no head, as its lane has none.
   def lane_kind_for_head(notification)
     kind = Inbox::LaneKind.for(notification)
-    return kind unless kind&.conversation?
+    return unless kind
+    return kind if kind.body == :card
+    return policy(kind.target).show? ? kind : nil unless kind.conversation?
 
     conversation = policy_scope(Conversation).find_by(id: kind.conversation_id)
     kind.resolve!(conversation) if conversation

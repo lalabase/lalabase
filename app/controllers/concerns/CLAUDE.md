@@ -297,7 +297,9 @@ answers `:missing` for the three. Where conversations are off they name nothing,
 `_pane` are reached by no address and stay until the kinds of the lane are tidied up.
 `lane_kind_for_head` resolves the
 conversation of a row whose head an action redraws; it lives here because a controller that names
-a conversation model must not also broadcast (conversation guard, refusal 4). A note's inner frame is rendered by its own
+a conversation model must not also broadcast (conversation guard, refusal 4). For any other object
+it asks the object's own policy first, as the lane does: the head links to the object's page in
+the project it is in now, and a meeting moved into a project the person cannot read gets no head. A note's inner frame is rendered by its own
 controller and checks the switch above through the referrer, like any fragment.
 Since 2026-12-04 the list of conversations (`Organisations::ConversationsController#index`) is a
 list with a lane as well and includes `InboxLane` for its two loaders without a row:

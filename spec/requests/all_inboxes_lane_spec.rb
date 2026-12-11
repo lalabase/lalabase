@@ -1016,6 +1016,24 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
         expect(body).not_to include(hidden_project.id, 'Geheim')
       end
 
+      # Every action on a row draws its head again here, open or not, and the head links to
+      # the object's page: drawn only for an object the lane would show.
+      it 'draws the head after a row action only while the person may read the meeting where it is now' do
+        stream = { 'Accept' => 'text/vnd.turbo-stream.html' }
+        head = %(turbo-stream[targets="#inbox_pane_status_pills[data-notification-id='#{south_meeting_row.id}']"] template)
+        patch all_inbox_mark_read_path(south_meeting_row, open: true, quiet: true), headers: stream
+        expect(doc.at_css(head).at_css('a.inbox-lane-actions__open')['href']).to eq(meeting_page)
+        hidden_project = project_in(south, name: 'Geheim')
+        ActsAsTenant.with_tenant(south) { south_meeting.update_column(:project_id, hidden_project.id) }
+
+        patch all_inbox_mark_unread_path(south_meeting_row, open: true, quiet: true), headers: stream
+
+        expect(response).to have_http_status(:ok)
+        expect(south_meeting_row.reload).to be_state_queued
+        expect(doc.at_css(head)).to be_nil
+        expect(response.body).not_to include(hidden_project.id, 'Geheim')
+      end
+
       it "refuses another person's meeting row" do
         other = create(:user)
         theirs = Prosopite.pause do

@@ -1,9 +1,9 @@
 {
   "header": {
     "regenerate": "RAILS_ENV=test bin/rails mcp:contract",
-    "core_commit": "df190790939fa38e4405b8c930aef3724bf16ad0",
+    "core_commit": "4c350f9f76c37266beb98a983f867a3ca039e0c7",
     "core_dirty": true,
-    "contract_sha256": "1ca1b41f671e08960944c7940d5411f606ad7887339ad5ac95273d73ee9890b6"
+    "contract_sha256": "0f12593d16c7922376f0a5649bc966427ec8aacaf17b45119fa7103a9c0ee67b"
   },
   "contract": {
     "mcp": {
@@ -5427,7 +5427,7 @@
                     "all_projects": true
                   }
                 ],
-                "api_version": "1.27.0",
+                "api_version": "1.27.1",
                 "capabilities": [
                   "all_people.list",
                   "all_people.show",
@@ -5527,7 +5527,7 @@
                     "all_projects": true
                   }
                 ],
-                "api_version": "1.27.0",
+                "api_version": "1.27.1",
                 "capabilities": [
                   "all_people.list",
                   "all_people.show",
@@ -5624,7 +5624,7 @@
                   "name": "Nordlicht GmbH",
                   "subdomain": "nordlicht",
                   "scope": "all_projects",
-                  "conversations_enabled": false
+                  "conversations_enabled": true
                 }
               ]
             }

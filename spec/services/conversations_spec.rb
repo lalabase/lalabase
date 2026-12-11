@@ -323,12 +323,7 @@ RSpec.describe Conversations, :ci_guard do
       code.any? { |line| line.match?(/\bConversations\.enabled(?:_in|_for_id|_for)?\?|\bConversationsSwitch\.shut\?/) }
     end
 
-    expect(callers.map { |path| Pathname(path).relative_path_from(Rails.root).to_s }).to match_array(
-      %w[
-        app/views/admin/organisations/index.html.erb
-        app/controllers/api/v1/organisations_controller.rb
-      ]
-    )
+    expect(callers.map { |path| Pathname(path).relative_path_from(Rails.root).to_s }).to be_empty
   end
 
   # The two controllers of a token have no organisation in the address; they open a

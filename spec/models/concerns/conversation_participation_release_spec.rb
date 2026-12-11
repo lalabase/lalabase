@@ -220,7 +220,7 @@ RSpec.describe 'ConversationParticipationRelease', :ci_guard, type: :model do
 
       entries.each do |entry|
         expect(Conversations::LiveSignal).to have_received(:call)
-          .with(conversation_id: entry.conversation_id, position: entry.position, organisation: organisation)
+          .with(conversation_id: entry.conversation_id, position: entry.position)
       end
       expect(Conversations::LiveSignal).to have_received(:call).twice
     end

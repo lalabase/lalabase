@@ -99,9 +99,8 @@ module Actors
 
       conversation_id = @conversation.id
       position = @entry.position
-      organisation = @conversation.organisation
       enqueue_after_commit do
-        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position, organisation: organisation)
+        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position)
       end
     end
 

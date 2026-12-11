@@ -278,7 +278,7 @@ RSpec.describe 'A successor proposed for a conversation', :ci_guard, :conversati
       expect([row.added_by_id, row.last_read_position]).to eq([ada.id, entry.position])
       expect(proposal_state(proposal)).to eq(['accepted', ada.id])
       expect(Conversations::LiveSignal).to have_received(:call).once
-                                                               .with(conversation_id: conversation.id, position: entry.position, organisation: organisation)
+                                                               .with(conversation_id: conversation.id, position: entry.position)
       expect(answered_notice(token).at_css('turbo-frame')['data-alone-state']).to eq('open')
 
       sign_in cleo

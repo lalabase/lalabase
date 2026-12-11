@@ -34,7 +34,6 @@ RSpec.describe Conversations::AloneSweepJob, 'twice at once', :ci_guard do
     DatabaseCleaner.clean
     DatabaseCleaner.strategy = :truncation
     DatabaseCleaner.start
-    switch_conversations(on: false)
     Prosopite.pause
   end
 

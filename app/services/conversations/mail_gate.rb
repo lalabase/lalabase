@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 # Whether the mail about new messages in a conversation may go to one of its
-# participants, apart from the read rule: conversations are switched on in the
-# conversation's organisation, the person's answer is not "never" (a stop the
+# participants, apart from the read rule: the person's answer is not "never" (a stop the
 # mail machinery wrote after a bounce, a complaint or an unsubscribe reads as
 # "never": User::NotificationSettings#conversation_mail), and they did not mute
 # the conversation.
@@ -34,9 +33,7 @@ module Conversations
     def open?(conversation:, user:)
       return false if conversation.nil? || user.nil?
 
-      Conversations.enabled_in?(conversation.organisation) &&
-        user.notification_settings.conversation_mail != NEVER &&
-        !conversation.muted_by?(user)
+      user.notification_settings.conversation_mail != NEVER && !conversation.muted_by?(user)
     end
 
     # The users of `users` whose answer and mute let a mail about this

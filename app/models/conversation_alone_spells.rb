@@ -26,7 +26,7 @@
 # (conversation_invitations.sent_at): an invitation sent for another
 # conversation moves its own sent_at along, not the period here.
 #
-# Entry points: organisations, ended, begun, alone, mark!, clear!
+# Entry points: ended, begun, alone, mark!, clear!
 class ConversationAloneSpells
   COMPANY = <<~SQL.squish
     (EXISTS (SELECT 1 FROM conversation_participants others
@@ -58,32 +58,23 @@ class ConversationAloneSpells
                  WHERE users.id = conversation_participants.user_id AND users.deleted_at IS NULL)
   SQL
 
-  # The organisations that hold a conversation, for the job to ask whether
-  # conversations are on there (Conversations.enabled_in?): it looks at no
-  # other.
-  def self.organisations
-    ActsAsTenant.without_tenant do
-      Organisation.where(id: ConversationParticipant.select(:organisation_id)).to_a
-    end
-  end
-
   # Marked rows (alone_notified_at) beside whom somebody reads again, or whom
   # an invitation waits for: the spell ended. With their conversation and user.
-  def self.ended(organisation_ids:, limit:, now: Time.current)
+  def self.ended(limit:, now: Time.current)
     ActsAsTenant.without_tenant do
-      rows(organisation_ids).where.not(alone_notified_at: nil)
-                            .where(company(now))
-                            .order(:id).limit(limit).to_a
+      rows.where.not(alone_notified_at: nil)
+          .where(company(now))
+          .order(:id).limit(limit).to_a
     end
   end
 
   # Unmarked rows of people who read their conversation and are alone in it:
   # a spell began. Ordered by organisation and person, so the rows of one
   # person stand together (one mail each), at most `limit`.
-  def self.begun(organisation_ids:, limit:, now: Time.current)
+  def self.begun(limit:, now: Time.current)
     ActsAsTenant.without_tenant do
-      alone_rows(organisation_ids, now).where(alone_notified_at: nil)
-                                       .order(:organisation_id, :user_id, :conversation_id).limit(limit).to_a
+      alone_rows(now).where(alone_notified_at: nil)
+                     .order(:organisation_id, :user_id, :conversation_id).limit(limit).to_a
     end
   end
 
@@ -94,7 +85,7 @@ class ConversationAloneSpells
   # person, so the rows of one person stand together (one mail each). Under
   # the tenant of that organisation, which the caller sets.
   def self.alone(organisation_id:, now: Time.current)
-    alone_rows([organisation_id], now).order(:user_id, :conversation_id).to_a
+    alone_rows(now).where(organisation_id: organisation_id).order(:user_id, :conversation_id).to_a
   end
 
   # Under the caller's transaction and the tenant of the row's conversation:
@@ -129,16 +120,15 @@ class ConversationAloneSpells
   end
   private_class_method :locked
 
-  def self.rows(organisation_ids)
-    ConversationParticipant.joins(:conversation).where(organisation_id: organisation_ids)
-                           .preload(:user, conversation: :organisation)
+  def self.rows
+    ConversationParticipant.joins(:conversation).preload(:user, conversation: :organisation)
   end
   private_class_method :rows
 
   # Rows of people who read a conversation in which nobody keeps them company
   # (COMPANY, READS). The mark frozen_at is not asked: whoever reads it is somebody.
-  def self.alone_rows(organisation_ids, now)
-    rows(organisation_ids).where(READS).where.not(company(now))
+  def self.alone_rows(now)
+    rows.where(READS).where.not(company(now))
   end
   private_class_method :alone_rows
 

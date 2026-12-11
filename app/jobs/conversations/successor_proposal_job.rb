@@ -9,10 +9,9 @@ module Conversations
   # work for no conversation and for five, so its answer tells nothing; this
   # job does the work that grows with them, and reports nothing back.
   #
-  # 1. The switch of the organisation (Conversations.enabled_in?), the candidate
-  #    (an active member whose role takes a seat) and the proposer (still an
-  #    account admin there, ConversationSuccessorProposalPolicy) are asked
-  #    again. Else nothing is written.
+  # 1. The candidate (an active member whose role takes a seat) and the
+  #    proposer (still an account admin there, ConversationSuccessorProposalPolicy)
+  #    are asked again. Else nothing is written.
   # 2. The rows of the people who read and are alone come from
   #    ConversationAloneSpells.alone, the SQL the hourly sweep reads as well.
   # 3. Per row, in a transaction of its own, ConversationSuccessions.propose!:
@@ -31,7 +30,7 @@ module Conversations
 
     def perform(organisation_id, candidate_id, proposer_id)
       organisation = Organisation.find_by(id: organisation_id)
-      return unless organisation && Conversations.enabled_in?(organisation)
+      return unless organisation
 
       ActsAsTenant.with_tenant(organisation) do
         candidate = Conversations::SuccessorCandidates.for(organisation: organisation).find_by(id: candidate_id)

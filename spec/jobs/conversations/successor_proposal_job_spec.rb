@@ -26,7 +26,6 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
   around { |example| with_test_queue_adapter { example.run } }
 
   before do
-    switch_conversations(on: false)
     Prosopite.pause
     allow(Conversations::LiveSignal).to receive(:call)
   end
@@ -250,16 +249,6 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
 
       expect(proposals(conversation)).to be_empty
       expect(enqueued_jobs).to be_empty
-    end
-
-    it 'writes nothing where conversations are off, and writes once they are on' do
-      organisation.update_columns(conversations_enabled: false)
-      expect(run_job).to be_empty
-      expect(proposals(conversation)).to be_empty
-
-      switch_conversations(on: true)
-      expect(run_job.size).to eq(1)
-      expect(proposals(conversation).size).to eq(1)
     end
   end
 

@@ -7,8 +7,7 @@ require 'rails_helper'
 #   second chosen until the person chooses, stored once for every organisation of the person
 #   (User::NotificationSettings#conversation_mail), and no row of NotificationPreference.
 # Why: Conversations::MailJob reads this answer before every mail. A value the form did not
-#   offer must not reach it, and the question must not stand where the person has no
-#   conversations at all.
+#   offer must not reach it.
 # How: request specs through the page and its form, the answer read back from the model.
 RSpec.describe 'The setting for mails about new messages', type: :request do
   let(:organisation) { create(:organisation) }
@@ -131,13 +130,5 @@ RSpec.describe 'The setting for mails about new messages', type: :request do
       expect(chosen).to eq(['when_away'])
       expect(NotificationPreference.where(user: user)).to be_empty
     end
-  end
-
-  it 'does not ask where the person has conversations in no organisation' do
-    get preferences_organisation_notifications_path(organisation)
-
-    expect(response).to have_http_status(:ok)
-    expect(choices).to be_empty
-    expect(response.body).not_to include(I18n.t("#{scope}.mail_question"))
   end
 end

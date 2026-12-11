@@ -135,8 +135,7 @@ RSpec.describe Actors::PostToConversation, :ci_guard, type: :service do
     expect(result).to be_success
     expect(result.resource).to eq(posts.sole)
     expect(rows.map(&:recipient_id)).to eq([reader.id])
-    expect(Conversations::LiveSignal).to have_received(:call).with(conversation_id: conversation.id, position: 1,
-                                                                   organisation: conversation.organisation)
+    expect(Conversations::LiveSignal).to have_received(:call).with(conversation_id: conversation.id, position: 1)
     expect(Rails.error).to have_received(:report)
       .with(an_instance_of(ActiveRecord::ConnectionNotEstablished), hash_including(handled: true))
   end

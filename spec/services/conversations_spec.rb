@@ -325,14 +325,8 @@ RSpec.describe Conversations, :ci_guard do
 
     expect(callers.map { |path| Pathname(path).relative_path_from(Rails.root).to_s }).to match_array(
       %w[
-        app/controllers/organisations/notifications_controller.rb
-        app/channels/conversations/live_channel.rb
-        app/services/conversations/live_signal.rb
         app/views/admin/organisations/index.html.erb
         app/controllers/api/v1/organisations_controller.rb
-        app/services/conversations/mail_gate.rb
-        app/jobs/conversations/alone_sweep_job.rb
-        app/jobs/conversations/successor_proposal_job.rb
       ]
     )
   end

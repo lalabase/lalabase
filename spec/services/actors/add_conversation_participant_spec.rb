@@ -109,7 +109,7 @@ RSpec.describe Actors::AddConversationParticipant, :ci_guard, type: :service do
 
     entry = ConversationPost.where(conversation_id: conversation.id).sole
     expect(Conversations::LiveSignal).to have_received(:call)
-      .with(conversation_id: conversation.id, position: entry.position, organisation: organisation)
+      .with(conversation_id: conversation.id, position: entry.position)
   end
 
   it 'marks a row left from an earlier participation as read, and the next message brings it back' do

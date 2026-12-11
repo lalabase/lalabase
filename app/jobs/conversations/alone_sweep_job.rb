@@ -11,14 +11,12 @@ module Conversations
   # 1. Leftovers: participant rows whose person has no membership row in the
   #    organisation any more (ConversationLeftovers) end through the step of the
   #    end of a membership (ConversationParticipationRelease), under the
-  #    account lock a removal takes first. The switch is not asked: who reads is
-  #    a rule of the data.
+  #    account lock a removal takes first.
   # 2. Nobody reads: a conversation nobody reads any more gets the mark
   #    frozen_at, the time of this run, and one somebody reads again loses it
   #    (ConversationFrozenMarks, asked again under the lock of the conversation
   #    row). After the leftovers, whose end can leave a conversation without a
-  #    reader. The switch is not asked either, and the mark opens and refuses
-  #    nothing: it only says since when.
+  #    reader. The mark opens and refuses nothing: it only says since when.
   # 3. Spells that ended: a marked row (alone_notified_at) beside whom somebody
   #    reads again, or whom an invitation waits for, loses the mark.
   # 4. Spells that began: an unmarked row of somebody who reads the
@@ -29,9 +27,7 @@ module Conversations
   #    muted it), and where the person began the spell themselves (the newest
   #    entry about the people is their own removal of somebody).
   #
-  # Steps 3 and 4 look at the organisations in which conversations are on
-  # (Conversations.enabled_in?), and at no other. Every row is asked again
-  # under the lock of its conversation, then of the row
+  # Every row is asked again under the lock of its conversation, then of the row
   # (ConversationAloneSpells.mark!, .clear!): two runs at once mark a row once
   # and send one mail. The job is the one writer of alone_notified_at and of
   # frozen_at. A spell that ends and begins again between two runs keeps its
@@ -51,12 +47,8 @@ module Conversations
       end_leftovers
       clear_frozen_marks
       set_frozen_marks
-      organisation_ids = ConversationAloneSpells.organisations.select { |organisation| Conversations.enabled_in?(organisation) }
-                                                .map(&:id)
-      return if organisation_ids.empty?
-
-      clear_ended_spells(organisation_ids)
-      mark_begun_spells(organisation_ids)
+      clear_ended_spells
+      mark_begun_spells
     end
 
     private
@@ -94,8 +86,8 @@ module Conversations
       end
     end
 
-    def clear_ended_spells(organisation_ids)
-      ConversationAloneSpells.ended(organisation_ids: organisation_ids, limit: BATCH).each do |row|
+    def clear_ended_spells
+      ConversationAloneSpells.ended(limit: BATCH).each do |row|
         reporting(participant_id: row.id) do
           ActsAsTenant.with_tenant(row.conversation.organisation) do
             ApplicationRecord.transaction { ConversationAloneSpells.clear!(row) }
@@ -104,8 +96,8 @@ module Conversations
       end
     end
 
-    def mark_begun_spells(organisation_ids)
-      rows = ConversationAloneSpells.begun(organisation_ids: organisation_ids, limit: BATCH)
+    def mark_begun_spells
+      rows = ConversationAloneSpells.begun(limit: BATCH)
       rows.group_by { |row| [row.organisation_id, row.user_id] }.each_value do |group|
         reporting(organisation_id: group.first.organisation_id, user_id: group.first.user_id) do
           spell = mark_spell(group)

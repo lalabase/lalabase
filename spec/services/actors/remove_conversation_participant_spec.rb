@@ -120,7 +120,7 @@ RSpec.describe Actors::RemoveConversationParticipant, :ci_guard, type: :service 
 
     entry = ConversationPost.where(conversation_id: conversation.id).sole
     expect(Conversations::LiveSignal).to have_received(:call)
-      .with(conversation_id: conversation.id, position: entry.position, organisation: organisation)
+      .with(conversation_id: conversation.id, position: entry.position)
   end
 
   it 'never removes the creator, and nobody removes themselves' do

@@ -146,11 +146,10 @@ module Actors
     # After the commit: the pages that show a conversation the person joined
     # learn that an entry was written (a stamp and nothing else), as after a post.
     def enqueue_jobs
-      organisation = @invitation.organisation
       Array(@joined).each do |conversation, position|
         conversation_id = conversation.id
         enqueue_after_commit do
-          Conversations::LiveSignal.call(conversation_id: conversation_id, position: position, organisation: organisation)
+          Conversations::LiveSignal.call(conversation_id: conversation_id, position: position)
         end
       end
     end

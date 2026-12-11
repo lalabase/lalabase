@@ -573,9 +573,8 @@ class Organisations::NotificationsController < Organisations::BaseController
     @event_settings = event_settings_in_organisation
 
     # The mail about new messages in a conversation (Conversations::MailJob): one
-    # answer for every organisation of the person, asked only where the person
-    # has conversations in one of them. nil: the settings do not ask.
-    @conversation_mail = (current_user.notification_settings.conversation_mail if Conversations.enabled_for?(current_user))
+    # answer for every organisation of the person.
+    @conversation_mail = current_user.notification_settings.conversation_mail
   end
 
   # The table of events, kept per organisation: whether each event and channel is

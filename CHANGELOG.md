@@ -68,7 +68,7 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   conversation is decided as before: the people who take part in it. Over the REST API,
   `conversations_enabled` on `GET /api/v1/organisations` stays and is `true` for every
   organisation, and `listed_elsewhere=exclude` on `GET /api/v1/notifications` leaves out
-  the rows about a conversation in every organisation. API version 1.27.1.
+  the rows about a conversation in every organisation. API version 1.27.1 (#436).
 
 ### Fixed
 

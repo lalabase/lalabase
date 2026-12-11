@@ -6,7 +6,7 @@ require 'rails_helper'
 #   conversations of an organisation in which somebody is alone.
 # Why: only an account admin of the organisation of the request. Proposing
 #   reads no conversation; the admin term stands here and never in
-#   ConversationPolicy. The switch is asked by the doors, not here.
+#   ConversationPolicy.
 # Each refusal stands next to a yes, and a person is loaded fresh after their
 #   membership changed (User#active_member_of_organisation? remembers a yes).
 RSpec.describe ConversationSuccessorProposalPolicy, type: :policy do
@@ -64,16 +64,5 @@ RSpec.describe ConversationSuccessorProposalPolicy, type: :policy do
     expect(answers(admin)).to eq([true, true])
     expect([described_class.new(admin, ConversationSuccessorProposal).create?,
             described_class.new(admin, ConversationSuccessorProposal).new?]).to eq([false, false])
-  end
-
-  # The doors ask the switch (spec/services/conversations_spec.rb lists them);
-  # the policy answers the same whether conversations are on or off.
-  it 'answers the same whether conversations are on or off' do
-    expect(answers(admin)).to eq([true, true])
-    expect(answers(member)).to eq([false, false])
-
-    switch_conversations(on: false)
-    expect(answers(User.find(admin.id))).to eq([true, true])
-    expect(answers(User.find(member.id))).to eq([false, false])
   end
 end

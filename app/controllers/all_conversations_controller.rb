@@ -180,7 +180,7 @@ class AllConversationsController < ApplicationController
   end
 
   # The form that starts a conversation, above the organisations. "In" offers the
-  # organisations in which conversations are on and is chosen only where the page says
+  # person's active organisations and is chosen only where the page says
   # so (#compose_organisation), never guessed; the recipients load from the organisation
   # once it is chosen. The form carries the narrowing of the list, so the conversation it
   # starts is shown in the list as it stood.

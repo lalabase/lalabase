@@ -229,8 +229,8 @@ Rails.application.routes.draw do
   # of one organisation stays at /org/:organisation_id/inbox.
   get 'inbox', to: 'all_inboxes#index', as: :all_inboxes
   # The conversations above the organisations ("Alle Nachrichten"): one list over
-  # the conversations of every organisation of the person in which conversations
-  # are on, a conversation or the form that starts one in its lane. Nothing is
+  # the conversations of every organisation of the person, a conversation or the
+  # form that starts one in its lane. Nothing is
   # written here: a reply, a start and a read go to the organisation's own routes.
   # The conversations of one organisation stay at /org/:organisation_id/conversations.
   get 'conversations', to: 'all_conversations#index', as: :all_conversations
@@ -1120,7 +1120,7 @@ Rails.application.routes.draw do
         # K4c: the glossary of one organisation (its working terms), read only.
         resources :terms, only: %i[index]
         # API 1.20: whom the token's owner may write to, and a new conversation,
-        # in one organisation where conversations are on.
+        # in one organisation.
         resources :conversation_recipients, only: %i[index]
         resources :conversations, only: %i[create]
       end

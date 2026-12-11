@@ -353,9 +353,9 @@ RSpec.describe 'Admin::Organisations project-chat toggle', type: :request do
 
       heads = doc.css('thead th').map { |head| head.text.strip }
       expect(heads).not_to include('Nachrichten', 'Messages')
-      expect(doc.css('form[action*="toggle_conversations"]')).to be_empty
-      expect(response.body).not_to include('LALABASE_CONVERSATIONS')
-      expect(Rails.application.routes.named_routes.key?(:toggle_conversations_admin_organisation)).to be(false)
+      expect(doc.css('form[action*="conversations"]')).to be_empty
+      admin_routes = Rails.application.routes.named_routes.names.map(&:to_s).grep(/admin/)
+      expect(admin_routes.grep(/conversation/)).to be_empty
     end
   end
 end

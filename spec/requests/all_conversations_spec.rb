@@ -24,13 +24,12 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
   let(:north) { create(:organisation, name: 'Nordwind GmbH') }
   let(:south) { create(:organisation, name: 'Suedhang AG') }
   # A member here as well: a third organisation of the list, in which the person reads no
-  # conversation. Its own switch stays off, which the navigation still asks.
+  # conversation.
   let(:quiet) { create(:organisation, name: 'Mittelweg KG') }
 
   let(:frame) { { 'Turbo-Frame' => 'ticket_pane' } }
 
   before do
-    switch_conversations(on: false)
     [north, south, quiet].each do |organisation|
       member(user, organisation)
       member(colleague, organisation, admin: true)
@@ -101,7 +100,7 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
   end
 
   describe 'whom the page exists for' do
-    it 'shows the page to a person with several organisations, conversations on in one of them' do
+    it 'shows the page to a person with several organisations' do
       get all_conversations_path, params: { locale: 'de' }
 
       expect(response).to have_http_status(:ok)
@@ -131,10 +130,9 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(response).to redirect_to(organisation_conversations_path(north, conversation: id))
     end
 
-    # The switch of the instance says conversations are on in every organisation. A person
-    # without an active one has none to read or to write in: until 2026-12-05 the page
-    # showed them an empty list and a "+" that led nowhere.
-    it 'answers a person without an active organisation 404 while the switch of the instance is on as well' do
+    # A person without an active organisation has none to read or to write in: until
+    # 2026-12-05 the page showed them an empty list and a "+" that led nowhere.
+    it 'answers a person without an active organisation 404' do
       [north, south, quiet].each { |organisation| Membership.find_by(user: user, organisation: organisation).update!(active: false) }
 
       get all_conversations_path

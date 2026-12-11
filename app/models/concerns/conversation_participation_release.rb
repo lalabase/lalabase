@@ -33,8 +33,8 @@
 # * Deactivating ends nothing: the row stays, and the read rule hides the
 #   conversation until the membership is active again.
 #
-# Who reads is a rule of the data: the switch of the conversations is not
-# asked. The step runs under the tenant of the membership's organisation
+# Who reads is a rule of the data. The step runs under the tenant of the
+# membership's organisation
 # (none: nothing to do), whatever tenant the caller set.
 #
 # Lock order of a removal: the account (shared, PersonLinkRelease), the

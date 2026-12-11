@@ -26,7 +26,6 @@ RSpec.describe 'Choosing the people of a new conversation', type: :system do
 
   before do
     Prosopite.pause
-    switch_conversations(on: false)
     ActsAsTenant.with_tenant(north) do
       role = create(:role, organisation: north, title: Role::ACCOUNT_ADMIN_TITLE)
       [ada, bea, ben, clara].each { |user| create(:membership, user: user, organisation: north, role: role, active: true) }

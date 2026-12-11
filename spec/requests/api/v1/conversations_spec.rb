@@ -22,7 +22,7 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
     let!(:offer) { start_conversation(north, title: 'Angebot Musterprojekt', body: 'Guten Morgen.') }
     let!(:plan) { start_conversation(south, title: nil, body: 'Wann passt es?', to: [reader, third]) }
 
-    it 'lists what the owner reads in every organisation with conversations on, the newest post first' do
+    it 'lists what the owner reads in every organisation, the newest post first' do
       write(offer, body: 'Zweite Nachricht.')
 
       list

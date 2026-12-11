@@ -1216,7 +1216,7 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
   # missing body. The session stays in the organisation it was in. A tab of this page that
   # was open before may still hold a conversation in its lane: what it sends is answered
   # as it was.
-  describe 'a conversation of another organisation, switched on' do
+  describe 'a conversation of another organisation' do
     let(:colleague) { create(:user, first_name: 'Kai', last_name: 'Kollege') }
     let(:conversation_row_and_record) do
       Prosopite.pause { conversation_notification_row(organisation: south, recipient: user, author: colleague) }
@@ -1399,7 +1399,7 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
   # "In", and the frame of the lane answers the missing body. A tab that was open before
   # may still hold the form: its recipients come from the chosen organisation's own route,
   # and so does the write, which leaves the session where it was.
-  describe 'the form that starts a conversation, switched on' do
+  describe 'the form that starts a conversation' do
     it 'answers the recipients of the chosen organisation in their frame, and the session stays' do
       colleague = Prosopite.pause do
         create(:user, first_name: 'Kai', last_name: 'Kollege').tap { |person| make_token_owner_a_member(person, south, projects: [south_project]) }

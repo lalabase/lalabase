@@ -414,8 +414,6 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
     end
 
     it 'leads the form there as well while none of the reader\'s organisations ever had conversations switched on' do
-      nord.update!(conversations_enabled: false)
-
       get inbox_above(new: 'conversation')
 
       led_to(messages_above(new: 'conversation'))

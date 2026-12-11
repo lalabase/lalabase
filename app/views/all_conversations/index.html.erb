@@ -4,7 +4,7 @@
     page again instead. %>
 <% content_for :head, tag.meta(name: 'turbo-cache-control', content: 'no-cache') %>
 <%# The conversations above the organisations (AllConversationsController): one
-    list over every organisation of the person in which conversations are on,
+    list over every organisation of the person,
     the newest post first, in the shape of the list of one organisation
     (organisations/conversations/index) and drawn by its row. Each row names its
     organisation; the select narrows the list to one of them (`org`).

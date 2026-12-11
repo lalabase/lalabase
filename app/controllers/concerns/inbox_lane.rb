@@ -228,8 +228,8 @@ module InboxLane
   # else leave the lane missing, whatever the row names. No "what was new" block: a
   # conversation has no activities, and its own page says what is new. The bundle the
   # list draws for the row is kept, so the redrawn row keeps its look.
-  # Not reached while a row about a conversation is listed elsewhere wherever it has a
-  # kind (#load_inbox_pane_context answers the missing lane first).
+  # Not reached: a row about a conversation is listed elsewhere in every organisation
+  # (#load_inbox_pane_context answers the missing lane first).
   def load_conversation_lane
     conversation = policy_scope(Conversation).find_by(id: @lane_kind.conversation_id)
     return unless conversation
@@ -311,9 +311,10 @@ module InboxLane
   end
 
   # What the seam of the list takes for the organisation this request works in (the
-  # lane's, above the organisations too): its id while a row about a conversation is
-  # listed in a place of its own there, else nothing. The inbox of an organisation asks
-  # the same for its list, its numbers and its actions on everything. Reads no row.
+  # lane's, above the organisations too): its id, as a row about a conversation is
+  # listed in a place of its own there; nothing without an organisation. The inbox of an
+  # organisation asks the same for its list, its numbers and its actions on everything.
+  # Reads no row.
   def listed_elsewhere_here
     Inbox::ListedElsewhere.organisation_ids(organisations: [current_organisation].compact)
   end

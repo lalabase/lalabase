@@ -41,7 +41,7 @@ RSpec.describe 'The setting for mails about new messages', type: :request do
     patch preferences_organisation_notifications_path(organisation), params: { conversation_notifications: { mail: value } }
   end
 
-  context 'with conversations on' do
+  context 'on the page of the notification settings' do
     it 'asks the question with three answers, the second chosen until the person chooses' do
       get preferences_organisation_notifications_path(organisation)
 

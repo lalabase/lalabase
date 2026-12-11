@@ -202,7 +202,6 @@ RSpec.describe 'Management pages below a section', type: :request do
     end
 
     it 'the proposal of a successor leads back to the members and keeps their tabs, "Mitglieder" marked as its parent' do
-      organisation.update!(conversations_enabled: true)
       members = I18n.t('settings.members')
 
       doc = doc_for(new_organisation_conversation_succession_path(organisation))

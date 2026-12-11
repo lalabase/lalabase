@@ -236,7 +236,6 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
     # transaction of its own, so the conversation stays locked from the lock to
     # the new proposal, and an agreement waits for it.
     it 'holds the conversation in a run of the job until the new proposal is written' do
-      organisation.update!(conversations_enabled: true)
       ready = Queue.new
       release = Queue.new
       hold(ConversationSuccessorProposal, :create!, :job, ready, release)

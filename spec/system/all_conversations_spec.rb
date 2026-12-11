@@ -34,8 +34,6 @@ RSpec.describe 'All messages above the organisations', type: :system do
 
   before do
     Prosopite.pause
-    # The switch of the instance is off: each organisation's own switch is on.
-    switch_conversations(on: false)
     [north, south].each do |organisation|
       ActsAsTenant.with_tenant(organisation) do
         role = create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE)

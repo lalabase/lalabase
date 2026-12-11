@@ -67,7 +67,7 @@ class EmailDeliveryJob < ApplicationJob
       end
 
       # The gates of its type (Notifications::DeliveryRules): for the mail about
-      # new messages, the switch, the person's answer, the mute, and one of its
+      # new messages, the person's answer, the mute, and one of its
       # messages still unread, asked again at every attempt and every resend.
       # Left as it is, like the row above.
       unless Notifications::DeliveryRules.for(notification).deliverable?(notification)

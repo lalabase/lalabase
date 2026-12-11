@@ -17,8 +17,6 @@ RSpec.describe 'The rows of the sidebar inside an organisation', type: :request 
   let(:user) { create(:user) }
   let!(:project) { ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation) } }
 
-  before { switch_conversations(on: true) }
-
   after { ActsAsTenant.current_tenant = nil }
 
   def role_with(*grants, admin: false)

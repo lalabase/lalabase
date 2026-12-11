@@ -19,9 +19,7 @@
 #
 # Whether the person still reads the conversation is the read rule, which each
 # of them asks on its own (Conversation#visible_to?, Notification.accessible_for,
-# Conversation#visible_participants). The switch is not asked by #wanting: the
-# notifier runs inside a writer, and writers never ask it (the job asks it
-# before anything goes).
+# Conversation#visible_participants).
 #
 # Entry point: open?
 module Conversations

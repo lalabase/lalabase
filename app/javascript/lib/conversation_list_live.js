@@ -16,8 +16,8 @@
 //   refused  the last answer refused (a session that ended): only a new
 //            number or a reply the server took asks again, not a look at
 //            the tab
-//   over     the page is no longer what the server shows here (conversations
-//            switched off, a redirect): nothing asks again
+//   over     the page is no longer what the server shows here (a 404, a
+//            redirect): nothing asks again
 //   pause    how long to wait before asking again after the next failure
 import { retryable } from "conversation_live"
 
@@ -90,8 +90,8 @@ export function asking(state) {
 // What an answer is, before anything of it is read:
 //   "leave"    a redirect, not followed: the server shows something else here
 //              (a member who was deactivated is sent to the picker)
-//   "gone"     404: the list is gone (conversations were switched off, the
-//              organisation it was narrowed to left the person's reach)
+//   "gone"     404: the list is gone (the organisation it was narrowed to left
+//              the person's reach)
 //   "again"    a timeout, a throttle, a server error: worth asking later
 //   "refused"  anything else that is not the list (401: the session ended)
 //   "draw"     markup
@@ -115,8 +115,8 @@ export function current(request, { underWay, listening, list }) {
 
 // Whether the page leaves after a request that ended this way: the server
 // shows something else at this address (a redirect), or the list is gone (a
-// 404: conversations were switched off, or the organisation the list was
-// narrowed to left the person's reach). Its rows must not stay on screen: they
+// 404: the organisation the list was narrowed to left the person's reach).
+// Its rows must not stay on screen: they
 // name what the person may no longer read. The visit shows what is there now.
 export function leaves(outcome) {
   return outcome === "leave" || outcome === "gone"

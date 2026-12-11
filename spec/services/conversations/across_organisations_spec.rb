@@ -18,7 +18,6 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
   let(:south) { create(:organisation, name: 'Suedhang AG') }
 
   before do
-    switch_conversations(on: false)
     Prosopite.pause do
       [north, south].each do |organisation|
         ActsAsTenant.with_tenant(organisation) { create(:membership, user: user, organisation: organisation, active: true) }
@@ -296,18 +295,17 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
       [result, loaded, searched]
     end
 
-    # Conversations are on in all three, and the person reads one in each.
+    # The person reads one conversation in each of the three.
     before do
       Prosopite.pause do
         ActsAsTenant.with_tenant(quiet) { create(:membership, user: user, organisation: quiet, active: true) }
       end
-      quiet.update!(conversations_enabled: true)
       conversation_in(north, title: 'Nord', ago: 3.hours)
       conversation_in(south, title: 'Sued', ago: 2.hours)
       conversation_in(quiet, title: 'Mitte', ago: 1.hour)
     end
 
-    it 'reads every organisation that is on without a reach, as before' do
+    it 'reads every organisation without a reach, as before' do
       without, unnamed = Prosopite.pause { [read(reach: nil), read] }
 
       expect(titles(without)).to eq(%w[Mitte Sued Nord])

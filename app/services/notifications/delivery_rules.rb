@@ -19,13 +19,13 @@
 # said.
 #
 # The same mail goes only while the gates Conversations::MailJob asked are open
-# (Conversations::MailGate: the switch of the organisation, the person's answer
-# and its stop, the mute), and while one of the messages it carries is still
+# (Conversations::MailGate: the person's answer and its stop, the mute), and
+# while one of the messages it carries is still
 # unread (Conversation#unread_among?, the read mark the job wrote it by): the job
 # asks both before every attempt, so a retry, a row handed over again by
 # Conversations::MailSweepJob and the admin's resend of a failed or bounced mail
 # send nothing once the person said "never", the provider stopped the address,
-# conversations were switched off, or the person read the messages meanwhile.
+# or the person read the messages meanwhile.
 # Whether the recipient still reads the conversation is not a rule here: the job
 # asks Notification.accessible_for, which for a conversation is the read rule
 # (Conversation.visible_to).

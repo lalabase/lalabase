@@ -11,10 +11,6 @@
 # malformed, unknown, another person's or of an organisation the person left is nil
 # alike, so no answer tells one from the other.
 #
-# It does not ask the switch: whether conversations are on in the organisation it finds is
-# the door's question (AllInboxesController#conversation_lane_organisation), as the
-# reader of a conversation never asks it.
-#
 # A door of a token hands in the reach of its token (reach:,
 # Api::V1::ConversationsController::Door): only the organisations the token reaches with
 # every project are gone through (Organisation.reached_with_every_project), so a

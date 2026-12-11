@@ -1083,7 +1083,9 @@ Known split locations (legacy; Boy Scout rule: consolidate when touched):
   meeting only by its creation or move; every thing is looked up again through its policy scope).
   The moment "since" is `overview/last_visit.rb`: two stamps per person and organisation in
   `users.preferences` (`overview_visits`), moved only after `AWAY_AFTER`, written at most every
-  `WRITE_EVERY` and never read further back than `MAX_AGE`. ⚠️ It is written on a GET, by
+  `WRITE_EVERY` and never read further back than `MAX_AGE`. The redraw of an open overview
+  (`overview_refresh_controller`, a GET of the same page when the person comes back) notes it as a
+  reload does. ⚠️ It is written on a GET, by
   `User::PreferenceStore#write_overview_visit`: one SQL merge of that key alone, never the
   loaded column written back, so a setting changed in another tab meanwhile stays.
 * Embeddings: `embedding_processing_service.rb`/`embedding_reprocessing_service.rb` (flat) + `embeddings/`

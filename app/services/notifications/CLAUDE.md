@@ -1,4 +1,4 @@
-# Map: app/services/notifications (as of 2026-12-09)
+# Map: app/services/notifications (as of 2026-12-11)
 
 Processes OutboxEvents into Notifications. The full chain (Trackable → Activity → OutboxEvent →
 OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md`.
@@ -273,10 +273,11 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
   object), never by loading the subject, drawn while the person who looks has conversations in one of
   their organisations (`kind_icons:`, `InboxHelper#inbox_conversations_for_viewer?`).
   Three answers: `:inline` (the ticket, rendered by the inbox as before),
-  `:frame` (a subject with its own display, currently notes and documents (S4b): the lane holds
+  `:frame` (a subject with its own display, currently notes, documents (S4b) and meetings (S4c,
+  `meeting_created`, `meeting_moved_in`; `meeting_moved_out` stays a card): the lane holds
   `turbo-frame#ticket_display_frame` with the subject's frame URL as `src`, rendered
   by its own controller under its own policy; the inbox renders and copies none of that),
-  `:card` (an event without a display: new member, permissions, deleted meeting; or the subject
+  `:card` (an event without a display: new member, permissions, a meeting moved out; or the subject
   has been deleted or the activity removed by retention: a “no longer exists” card, never an empty
   frame). `nil` for a subject without an entry (person, time group, repository, old row attached to
   a note): the row leaves the page as before. The registry (`REGISTRY`, class →
@@ -288,6 +289,11 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
   the row is reopened (then: the new version is visible or the “no longer exists” card appears).
   Same category: “Set as current” (stream for `knowledge_display_frame`) and “Delete
   version” (redirect to the display without `frame=content`).
+  From the meeting audit (S4c), fixed: a link of the meeting display that names its home frame
+  and no `frame_id` (the refresh link of a summary being written, also drawn by its broadcast)
+  answers into the frame that asked (`AnsweringFrame`, map of `app/controllers/concerns/`), and
+  the two AI sections of a meeting ask the person's assistant gate, not `assistant_available?`
+  (on `/inbox` that is false for the missing panel alone). A card always leads to the project.
   Fixed because it was wrong only in the `/inbox` lane: a version's “Text version” is a file
   and no longer changes the session's organisation (`DocumentsController#serves_pages?`).
   A version's preview adds `preview=` to the inbox URL and removes it again.

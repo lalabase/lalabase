@@ -4,9 +4,8 @@ require 'rails_helper'
 
 # What:  GET /api/v1/notifications with listed_elsewhere (API 1.18.0, capability
 #        notifications.listed_elsewhere). `exclude` leaves out the rows about a
-#        conversation in the organisations where conversations are on
-#        (Inbox::ListedElsewhere), in the rows, in total, in unread_total and in
-#        by_organisation alike. `include`, a blank value and no parameter answer
+#        conversation, in every organisation (Inbox::ListedElsewhere), in the
+#        rows, in total, in unread_total and in by_organisation alike. `include`, a blank value and no parameter answer
 #        as before 1.18. Anything else is a 400.
 # Why:   a client that lists conversations in a place of their own would show a
 #        new message twice, once there and once in its notifications, and count
@@ -26,8 +25,8 @@ RSpec.describe 'API V1 notifications listed_elsewhere', :ci_guard, type: :reques
                             event_type: 'system_message', state: 'queued', created_at: 1.hour.ago)
     end
   end
-  let!(:on_conversation) { start_conversation(north, title: 'Angebot Musterprojekt') }
-  let!(:off_conversation) { start_conversation(quiet, title: 'Abgeschaltet') }
+  let!(:north_conversation) { start_conversation(north, title: 'Angebot Musterprojekt') }
+  let!(:quiet_conversation) { start_conversation(quiet, title: 'Lieferung Stillbach') }
 
   # The reader's inbox row about a conversation (asked several times in an example).
   def row_about(conversation)
@@ -49,7 +48,7 @@ RSpec.describe 'API V1 notifications listed_elsewhere', :ci_guard, type: :reques
     list
 
     expect(response).to have_http_status(:ok)
-    expect(ids).to contain_exactly(ticket_row.id, row_about(on_conversation).id, row_about(off_conversation).id)
+    expect(ids).to contain_exactly(ticket_row.id, row_about(north_conversation).id, row_about(quiet_conversation).id)
     expect(meta).to include('total' => 3, 'unread_total' => 3)
     expect(unread_of(north)).to eq(2)
     expect(unread_of(quiet)).to eq(1)
@@ -66,77 +65,59 @@ RSpec.describe 'API V1 notifications listed_elsewhere', :ci_guard, type: :reques
     end
   end
 
-  it 'leaves the rows about a conversation out where conversations are on, in the rows and in every counter' do
+  it 'leaves the rows about a conversation out, in the rows and in every counter' do
     list(listed_elsewhere: 'exclude')
 
     expect(response).to have_http_status(:ok)
-    expect(ids).to contain_exactly(ticket_row.id, row_about(off_conversation).id)
-    expect(meta).to include('total' => 2, 'unread_total' => 2)
+    expect(ids).to eq([ticket_row.id])
+    expect(meta).to include('total' => 1, 'unread_total' => 1)
     expect(unread_of(north)).to eq(1)
-    expect(unread_of(quiet)).to eq(1)
+    expect(unread_of(quiet)).to eq(0)
   end
 
   # API 1.22: a bundle is made of the rows the request lets through.
   it 'leaves them out of a list of bundles as well, and bundles them without it' do
     list(listed_elsewhere: 'exclude', bundle: 'subject')
 
-    expect(ids).to contain_exactly(ticket_row.id, row_about(off_conversation).id)
-    expect(meta).to include('total' => 2, 'unread_total' => 2)
+    expect(ids).to eq([ticket_row.id])
+    expect(meta).to include('total' => 1, 'unread_total' => 1)
 
     list(bundle: 'subject')
 
-    expect(ids).to contain_exactly(ticket_row.id, row_about(on_conversation).id, row_about(off_conversation).id)
+    expect(ids).to contain_exactly(ticket_row.id, row_about(north_conversation).id, row_about(quiet_conversation).id)
     expect(data.pluck('bundle')).to all(include('total' => 1, 'unread' => 1))
     expect(meta).to include('total' => 3, 'unread_total' => 3)
   end
 
-  it 'keeps the row where conversations are off: there it has no other place' do
+  # Nobody ever switched conversations on for this organisation (the world leaves
+  # it as it was made): its row about a conversation has a place of its own all the
+  # same, and exclude leaves it out.
+  it 'leaves the row out in an organisation whose conversations were never switched on' do
+    list(organisation_ids: [quiet.id])
+    expect(ids).to eq([row_about(quiet_conversation).id])
+
     list(listed_elsewhere: 'exclude', organisation_ids: [quiet.id])
 
-    expect(ids).to eq([row_about(off_conversation).id])
-    expect(meta).to include('total' => 1, 'unread_total' => 1)
-  end
-
-  it 'follows the switch of the organisation as it stands at the request' do
-    Prosopite.pause do
-      north.update!(conversations_enabled: false)
-      list(listed_elsewhere: 'exclude')
-      expect(ids).to include(row_about(on_conversation).id)
-      expect(meta).to include('total' => 3, 'unread_total' => 3)
-
-      north.update!(conversations_enabled: true)
-      quiet.update!(conversations_enabled: true)
-      list(listed_elsewhere: 'exclude')
-      expect(ids).to eq([ticket_row.id])
-      expect(meta).to include('total' => 1, 'unread_total' => 1)
-    end
-  end
-
-  it 'follows the switch of the instance: on for every organisation' do
-    switch_conversations(on: true)
-
-    list(listed_elsewhere: 'exclude')
-
-    expect(ids).to eq([ticket_row.id])
-    expect(meta).to include('total' => 1, 'unread_total' => 1)
-    expect(unread_of(quiet)).to eq(0)
+    expect(response).to have_http_status(:ok)
+    expect(ids).to eq([])
+    expect(meta).to include('total' => 0, 'unread_total' => 0)
   end
 
   it 'narrows together with the other filters, and the counters follow' do
     Prosopite.pause do
-      in_org(north) { row_about(on_conversation).update!(state: 'read', read_at: Time.current) }
+      in_org(north) { row_about(north_conversation).update!(state: 'read', read_at: Time.current) }
 
       list(listed_elsewhere: 'exclude', status: 'all', organisation_id: north.id)
       expect(ids).to eq([ticket_row.id])
       expect(meta).to include('total' => 1, 'unread_total' => 1)
 
       list(status: 'all', organisation_id: north.id)
-      expect(ids).to contain_exactly(ticket_row.id, row_about(on_conversation).id)
+      expect(ids).to contain_exactly(ticket_row.id, row_about(north_conversation).id)
       expect(meta).to include('total' => 2, 'unread_total' => 1)
 
       list(listed_elsewhere: 'exclude', status: 'all', organisation_ids: [north.id, quiet.id])
-      expect(ids).to contain_exactly(ticket_row.id, row_about(off_conversation).id)
-      expect(meta).to include('total' => 2, 'unread_total' => 2)
+      expect(ids).to eq([ticket_row.id])
+      expect(meta).to include('total' => 1, 'unread_total' => 1)
       expect(meta['by_organisation'].pluck('id')).to contain_exactly(north.id, quiet.id)
     end
   end
@@ -162,7 +143,7 @@ RSpec.describe 'API V1 notifications listed_elsewhere', :ci_guard, type: :reques
   it 'changes nothing for the MCP inbox, which does not know the parameter' do
     page = Notifications::InboxQuery.call(user: reader, reach: token_for.reach, status: nil)
 
-    expect(page.rows.map(&:id)).to contain_exactly(ticket_row.id, row_about(on_conversation).id, row_about(off_conversation).id)
+    expect(page.rows.map(&:id)).to contain_exactly(ticket_row.id, row_about(north_conversation).id, row_about(quiet_conversation).id)
     expect(page.unread_total).to eq(3)
   end
 end

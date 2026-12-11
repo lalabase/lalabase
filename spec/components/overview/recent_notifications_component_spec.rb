@@ -72,10 +72,10 @@ RSpec.describe Overview::RecentNotificationsComponent, type: :component do
     end
   end
 
-  # A row about a conversation has no project. The widget lists it by its event
-  # and who wrote, never by the conversation's title (that is for the people in
-  # it), and its link leads to no conversation.
-  it 'lists a row about a conversation without its title and without a link to it' do
+  # A row about a conversation stands under the conversations of its organisation
+  # (Inbox::ListedElsewhere): the widget lists what the inbox lists, so neither the
+  # row nor anything of the conversation stands in it.
+  it 'lists no row about a conversation, and nothing of it' do
     create(:membership, user: user, organisation: organisation, active: true)
     author = create(:user, organisation: organisation, first_name: 'Nina', last_name: 'Beispiel')
     row, conversation = conversation_notification_row(organisation: organisation, recipient: user, author: author)
@@ -86,9 +86,8 @@ RSpec.describe Overview::RecentNotificationsComponent, type: :component do
 
     html = render_inline(component).to_html
 
-    expect(page).to have_css('li', count: 1)
-    expect(page).to have_text(I18n.t('notifications.titles.conversation_posted'))
-    expect(page).to have_text('Nina Beispiel')
+    expect(page).to have_no_css('li')
+    expect(page).to have_no_text('Nina Beispiel')
     expect_no_trace_of_conversation(html, conversation)
   end
 end

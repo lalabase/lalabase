@@ -1,11 +1,9 @@
 # frozen_string_literal: true
 
 # Which inbox rows are shown in a place of their own instead of the lists of the
-# notifications: a row about a conversation, in an organisation where
-# conversations are switched on. There the conversation stands under "Nachrichten"
-# with a count of its own, and the same row in the list of the notifications
-# would be the same message twice. Where conversations are off there is one
-# place, and the row stays in it.
+# notifications: a row about a conversation. The conversation stands under
+# "Nachrichten" with a count of its own, and the same row in the list of the
+# notifications would be the same message twice.
 #
 # The ONE owner of that question, for lists, counts, bulk actions and the banner
 # alike, so they cannot disagree about which rows those are:
@@ -13,7 +11,10 @@
 #   - the counts and the stamp above the organisations (Notifications::InboxQuery)
 #   - the actions on "everything" and stats of an organisation's inbox
 #   - the banner of a new row (Notifications::BroadcastService)
-#   - the two numbers of one organisation (Notifications::UnreadSplit asks .in?)
+#   - the two numbers of one organisation (Notifications::UnreadSplit cuts by the
+#     same type, through Notification.notifications_unread)
+#   - the token inbox, for a client that asks to leave them out
+#     (listed_elsewhere=exclude)
 #
 # It decides where a row is LISTED, never who may read it: that stays the rule of
 # the data (Notification.readable). The row keeps existing, the lane of a
@@ -28,25 +29,24 @@
 # Entry point: row?
 module Inbox
   class ListedElsewhere
-    # The types of a row that has a place of its own where that place is
-    # switched on. Not Notifications::Constants::PREFERENCE_HIDDEN_EVENT_TYPES:
-    # that list says which event types the preferences page leaves out, whatever
-    # the switch says.
+    # The types of a row that has a place of its own. Not
+    # Notifications::Constants::PREFERENCE_HIDDEN_EVENT_TYPES: that list says
+    # which event types the preferences page leaves out.
     TYPES = [Notification::CONVERSATION_TYPE].freeze
 
     class << self
       # The ids of the organisations, among those given, whose rows of TYPES are
-      # listed elsewhere. Takes records the caller holds already and reads
-      # nothing, whatever the switch of the instance says: a page above the
-      # organisations asks once per request, never per row.
+      # listed elsewhere: every one of them. Takes records the caller holds
+      # already and reads nothing: a page above the organisations asks once per
+      # request, never per row.
       def organisation_ids(organisations:)
         organisations.select { |organisation| in?(organisation) }.map(&:id)
       end
 
-      # Whether such rows are listed elsewhere in this organisation: the switch
-      # of the conversations, asked of the organisation it opens.
+      # Whether such rows are listed elsewhere in this organisation: in every
+      # organisation there is.
       def in?(organisation)
-        organisation.present? && Conversations.enabled_in?(organisation)
+        organisation.present?
       end
 
       # The relation without the rows that are listed elsewhere in these
@@ -68,11 +68,11 @@ module Inbox
         Arel::Nodes::Grouping.new(of_type).and(table[:organisation_id].in(Array(organisation_ids)))
       end
 
-      # Whether this one row is listed elsewhere: its type, and the switch of
-      # its organisation. The organisation is loaded only while the switch of
-      # the instance is off.
+      # Whether this one row is listed elsewhere: its type. Every row has an
+      # organisation (the column is not null), and every organisation lists such
+      # rows elsewhere.
       def row?(notification)
-        TYPES.include?(notification.notifiable_type) && Conversations.enabled_in? { notification.organisation }
+        TYPES.include?(notification.notifiable_type)
       end
     end
   end

@@ -7,18 +7,17 @@ require 'rails_helper'
 #        number at "Mitteilungen" (notifications) and the number at
 #        "Nachrichten" (messages: one per conversation with something unread).
 # Why:   a row about a conversation counted at "Mitteilungen", and "Nachrichten"
-#        had no number. The split holds only in an organisation where
-#        conversations are switched on. Switched off, there is one place and one
-#        number, as before. Each of the two numbers has one permanent frame, and
-#        one partial owns the streams that replace them, so every writer sends
-#        both numbers or none.
+#        had no number. The split holds in every organisation. Each of the two
+#        numbers has one permanent frame, and one partial owns the streams that
+#        replace them, so every writer sends both numbers or none.
 # How:   one reader with four unread rows about tickets and two unread
 #        conversations (the numbers differ from each other and from their sum),
-#        in an organisation that is on and in one that is off; the page in
-#        German and in English, then each writer's stream answer.
+#        in two organisations; `sued` never had conversations switched on and
+#        splits the numbers all the same. The page in German and in English,
+#        then each writer's stream answer.
 RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
-  let(:on) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
-  let(:off) { create(:organisation, name: 'Süd GmbH') }
+  let(:nord) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:sued) { create(:organisation, name: 'Süd GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }
   let(:stream_headers) { { 'Accept' => 'text/vnd.turbo-stream.html' } }
@@ -74,17 +73,17 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     %w[zero one other].map { |form| I18n.t("#{key}.#{form}", locale: locale, count: placeholder) }
   end
 
-  describe 'the page where conversations are switched on' do
+  describe 'the page' do
     {
       'de' => ['Mitteilungen', 'Nachrichten', 'Nachrichten, 2 Unterhaltungen mit ungelesenen Nachrichten'],
       'en' => ['Notifications', 'Messages', 'Messages, 2 conversations with unread messages']
     }.each do |locale, (notifications_word, messages_word, spoken)|
       it "shows the notifications at \"#{notifications_word}\" and the conversations at \"#{messages_word}\" (#{locale})" do
-        mix_in(on)
+        mix_in(nord)
 
-        sidebar = page_of(on, locale: locale).at_css('#sidebar')
-        bell = sidebar.at_css(%(a.sidebar-row[href="#{notifications_href(on)}"] turbo-frame#nav_notifications_count))
-        chat = sidebar.at_css(%(a.sidebar-row[href="#{conversations_href(on)}"] turbo-frame#nav_messages_count))
+        sidebar = page_of(nord, locale: locale).at_css('#sidebar')
+        bell = sidebar.at_css(%(a.sidebar-row[href="#{notifications_href(nord)}"] turbo-frame#nav_notifications_count))
+        chat = sidebar.at_css(%(a.sidebar-row[href="#{conversations_href(nord)}"] turbo-frame#nav_messages_count))
 
         aggregate_failures do
           expect(bell).to be_present
@@ -128,18 +127,18 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     end
 
     it 'says one conversation in the words for one' do
-      mix_in(on, tickets: 3, posts: [3])
+      mix_in(nord, tickets: 3, posts: [3])
 
-      chat = page_of(on).at_css('#sidebar turbo-frame#nav_messages_count')
+      chat = page_of(nord).at_css('#sidebar turbo-frame#nav_messages_count')
 
       expect(label_of(chat).text.strip).to eq(I18n.t('navigation.messages_label', count: 1, locale: :de))
       expect(pill_of(chat).text.strip).to eq('1')
     end
 
     it 'shows no number at zero, at either row' do
-      join(on)
+      join(nord)
 
-      sidebar = page_of(on).at_css('#sidebar')
+      sidebar = page_of(nord).at_css('#sidebar')
       bell = sidebar.at_css('turbo-frame#nav_notifications_count')
       chat = sidebar.at_css('turbo-frame#nav_messages_count')
 
@@ -153,35 +152,28 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     end
 
     it 'carries both numbers in the hidden data frame' do
-      mix_in(on)
+      mix_in(nord)
 
-      data = page_of(on).at_css('turbo-frame#notification_count_data')
+      data = page_of(nord).at_css('turbo-frame#notification_count_data')
 
       expect(data['data-controller']).to eq('notification-count-data')
       expect(data['data-notification-count-data-count-value']).to eq('4')
       expect(data['data-notification-count-data-messages-value']).to eq('2')
       expect(data['class'].split).to include('hidden')
     end
-  end
 
-  describe 'the page where conversations are switched off' do
-    it 'has no "Nachrichten" row, and "Mitteilungen" shows everything the inbox counts' do
-      mix_in(off)
+    it 'shows the notifications alone at "Mitteilungen" and carries both numbers in an organisation that never had conversations switched on as well' do
+      mix_in(sued)
 
-      doc = page_of(off)
-      sidebar = doc.at_css('#sidebar')
-      bell = sidebar.at_css(%(a.sidebar-row[href="#{notifications_href(off)}"] turbo-frame#nav_notifications_count))
+      doc = page_of(sued)
+      bell = doc.at_css(%(#sidebar a.sidebar-row[href="#{notifications_href(sued)}"] turbo-frame#nav_notifications_count))
       data = doc.at_css('turbo-frame#notification_count_data')
-      counted = in_org(off) { Notification.inbox_unread(reader, off).count }
 
       aggregate_failures do
-        expect(counted).to eq(6)
-        expect(listener(bell, 'count')).to eq('6')
-        expect(pill_of(bell).text.strip).to eq('6')
-        expect(doc.at_css('#nav_messages_count')).to be_nil
-        expect(sidebar.at_css(%(a[href="#{conversations_href(off)}"]))).to be_nil
-        expect(data['data-notification-count-data-count-value']).to eq('6')
-        expect(data['data-notification-count-data-messages-value']).to eq('0')
+        expect(listener(bell, 'count')).to eq('4')
+        expect(pill_of(bell).text.strip).to eq('4')
+        expect(data['data-notification-count-data-count-value']).to eq('4')
+        expect(data['data-notification-count-data-messages-value']).to eq('2')
       end
     end
   end
@@ -189,7 +181,7 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
   # One partial owns the three streams (notifications/_unread_count_streams),
   # and every writer hands it both numbers, counted after its own change.
   describe 'the answer of every writer' do
-    let(:mix) { mix_in(on) }
+    let(:mix) { mix_in(nord) }
 
     # The frame each of the three streams puts in place. Each stream is a
     # replace whose template holds the frame as its one root: a replace swaps
@@ -225,9 +217,9 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
 
     it 'the read of a conversation: one conversation less, the notifications as they were' do
       row, conversation = mix[:conversations].first
-      post_id = in_org(on) { ConversationPost.where(conversation_id: conversation.id).pick(:id) }
+      post_id = in_org(nord) { ConversationPost.where(conversation_id: conversation.id).pick(:id) }
 
-      patch read_organisation_conversation_path(on, conversation), params: { up_to: post_id }, headers: stream_headers
+      patch read_organisation_conversation_path(nord, conversation), params: { up_to: post_id }, headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect(row.reload.state).to eq('read')
@@ -237,7 +229,7 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     it 'a row action that reads a row about a ticket (mark_read)' do
       row = mix[:tickets].first
 
-      patch mark_read_organisation_notification_path(on, row), headers: stream_headers
+      patch mark_read_organisation_notification_path(nord, row), headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect(row.reload.state).to eq('read')
@@ -247,7 +239,7 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     it 'a row action that archives a row about a conversation (update)' do
       row, = mix[:conversations].last
 
-      patch organisation_notification_path(on, row), params: { action_type: 'archive' }, headers: stream_headers
+      patch organisation_notification_path(nord, row), params: { action_type: 'archive' }, headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect(row.reload.state).to eq('archived')
@@ -257,7 +249,7 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     it 'the redraw of a row (row), which changes nothing' do
       row, = mix[:conversations].first
 
-      get row_organisation_notification_path(on, row, state_filters: %w[read unread]), headers: stream_headers
+      get row_organisation_notification_path(nord, row, state_filters: %w[read unread]), headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect_counts(notifications: 4, messages: 2)
@@ -266,7 +258,7 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     it 'reading a selection (mark_all_read)' do
       rows = [mix[:tickets].first, mix[:conversations].first.first]
 
-      patch mark_all_read_organisation_notifications_path(on), params: { ids: rows.map(&:id) }, headers: stream_headers
+      patch mark_all_read_organisation_notifications_path(nord), params: { ids: rows.map(&:id) }, headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect(rows.map { |row| row.reload.state }).to eq(%w[read read])
@@ -276,7 +268,7 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     it 'archiving a selection (archive_all)' do
       rows = mix[:tickets].first(2)
 
-      patch archive_all_organisation_notifications_path(on), params: { ids: rows.map(&:id) }, headers: stream_headers
+      patch archive_all_organisation_notifications_path(nord), params: { ids: rows.map(&:id) }, headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect(rows.map { |row| row.reload.state }).to eq(%w[archived archived])
@@ -286,21 +278,21 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     it "the read of a ticket's notifications from the ticket view" do
       row = mix[:tickets].last
 
-      patch organisation_project_ticket_notification_read_path(on, mix[:project], row.notifiable), headers: stream_headers
+      patch organisation_project_ticket_notification_read_path(nord, mix[:project], row.notifiable), headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect(row.reload.state).to eq('read')
       expect_counts(notifications: 3, messages: 2)
     end
 
-    it 'writes everything as notifications and no message where conversations are switched off' do
-      rows = mix_in(off)
+    it 'writes the notifications and the messages apart in an organisation that never had conversations switched on as well' do
+      rows = mix_in(sued)
 
-      patch mark_read_organisation_notification_path(off, rows[:tickets].first), headers: stream_headers
+      patch mark_read_organisation_notification_path(sued, rows[:tickets].first), headers: stream_headers
 
       expect(response).to have_http_status(:ok)
       expect(rows[:tickets].first.reload.state).to eq('read')
-      expect_counts(notifications: 5, messages: 0)
+      expect_counts(notifications: 3, messages: 2)
     end
 
     # Turbo swaps the target of a replace for the root of the template. Applied
@@ -308,10 +300,10 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     # link, one icon and one frame, with the fresh number.
     it 'leaves one "Nachrichten" row with one frame after two answers' do
       row = mix[:tickets].first
-      item = Nokogiri::HTML5.fragment(page_of(on).at_css('#sidebar turbo-frame#nav_messages_count').ancestors('li').first.to_html)
+      item = Nokogiri::HTML5.fragment(page_of(nord).at_css('#sidebar turbo-frame#nav_messages_count').ancestors('li').first.to_html)
       expect(item.css('i.bi-chat').size).to eq(1)
 
-      patch mark_read_organisation_notification_path(on, row), headers: stream_headers
+      patch mark_read_organisation_notification_path(nord, row), headers: stream_headers
       expect(response).to have_http_status(:ok)
       2.times do
         fresh = frames.fetch('nav_messages_count')
@@ -341,9 +333,9 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     def dot_of(link) = link.at_css('[data-notification-count-listener-target="dot"]')
 
     it 'counts only notifications at "Mitteilungen" in the bar' do
-      mix_in(on)
+      mix_in(nord)
 
-      inbox = bar_link(bar_of(on), organisation_notifications_path(on))
+      inbox = bar_link(bar_of(nord), organisation_notifications_path(nord))
 
       aggregate_failures do
         expect(inbox['data-controller']).to eq('notification-count-listener')
@@ -356,9 +348,9 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
 
     { 'de' => 'Mehr, ungelesene Nachrichten', 'en' => 'More, unread messages' }.each do |locale, spoken|
       it "puts a dot on \"Mehr\" while a conversation has something unread, and says so (#{locale})" do
-        mix_in(on)
+        mix_in(nord)
 
-        more = bar_link(bar_of(on, locale: locale), organisation_mobile_more_path(on))
+        more = bar_link(bar_of(nord, locale: locale), organisation_mobile_more_path(nord))
         dot = dot_of(more)
 
         aggregate_failures do
@@ -379,9 +371,9 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     end
 
     it 'keeps the dot out of sight at zero, ready for the live count' do
-      mix_in(on, posts: [])
+      mix_in(nord, posts: [])
 
-      more = bar_link(bar_of(on), organisation_mobile_more_path(on))
+      more = bar_link(bar_of(nord), organisation_mobile_more_path(nord))
 
       aggregate_failures do
         expect(dot_of(more)).to be_present
@@ -391,20 +383,15 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
       end
     end
 
-    it 'has no dot where conversations are switched off, and "Mitteilungen" counts everything' do
-      mix_in(off)
+    it 'counts only notifications at "Mitteilungen" in the bar in an organisation that never had conversations switched on as well' do
+      mix_in(sued)
 
-      doc = bar_of(off)
-      more = bar_link(doc, organisation_mobile_more_path(off))
-      inbox = bar_link(doc, organisation_notifications_path(off))
+      inbox = bar_link(bar_of(sued), organisation_notifications_path(sued))
 
       aggregate_failures do
-        expect(more).to be_present
-        expect(more.text.strip).to eq(I18n.t('mobile.more', locale: :de))
-        expect(dot_of(more)).to be_nil
-        expect(more['data-controller']).to be_nil
-        expect(more['aria-label']).to be_nil
-        expect(inbox.at_css('[data-unread-marker="count"]').text.strip).to eq('6')
+        expect(listener(inbox, 'count')).to eq('4')
+        expect(inbox.at_css('[data-unread-marker="count"]').text.strip).to eq('4')
+        expect(inbox['aria-label']).to eq("#{I18n.t('navigation.notifications_label', count: 4, locale: :de)} (4)")
       end
     end
 
@@ -415,9 +402,9 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     { 'de' => 'Nachrichten, 2 Unterhaltungen mit ungelesenen Nachrichten',
       'en' => 'Messages, 2 conversations with unread messages' }.each do |locale, spoken|
       it "shows the number of conversations at the row of the \"Mehr\" page, and the link says what it counts (#{locale})" do
-        mix_in(on)
+        mix_in(nord)
 
-        row = messages_row(bar_of(on, locale: locale), on)
+        row = messages_row(bar_of(nord, locale: locale), nord)
         pill = row.at_css('[data-unread-marker="count"][data-notification-count-listener-target="indicator"]')
 
         aggregate_failures do
@@ -437,9 +424,9 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     end
 
     it 'shows no number at the row of the "Mehr" page at zero' do
-      mix_in(on, posts: [])
+      mix_in(nord, posts: [])
 
-      row = messages_row(bar_of(on), on)
+      row = messages_row(bar_of(nord), nord)
 
       aggregate_failures do
         expect(row.at_css('span').text.strip).to eq(I18n.t('navigation.conversations', locale: :de))
@@ -450,12 +437,12 @@ RSpec.describe 'The unread counts of the sidebar', :ci_guard, type: :request do
     end
 
     it 'has no row for the messages on the "Mehr" page where conversations are switched off' do
-      mix_in(off)
+      mix_in(sued)
 
-      doc = bar_of(off)
+      doc = bar_of(sued)
 
       expect(doc.at_css('.mobile-menu-list')).to be_present
-      expect(messages_row(doc, off)).to be_nil
+      expect(messages_row(doc, sued)).to be_nil
     end
   end
 end

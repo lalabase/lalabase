@@ -7,7 +7,9 @@ require 'rails_helper'
 #        organisation and the inbox above the organisations do not list it, a
 #        kept address of the row (open, show, the lane) answers like a missing
 #        one, and no action on the kept id changes it. Beside each: the same
-#        request while the person still takes part.
+#        request while the person still takes part (a row about a conversation
+#        is listed in the list of the conversations, never in an inbox list:
+#        there it is counted, and its address opens).
 # Why:   the rule is Notification.readable (conversation_row_access_spec.rb
 #        asks every reader); this file asks the doors a browser uses, with the
 #        ids and the links somebody kept from before.
@@ -15,7 +17,6 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:reader) { create(:user, first_name: 'Lea', last_name: 'Leserin') }
   let(:author) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
-  let(:label) { I18n.t('views.organisations.notifications.event_short.conversation_posted') }
 
   let!(:row_and_conversation) do
     Prosopite.pause do
@@ -61,8 +62,9 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
       response.body
     end
 
-    it 'lists the row of a participant' do
-      expect(listed?(inbox)).to be true
+    it 'counts the row of a participant, and lists it only under the conversations' do
+      expect(listed?(inbox)).to be false
+      expect(reader.unread_notifications_count(organisation)).to eq(1)
     end
 
     it 'does not list it after the person left, and counts nothing' do
@@ -88,10 +90,6 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
       get all_inboxes_path(state_filters: %w[read unread])
       expect(response).to have_http_status(:ok)
       response.body
-    end
-
-    it 'lists the row of a participant' do
-      expect(listed?(inbox)).to be true
     end
 
     it 'does not list it after the person left' do
@@ -162,13 +160,14 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
 
   it 'gives the row back when the person takes part again' do
     leave!
-    get organisation_notifications_path(organisation, state_filters: %w[read unread])
-    expect(listed?(response.body)).to be false
+    expect(reader.unread_notifications_count(organisation)).to eq(0)
 
     create(:conversation_participant, conversation: conversation, organisation: organisation, user: reader)
-    get organisation_notifications_path(organisation, state_filters: %w[read unread])
+    Current.reset
 
-    expect(listed?(response.body)).to be true
-    expect(Nokogiri::HTML(response.body).at_css("[data-notification-id='#{row.id}'] .inbox-row__title").text.strip).to eq(label)
+    expect(reader.unread_notifications_count(organisation)).to eq(1)
+    get open_organisation_notification_path(organisation, row)
+    expect(response).to have_http_status(:see_other)
+    expect(response.location).to include(conversation.id)
   end
 end

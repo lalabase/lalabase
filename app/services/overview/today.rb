@@ -8,8 +8,8 @@
 #   due_today      my open tickets due today
 #   due_this_week  my open tickets due later this week
 #   high_priority  my open tickets of high priority that no group above holds
-#   unread         unread mentions of me, and unread conversation rows where conversations are
-#                  off (where they are on, Inbox::ListedElsewhere lists them under "Nachrichten")
+#   unread         unread mentions of me (a conversation row is listed under "Nachrichten",
+#                  Inbox::ListedElsewhere, and not here)
 #   meetings       meetings of the last MEETING_DAYS days with open ticket suggestions, that I
 #                  created or am a linked participant of, in a project where I may write meetings
 #                  (the rule of MeetingPolicy#update?, asked once for the projects): one row per

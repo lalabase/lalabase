@@ -74,11 +74,9 @@ class Organisations::NotificationsController < Organisations::BaseController
   # it is now, without a row of the conversation, the count at "Ungelesen" and the head
   # of the lane with the row's state, as after the 5 s timer of another row (update).
   # Found through the policy scope like every action on a row; the list state travels in
-  # the address (the page's, when the lane asks). A stream only. A door of the
-  # conversations: switched off in this organisation it does not exist.
+  # the address (the page's, when the lane asks). A stream only.
   def row
     authorize @notification, :show?
-    return head(:not_found) unless Conversations.enabled_in?(current_organisation)
 
     @unread_count = list_unread_count
     @lane_kind = lane_kind_for_head(@notification)
@@ -95,7 +93,7 @@ class Organisations::NotificationsController < Organisations::BaseController
 
     # Mark as read when viewed, decided under the row lock (with_lock reloads the
     # row): an archive that committed after the lookup stays archived.
-    @notification.with_lock { @notification.mark_as_read! } if @notification.unread? && !conversation_row?(@notification)
+    @notification.with_lock { @notification.mark_as_read! } if @notification.unread?
 
     # Redirect to the actual content if applicable
     if @notification.action_url.present?
@@ -750,19 +748,16 @@ class Organisations::NotificationsController < Organisations::BaseController
     notification.notifiable_type == 'Conversation'
   end
 
-  # Where a row about a conversation leads. Where conversations have a list of
-  # their own in this organisation (Inbox::ListedElsewhere, the one owner of that
-  # question), to that list with the conversation in its lane: the address a link
+  # Where a row about a conversation leads: to the list of the conversations of
+  # this organisation (Inbox::ListedElsewhere says which rows those are) with the
+  # conversation in its lane: the address a link
   # in a mail and an old bookmark of the row end at. The row is its recipient's
   # only while they read the conversation (NotificationPolicy, Notification.readable),
   # and the page there asks the read rule again. Nothing is read on the way: the
   # conversation's page says what it showed. The address is the one every door
   # of an inbox to that list answers (InboxLane#messages_door_to): of the address
-  # the row was opened with only the viewport travels. Where conversations are
-  # off, the row leads where it led before, and names no conversation.
+  # the row was opened with only the viewport travels.
   def conversation_redirect_target(notification)
-    return notification_redirect_target_with_params(notification) unless Inbox::ListedElsewhere.row?(notification)
-
     messages_door_to(conversation: notification.notifiable_id)
   end
 

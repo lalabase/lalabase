@@ -267,20 +267,6 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, :conversations_on, type
     data.pluck('id')
   end
 
-  # The web lists a conversation's inbox row only where conversations are off in
-  # its organisation: where they are on, the conversation has a list of its own
-  # and the inbox leaves its row out for everybody (Inbox::ListedElsewhere). So
-  # the inbox of the web is read with them off, as an instance may switch them
-  # at any time: the switch writes and deletes nothing.
-  def conversations_off
-    switch_conversations(on: false)
-    north.update_columns(conversations_enabled: false)
-    yield
-  ensure
-    north.update_columns(conversations_enabled: true)
-    switch_conversations(on: true)
-  end
-
   def every_state = Inbox::MasterListPresenter::STATUS_VIEWS.fetch('all')
 
   # [listed, unread count] of an inbox page, or :closed where the page does not open.
@@ -291,19 +277,19 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, :conversations_on, type
     [doc.css('.inbox-row').pluck('data-notification-id').include?(row.id), doc.at_css('#inbox_unread_count').text.strip.to_i]
   end
 
-  # Where the row of `person` stands: listed and counted on each surface that
-  # shows such a row, the web and a token.
+  # Where the row of `person` stands: listed and counted on each surface of an
+  # inbox, the web and a token. The web lists such a row nowhere (the conversation
+  # has a list of its own, Inbox::ListedElsewhere); the token inbox lists it while
+  # its reader reads the conversation.
   def inbox_surfaces(person, row, pat)
     surfaces = {}
-    conversations_off do
-      sign_in User.find(person.id)
-      get organisation_notifications_path(north, state_filters: every_state)
-      surfaces['the inbox of the organisation'] = inbox_listing(row)
-      get stats_organisation_notifications_path(north), headers: { 'Accept' => 'application/json' }
-      surfaces['the numbers of that inbox'] = response.ok? ? response.parsed_body['unread_count'] : :closed
-      get all_inboxes_path(state_filters: every_state)
-      surfaces['the inbox above the organisations'] = inbox_listing(row)
-    end
+    sign_in User.find(person.id)
+    get organisation_notifications_path(north, state_filters: every_state)
+    surfaces['the inbox of the organisation'] = inbox_listing(row)
+    get stats_organisation_notifications_path(north), headers: { 'Accept' => 'application/json' }
+    surfaces['the numbers of that inbox'] = response.ok? ? response.parsed_body['unread_count'] : :closed
+    get all_inboxes_path(state_filters: every_state)
+    surfaces['the inbox above the organisations'] = inbox_listing(row)
     get '/api/v1/notifications', params: { status: 'all' }, headers: bearer(pat)
     expect(response).to have_http_status(:ok)
     surfaces['the token inbox'] = [data.pluck('id').include?(row.id), meta['unread_total']]
@@ -444,11 +430,11 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, :conversations_on, type
     # The inbox above the organisations reads in a transaction of its own (repeatable
     # read), which cannot open inside the transaction of a spec.
     context 'in the inboxes', :real_transactions do
-      it 'lists and counts no inbox row about it, over the web and over a token, beside those rows while they still read' do
+      it 'lists and counts no inbox row about it, over the web and over a token, beside the rows of the token inbox while they still read' do
         rows = { author => row_of(author), reader => row_of(reader) }
         tokens = rows.keys.index_with { |person| token_for(person) }
-        reading = { 'the inbox of the organisation' => [true, 1], 'the numbers of that inbox' => 1,
-                    'the inbox above the organisations' => [true, 1], 'the token inbox' => [true, 1] }
+        reading = { 'the inbox of the organisation' => [false, 0], 'the numbers of that inbox' => 0,
+                    'the inbox above the organisations' => [false, 0], 'the token inbox' => [true, 1] }
         rows.each do |person, row|
           expect(inbox_surfaces(person, row, tokens.fetch(person))).to eq(reading), "while #{person.first_name} reads"
         end

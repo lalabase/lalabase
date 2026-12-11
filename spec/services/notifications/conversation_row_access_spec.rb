@@ -45,14 +45,10 @@ module ConversationRowSurfaces
       in_org { %i[show? open? mark_read? archive?].map { |ask| Pundit.policy!(user, row).public_send(ask) } }
         .then { |answers| answers.uniq.size == 1 ? answers.first : raise("the policy disagrees with itself: #{answers}") }
     },
+    # The row counts behind "Mehr", with the messages; the overview lists no row about a
+    # conversation at all (spec/components/notification_surfaces_without_conversation_rows_spec.rb).
     'the bottom bar of a phone (NeoMobileNavComponent)' => lambda { |user, _row|
-      in_org { NeoMobileNavComponent.new(user: user, organisation: organisation).send(:unread_count) } == 1
-    },
-    'the overview: the latest rows (Overview::RecentNotificationsComponent)' => lambda { |user, row|
-      in_org do
-        Overview::RecentNotificationsComponent.new(user: user, organisation: organisation, briefing: nil)
-                                              .send(:notifications).map(&:id).include?(row.id)
-      end
+      in_org { NeoMobileNavComponent.new(user: user, organisation: organisation).send(:messages_count) } == 1
     },
     "the mail's last check (EmailDeliveryJob#deliverable_to_recipient?)" => lambda { |_user, row|
       in_org { EmailDeliveryJob.new.send(:deliverable_to_recipient?, row) }

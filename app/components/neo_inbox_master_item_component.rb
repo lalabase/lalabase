@@ -12,13 +12,8 @@ class NeoInboxMasterItemComponent < ViewComponent::Base
   include Notifications::Constants
 
   def initialize(notification:, selected: false, group_count: 1, group_unread: nil, query_context: nil,
-                 organisation_name: nil, kind_icons: nil)
+                 organisation_name: nil)
     @notification = notification
-    # Whether the row carries its kind icon: the list's answer for the person who looks
-    # (InboxHelper#inbox_conversations_for_viewer?), so every row of one list has one look,
-    # whatever organisation it belongs to. A row drawn without the list's answer follows the
-    # switch of the instance (Conversations.enabled_for? of nobody).
-    @kind_icons = kind_icons
     # Given on the inbox above the organisations (AllInboxesController), where a
     # row names its organisation and leaves for that organisation's inbox. Its
     # "···" menu and its bulk checkbox act in place there, on addresses of that
@@ -61,16 +56,9 @@ class NeoInboxMasterItemComponent < ViewComponent::Base
     t('views.organisations.notifications.item.bundle_badge_title', count: group_count)
   end
 
-  # The kind icon before the title (Inbox::RowKind), drawn while the person who looks has
-  # conversations in an organisation: without, the list looks as it did before the icons.
+  # The kind icon before the title (Inbox::RowKind).
   def kind_icon
-    return unless kind_icons?
-
     Inbox::RowKind.icon(notification, single: single_event?)
-  end
-
-  def kind_icons?
-    @kind_icons.nil? ? Conversations.enabled_for?(nil) : @kind_icons
   end
 
   # The small line under the title: who did what, and in which project. A

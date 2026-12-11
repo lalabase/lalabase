@@ -20,8 +20,6 @@
     <%= render 'organisations/notifications/settings_link' %>
   <% end %>
 <% end %>
-<% if inbox_conversations_on? %>
-  <%= turbo_stream.replace 'conversation_compose_list' do %>
-    <%= render 'organisations/conversations/compose_list', list: inbox_list_query %>
-  <% end %>
+<%= turbo_stream.replace 'conversation_compose_list' do %>
+  <%= render 'organisations/conversations/compose_list', list: inbox_list_query %>
 <% end %>

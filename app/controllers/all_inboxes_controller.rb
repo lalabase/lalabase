@@ -126,9 +126,8 @@ class AllInboxesController < ApplicationController
   #                         through the inbox reader (the person's own, within reach,
   #                         still visible); everything else is no row.
   #   ?conversation=<id>    a conversation the person reads, through the read rule
-  #                         (Conversations::Locate), if conversations are on in its
-  #                         organisation. The address names the id as the rule read it,
-  #                         never as sent.
+  #                         (Conversations::Locate). The address names the id as the
+  #                         rule read it, never as sent.
   #   ?new=conversation     #compose_door
   # An id the person does not read yields no address: the page answers as it does for an
   # id that names nothing.
@@ -170,7 +169,7 @@ class AllInboxesController < ApplicationController
 
   # The lane alone: only the header of a frame load makes one. The live redraw
   # (a stream) carries ?notification= in its address too and stays a redraw.
-  # Switched on, ?conversation= and ?new=conversation name a lane as well
+  # ?conversation= and ?new=conversation name a lane as well
   # (InboxLane#inbox_lane_requested?), the missing one.
   def lane_request?
     turbo_frame_request_id == 'ticket_pane' && inbox_lane_requested?
@@ -316,8 +315,7 @@ class AllInboxesController < ApplicationController
   # address), loaded under the row's tenant like the head after a row action. A
   # conversation has no 5 s timer: its read asks the page for this redraw
   # (inbox-row-refresh:redraw), and here its head turns to "Als ungelesen". Another kind
-  # of row redraws its head through its own timer, and while conversations are switched
-  # off no row is a conversation: the redraw stays what it was.
+  # of row redraws its head through its own timer.
   def redrawn_conversation_head
     notification = params[:notification].presence &&
                    Notifications::InboxQuery.row(user: current_user, reach: reach, id: params[:notification])

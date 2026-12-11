@@ -2036,7 +2036,7 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
   end
 
   describe 'from the inbox' do
-    # The row is no row of the inbox list where conversations are on; its address (a mail
+    # The row is no row of the inbox list; its address (a mail
     # carries it) leads to the list of the conversations with the conversation in the lane.
     it 'leads from the address of the row to the conversation in the lane of the list, and reads nothing on the way', :conversations_on do
       row = row_of(ben)
@@ -2057,17 +2057,6 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
       expect(response).to have_http_status(:ok)
       expect(row.reload).to have_attributes(state: 'queued', read_at: nil)
       expect(read_mark(ben)).to eq(0)
-    end
-
-    it 'leads to no conversation while conversations are switched off' do
-      row = row_of(ben)
-
-      as(ben).get open_organisation_notification_path(organisation, row)
-
-      expect(response).to have_http_status(:see_other)
-      expect(response.location).not_to include('/conversations')
-      expect(response.location).not_to include(conversation.id)
-      expect(row.reload.state).to eq('queued')
     end
 
     it 'refuses the address of a row to somebody who left, and names no conversation', :conversations_on do

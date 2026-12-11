@@ -330,13 +330,8 @@ RSpec.describe Conversations, :ci_guard do
         app/services/conversations/live_signal.rb
         app/views/common/_navigation_application.html.erb
         app/views/organisations/mobile_navigation/more.html.erb
-        app/services/inbox/lane_kind.rb
-        app/controllers/concerns/inbox_lane.rb
-        app/components/neo_inbox_master_item_component.rb
         app/helpers/inbox_helper.rb
-        app/controllers/concerns/lane_above_organisations.rb
         app/views/admin/organisations/index.html.erb
-        app/services/inbox/listed_elsewhere.rb
         app/components/neo_mobile_nav_component.rb
         app/controllers/api/v1/organisations_controller.rb
         app/services/conversations/mail_gate.rb

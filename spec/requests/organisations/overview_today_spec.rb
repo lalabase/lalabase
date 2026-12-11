@@ -13,7 +13,6 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
   let(:closed_project) { new_project('Projekt Geschlossen') }
 
   before do
-    switch_conversations(on: false)
     ActsAsTenant.current_tenant = organisation
     Prosopite.pause do
       make_token_owner_a_member(reader, organisation, projects: [project])
@@ -143,18 +142,7 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       end
     end
 
-    it 'is named by its event, never by the conversation, where conversations are off' do
-      row, conversation = conversation_row
-
-      section = today_widget.css('section').find { |node| node['aria-label'] == label('unread') }
-
-      expect(section.text).to include(I18n.t('notifications.titles.conversation_posted'))
-      expect(section.text).not_to include(conversation.title)
-      expect(section.css('a').first['href']).to eq(open_organisation_notification_path(organisation, row))
-    end
-
-    it 'is left to "Nachrichten" where conversations are on' do
-      organisation.update!(conversations_enabled: true)
+    it 'is left to "Nachrichten"' do
       _row, conversation = conversation_row
 
       widget = today_widget

@@ -20,6 +20,11 @@ import { drawnAt, due, verdict } from "overview_refresh"
 //   written when it connects without one. Turbo's cache keeps the attribute,
 //   so a page shown again from the cache asks when its widgets are old.
 // * A hidden tab and a preview from Turbo's cache ask nothing.
+// * Back online asks only when the last request found no network (the person
+//   came back while it was down). The request moves the session's clock, so a
+//   page nobody looks at must not ask when a connection comes back.
+// * An ended session (401) draws nothing and asks again at the next return:
+//   the person may sign in again in another tab and keep this page.
 // * One request at a time. An answer is drawn only into the body it was asked
 //   for, on the page that asked, and only when the person has not begun to act
 //   on the page meanwhile (a press, a key, a form sent inside the frame): the
@@ -57,10 +62,10 @@ export default class extends Controller {
   initialize() {
     this.listening = false
     this.request = null
-    this.stopped = false
+    this.missed = false
     this.sent = 0
     this.onVisibility = () => this.next()
-    this.onOnline = () => this.next()
+    this.onOnline = () => { if (this.missed) this.next() }
     this.onActed = () => this.acted()
   }
 
@@ -104,7 +109,7 @@ export default class extends Controller {
     if (!this.listening || !this.hasBodyTarget) return
 
     const drawn = drawnAt(this.bodyTarget.getAttribute("data-overview-drawn-at"))
-    if (due({ drawn, now: Date.now(), visible: this.visible(), busy: Boolean(this.request), stopped: this.stopped })) this.load()
+    if (due({ drawn, now: Date.now(), visible: this.visible(), busy: Boolean(this.request) })) this.load()
   }
 
   // Whether somebody can see what an answer would draw: the page is the one
@@ -121,6 +126,8 @@ export default class extends Controller {
     this.element.setAttribute("data-overview-refresh-asked", String(++this.sent))
     // How the request ended, null for one that was aborted.
     let outcome = "again"
+    // Whether it found no network: back online then asks again.
+    let missed = false
     try {
       const response = await overTheNetwork(() => fetch(request.page, {
         signal: request.abort.signal, credentials: "same-origin", redirect: "manual",
@@ -134,22 +141,25 @@ export default class extends Controller {
       else outcome = this.draw(request, html) ? "drawn" : "again"
     } catch (error) {
       if (error?.name === "AbortError") outcome = null
-      else if (error instanceof Unreachable) outcome = "again"
+      else if (error instanceof Unreachable) {
+        outcome = "again"
+        missed = true
+      }
       // A bug of this page, not a failure on the way.
       else {
         outcome = "again"
         reportError(error)
       }
     } finally {
-      this.finish(request, outcome)
+      this.finish(request, outcome, missed)
     }
   }
 
-  finish(request, outcome) {
+  finish(request, outcome, missed) {
     if (this.request !== request) return
 
     this.request = null
-    if (outcome === "stop") this.stopped = true
+    this.missed = missed
     if (outcome === "leave") this.leave()
   }
 

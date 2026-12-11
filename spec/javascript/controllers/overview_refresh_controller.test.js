@@ -200,7 +200,7 @@ test("one request at a time", () => {
   const f = fixture()
 
   f.show()
-  f.window.emit("online")
+  f.show()
 
   assert.equal(f.requests.length, 1)
 })
@@ -219,13 +219,25 @@ test("a hidden tab and a preview from Turbo's cache ask nothing", () => {
   assert.equal(preview.requests.length, 0)
 })
 
-test("back online, an old body asks", () => {
+// The request moves the session's clock: a connection that comes back to a
+// page nobody looks at asks nothing. Back online asks for a return that found
+// no network.
+test("back online asks only after a return whose request found no network", async () => {
   const f = fixture({ stamp: null })
   f.clock.now = NOW + rules.REFRESH_AFTER_MS
 
   f.window.emit("online")
+  assert.equal(f.requests.length, 0)
 
+  f.show()
   assert.equal(f.requests.length, 1)
+  await f.fail(0)
+  f.window.emit("online")
+  assert.equal(f.requests.length, 2)
+
+  await f.answer(1, respond("", { status: 503 }))
+  f.window.emit("online")
+  assert.equal(f.requests.length, 2, "an answer of the server is no missing network")
 })
 
 for (const act of ["pointerdown", "keydown", "turbo:submit-start"]) {
@@ -273,18 +285,21 @@ test("an answer for a page that was left is not drawn", async () => {
   assert.equal(f.page.body, first)
 })
 
-test("an ended session draws nothing and stops the asking", async () => {
+// The dialog of the session's end signs the person in again in another tab and
+// keeps this page: stopped for good, the overview stayed stale.
+test("an ended session draws nothing, and the next return asks again", async () => {
   const f = fixture()
   const first = f.page.body
 
   await f.answer(0, respond("", { status: 401 }))
 
   assert.equal(f.page.body, first)
+  assert.equal(f.visits.length, 0)
+  f.window.emit("online")
+  assert.equal(f.requests.length, 1, "a 401 is no missing network")
   f.hide()
   f.show()
-  f.window.emit("online")
-  assert.equal(f.requests.length, 1)
-  assert.equal(f.visits.length, 0)
+  assert.equal(f.requests.length, 2)
 })
 
 for (const [name, answer] of [["a redirect", REDIRECT], ["a 404", { status: 404 }]]) {

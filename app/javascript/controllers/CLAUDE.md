@@ -58,8 +58,12 @@ Conventions:
   A page range that has grown in the meantime is fetched again. Transient errors are
   retried with increasing delays (at most 30 seconds) while the context remains valid.
 * `overview_refresh` (11 December 2026): draws the widgets of an organisation's overview again when the
-  person comes back to it (tab shown again, back online, shown from Turbo's cache) and what is shown
+  person comes back to it (tab shown again, shown from Turbo's cache) and what is shown
   was drawn at least `REFRESH_AFTER_MS` (5 minutes) ago; never by the clock, never in the editor.
+  ⚠️ The request moves the session's clock (it is the person's visit), so back online asks only
+  after a return whose request found no network: a connection that comes back to a page nobody
+  looks at would keep the session alive. A 401 draws nothing and the next return asks again: the
+  session-timeout dialog signs the person in again in another tab and keeps the page.
   Mounted on `turbo-frame#overview`; it asks the page's own address as a frame load and a script and
   replaces its `body` target alone (the head with the gear stays). An answer that arrives after a
   press, a key or a form inside the frame is dropped. The answer is the page as a reload draws it,

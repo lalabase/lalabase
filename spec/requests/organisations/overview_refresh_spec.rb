@@ -8,8 +8,8 @@ require 'rails_helper'
 # Type:  Request spec.
 # Why:   The controller reads only a few kinds of answer, and each must be the one it expects:
 #        the overview's body inside its frame (drawn, the rest of the answer left alone), a 401
-#        for an ended session (it stops asking; a redirect to the sign-in would make the page
-#        leave), and a redirect where the server shows something else (the page leaves). The
+#        for an ended session (it draws nothing and asks at the next return; a redirect to the
+#        sign-in would make the page leave), and a redirect where the server shows something else (the page leaves). The
 #        answer is the page as a reload draws it, so the visit of "Seit dem letzten Besuch" is
 #        noted as for a reload. Which answers the browser draws: the JS specs of the controller;
 #        that it draws them on the real page: spec/system/overview_refresh_spec.rb.

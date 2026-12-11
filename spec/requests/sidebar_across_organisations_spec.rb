@@ -70,7 +70,7 @@ RSpec.describe 'Globe to the pages above the organisations in the sidebar', :rea
       expect(globe['href']).to eq(all_people_path)
       expect(globe['aria-label']).to eq(I18n.t('navigation.across_organisations.people'))
 
-      expect(sidebar.css('a[data-sidebar-across]').size).to eq(2)
+      expect(sidebar.css('a[data-sidebar-across]').size).to eq(3)
     end
 
     it 'keeps the globe out of the row link, so the row still leads to the organisation' do
@@ -88,7 +88,8 @@ RSpec.describe 'Globe to the pages above the organisations in the sidebar', :rea
       sidebar = sidebar_of(inbox_page)
 
       labels = sidebar.css('a[data-sidebar-across]').map { |link| link['aria-label'] }
-      expect(labels).to contain_exactly('Notifications of all organisations', 'People of all organisations')
+      expect(labels).to contain_exactly('Notifications of all organisations', 'Messages of all organisations',
+                                        'People of all organisations')
     end
 
     it 'leads to the pages above the organisations' do
@@ -103,9 +104,9 @@ RSpec.describe 'Globe to the pages above the organisations in the sidebar', :rea
     end
   end
 
-  # The messages row stands only where conversations are on in this organisation, so
-  # the list above the organisations exists for the person whenever the row does.
-  context 'with two organisations and conversations on in this one' do
+  # The messages row stands in every organisation, and its globe follows the rule of the
+  # other two: two or more active organisations.
+  context 'the messages row, with two organisations' do
     let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
 
     before { join(south) }
@@ -143,7 +144,7 @@ RSpec.describe 'Globe to the pages above the organisations in the sidebar', :rea
     end
   end
 
-  context 'with one organisation and conversations on in it' do
+  context 'the messages row, with one organisation' do
     let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
 
     it 'shows the messages row without a globe' do

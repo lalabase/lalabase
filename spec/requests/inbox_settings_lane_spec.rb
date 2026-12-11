@@ -143,7 +143,7 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
 
       sections = html.css('[data-testid="notification-settings"] [data-settings-section]')
       expect(sections.map { |section| section['data-settings-section'] })
-        .to eq(%w[tickets projects_documents system code_index])
+        .to eq(%w[tickets conversations projects_documents system code_index])
       sections.each do |section|
         expect(section['data-controller']).to eq('preferences-autosave')
         expect(section.css('form').size).to eq(1)
@@ -164,7 +164,7 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
                                                      channel: I18n.t("#{scope}.th_email"))
       labelled = boxes.find { |box| box['name'] == 'preferences[index_failed][email][enabled]' }
       expect(html.at_css("##{labelled['aria-labelledby']}").text).to eq(email)
-      expect(html.css('[data-testid="notification-settings"] noscript button[type=submit]').size).to eq(4)
+      expect(html.css('[data-testid="notification-settings"] noscript button[type=submit]').size).to eq(5)
     end
 
     it 'asks about the mail of messages only where conversations are on', :conversations_on do

@@ -106,7 +106,7 @@ RSpec.describe 'API V1 a new conversation', :ci_guard, type: :request do
       start(north, token_for, recipient_ids: [author.id], body: 'Geheimer Wortlaut.')
 
       expect(response).to have_http_status(:created)
-      expect(sent).to eq([{ conversation_id: data['id'], position: 1, organisation: north }])
+      expect(sent).to eq([{ conversation_id: data['id'], position: 1 }])
     end
 
     it 'takes a title as the web does: trimmed, blank is none, at most 255 characters' do

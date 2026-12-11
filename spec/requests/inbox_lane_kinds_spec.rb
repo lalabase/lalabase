@@ -1025,7 +1025,10 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
       get organisation_notifications_path(sued, state_filters: %w[read unread])
       expect(response).to have_http_status(:ok)
       expect(Nokogiri::HTML(response.body).at_css("[data-notification-id='#{sued_row.id}']")).to be_nil
-      expect_no_trace_of_conversation(response.body, sued_conversation)
+      # The full page links the list of the conversations in its sidebar, so only the
+      # conversation itself is asked for here.
+      expect(response.body).not_to include(sued_conversation.title)
+      expect(response.body).not_to include(sued_conversation.id)
     end
 
     it 'answers the row redraw, and leads its row to the list of the conversations' do

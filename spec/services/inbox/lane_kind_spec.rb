@@ -166,19 +166,29 @@ RSpec.describe Inbox::LaneKind do
       expect(kind.card).to eq('gone')
     end
 
-    it 'answers a card with a link to the object for an event whose object has no display (a meeting)' do
-      meeting = create(:meeting, project: project, organisation: organisation, title: 'Kickoff')
-      kind = described_class.for(row_for('meeting_created', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' }))
+    # S4c: a meeting has a display of its own and stands in the frame like a note.
+    %w[meeting_created meeting_moved_in].each do |action|
+      it "answers the meeting of a #{action} event, in a frame under the organisation of the row" do
+        meeting = create(:meeting, project: project, organisation: organisation, title: 'Kickoff')
+        kind = described_class.for(row_for(action, secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' }))
 
-      expect(kind.body).to eq(:card)
-      expect(kind.card).to eq('meeting_created')
-      expect(kind.frame_path).to be_nil
-      expect(kind.card_link).to eq([:meeting, "/org/#{organisation.id}/projects/#{project.id}/meetings/#{meeting.id}"])
+        expect(kind.target).to eq(meeting)
+        expect(kind.body).to eq(:frame)
+        expect(kind.card).to be_nil
+        expect(kind.card_link).to be_nil
+        meeting_page = "/org/#{organisation.id}/projects/#{project.id}/meetings/#{meeting.id}"
+        expect(kind.full_path).to eq(meeting_page)
+        path, query = kind.frame_path.split('?')
+        expect(path).to eq(meeting_page)
+        expect(Rack::Utils.parse_query(query)).to eq('frame' => 'content', 'frame_id' => 'ticket_display_frame')
+        expect(kind.project).to eq(project)
+        expect(kind.type_key).to eq('meeting')
+      end
     end
 
-    # Review S4a round 1: a meeting can move into another project. The card leads to where
-    # the meeting is now, as the head's link does for an object with a display.
-    it 'links the card of a meeting that moved to the project the meeting is in now' do
+    # A meeting can move into another project. The lane shows it where it is now: its frame,
+    # its page and the project the head names all follow the meeting, as for a note.
+    it 'answers a meeting that moved under the project it is in now' do
       meeting = create(:meeting, project: project, organisation: organisation, title: 'Kickoff')
       notification = row_for('meeting_created', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' })
       elsewhere = create(:project, organisation: organisation, name: 'Lager')
@@ -186,17 +196,34 @@ RSpec.describe Inbox::LaneKind do
 
       kind = described_class.for(Notification.find(notification.id))
 
-      expect(kind.card_link).to eq([:meeting, "/org/#{organisation.id}/projects/#{elsewhere.id}/meetings/#{meeting.id}"])
-      # The lane's head still names the project the row is about.
-      expect(kind.project).to eq(project)
+      meeting_page = "/org/#{organisation.id}/projects/#{elsewhere.id}/meetings/#{meeting.id}"
+      expect(kind.body).to eq(:frame)
+      expect(kind.full_path).to eq(meeting_page)
+      expect(kind.frame_path.split('?').first).to eq(meeting_page)
+      expect(kind.project).to eq(elsewhere)
     end
 
-    # Review S4a round 1: only a worded card names an object of its own. An event nobody has
-    # worded gets the default card, and that card leads to the project, whatever its object is.
-    it 'links the default card of an unworded event to the project, also when its object has a page' do
+    it 'answers the gone card for a meeting_created event whose meeting was deleted' do
       meeting = create(:meeting, project: project, organisation: organisation, title: 'Kickoff')
-      kind = described_class.for(row_for('meeting_moved_in', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' }))
+      notification = row_for('meeting_created', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' })
+      meeting.destroy!
 
+      kind = described_class.for(Notification.find(notification.id))
+
+      expect(kind.target).to be_nil
+      expect(kind.card).to eq('gone')
+      expect(kind.frame_path).to be_nil
+      expect(kind.full_path).to be_nil
+      expect(kind.card_link).to eq([:project, "/org/#{organisation.id}/projects/#{project.id}"])
+    end
+
+    # meeting_moved_out names the project the meeting left (Activities::ProjectTarget): the
+    # inbox adds no rule of its own beside it and shows the default card.
+    it 'keeps the default card for meeting_moved_out, leading to the project' do
+      meeting = create(:meeting, project: project, organisation: organisation, title: 'Kickoff')
+      kind = described_class.for(row_for('meeting_moved_out', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' }))
+
+      expect(kind.body).to eq(:card)
       expect(kind.card).to eq('default')
       expect(kind.card_link).to eq([:project, "/org/#{organisation.id}/projects/#{project.id}"])
     end

@@ -309,17 +309,104 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
         .to eq(I18n.t('views.organisations.notifications.pane.event_card.default.title', project: 'Portal'))
       expect(card.css('a').map { |a| a['href'] }).to eq([organisation_project_path(organisation, project)])
     end
+  end
 
-    it 'links the card of a new meeting to the meeting, which has no display in the lane yet' do
-      meeting = ActsAsTenant.with_tenant(organisation) { create(:meeting, project: project, organisation: organisation, title: 'Kickoff') }
-      row = event_row('meeting_created', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' })
+  # S4c: the meeting is the third kind with a display of its own.
+  describe 'a row about a new meeting' do
+    let(:meeting) do
+      ActsAsTenant.with_tenant(organisation) do
+        create(:meeting, project: project, organisation: organisation, creator: colleague, title: 'Kickoff Portal')
+      end
+    end
+    let!(:row) { event_row('meeting_created', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff Portal' }) }
 
-      card = lane(row).at_css('[data-inbox-event-card="meeting_created"]')
+    def meeting_page(in_project = project)
+      organisation_project_meeting_path(organisation, in_project, meeting)
+    end
 
-      expect(card.at_css('.inbox-lane-notice__body').text).to include('Kickoff')
-      expect(card.css('a').map { |a| [a['href'], a.text.squish] })
-        .to eq([[organisation_project_meeting_path(organisation, project, meeting),
-                 I18n.t('views.organisations.notifications.pane.event_card.links.meeting')]])
+    it 'answers the chrome of the lane and a frame that loads the meeting from its own controller' do
+      pane = lane(row).at_css('turbo-frame#ticket_pane')
+
+      expect(pane.at_css('.inbox-lane-head__project').text).to eq('Portal')
+      expect(pane.css('#inbox_pane_status_pills button').map { |button| button.text.squish })
+        .to eq([words(:mark_read), words(:archive)])
+      inner = pane.at_css('turbo-frame#ticket_display_frame')
+      path, query = inner['src'].split('?')
+      expect(path).to eq(meeting_page)
+      expect(Rack::Utils.parse_query(query)).to eq('frame' => 'content', 'frame_id' => 'ticket_display_frame')
+      expect(inner.children.text.strip).to eq('')
+      expect(pane.at_css('#meeting-header')).to be_nil
+      expect(pane.at_css('[data-inbox-event-card]')).to be_nil
+    end
+
+    it 'links the head to the page of the meeting, in its own words' do
+      link = lane(row).at_css('#inbox_pane_status_pills a.inbox-lane-actions__open')
+
+      expect(link['href']).to eq(meeting_page)
+      expect(link['target']).to eq('_top')
+      expect(link.text.squish).to eq(I18n.t('views.organisations.notifications.pane.open_full_view_of.meeting'))
+    end
+
+    # Literal texts on purpose: a comparison with I18n.t would follow a copy of another kind.
+    it 'has its own words for the link and the refusal, in German and in English' do
+      texts = %i[de en].index_with do |locale|
+        %w[open_full_view_of unauthorized_title_of].map do |key|
+          I18n.t("views.organisations.notifications.pane.#{key}.meeting", locale: locale, fallback: false, raise: true)
+        end
+      end
+
+      expect(texts).to eq(de: ['Meeting öffnen', 'Kein Zugriff auf dieses Meeting'],
+                          en: ['Open meeting', 'No access to this meeting'])
+    end
+
+    it 'follows a meeting that moved into another project the reader may read' do
+      elsewhere = ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation, name: 'Lager') }
+      ActsAsTenant.with_tenant(organisation) { meeting.update_column(:project_id, elsewhere.id) }
+
+      pane = lane(row).at_css('turbo-frame#ticket_pane')
+
+      expect(pane.at_css('turbo-frame#ticket_display_frame')['src'].split('?').first).to eq(meeting_page(elsewhere))
+      expect(pane.at_css('#inbox_pane_status_pills a.inbox-lane-actions__open')['href']).to eq(meeting_page(elsewhere))
+    end
+
+    it 'answers the gone card and no frame once the meeting is deleted' do
+      expect(lane(row).at_css('turbo-frame#ticket_display_frame')).to be_present
+      ActsAsTenant.with_tenant(organisation) { meeting.destroy! }
+
+      pane = lane(row).at_css('turbo-frame#ticket_pane')
+
+      card = pane.at_css('[data-inbox-event-card="gone"]')
+      expect(card.at_css('.inbox-lane-notice__body').text)
+        .to include("Kai Kollege #{I18n.t('views.organisations.notifications.pane.event_card.meeting_created.what')}", 'Kickoff Portal')
+      expect(card.css('a').map { |a| a['href'] }).to eq([organisation_project_path(organisation, project)])
+      expect(pane.at_css('turbo-frame#ticket_display_frame')).to be_nil
+    end
+
+    context 'for a person who may read the meetings of this project only' do
+      let(:role) { create(:role, organisation: organisation) }
+      let(:elsewhere) { ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation, name: 'Geheimprojekt') } }
+
+      before do
+        ActsAsTenant.with_tenant(organisation) do
+          create(:project_permission, user: user, project: project, meetings_access: 'read_only')
+        end
+      end
+
+      it 'answers the frame while the meeting is in that project' do
+        expect(lane(row).at_css('turbo-frame#ticket_display_frame')['src'].split('?').first).to eq(meeting_page)
+      end
+
+      it 'answers "no access" for a meeting moved into a project the reader cannot read, and names nothing of it' do
+        ActsAsTenant.with_tenant(organisation) { meeting.update_column(:project_id, elsewhere.id) }
+
+        pane = lane(row).at_css('turbo-frame#ticket_pane')
+
+        expect(controller.instance_variable_get(:@pane_state)).to eq(:unauthorized)
+        expect(pane.at_css('.inbox-lane-notice__title').text)
+          .to eq(I18n.t('views.organisations.notifications.pane.unauthorized_title_of.meeting'))
+        expect(pane.at_css('turbo-frame#ticket_display_frame')).to be_nil
+        expect(response.body).not_to include(meeting_page(elsewhere), elsewhere.id, 'Geheimprojekt')
+      end
     end
   end
 
@@ -543,8 +630,13 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
   # registry, so an entry without that road is red.
   describe 'the registry against the controllers' do
     let(:objects) do
-      { Note => note, Document => titled_document(organisation, project, 'Angebot', creator: colleague) }
+      { Note => note, Document => titled_document(organisation, project, 'Angebot', creator: colleague),
+        Meeting => ActsAsTenant.with_tenant(organisation) { create(:meeting, project: project, organisation: organisation, title: 'Kickoff') } }
     end
+
+    # Where each display writes the title of its object. The meeting's own head names it in
+    # its heading, not in a [data-lane-title] of the knowledge displays.
+    let(:title_css) { Hash.new('[data-lane-title]').merge(Meeting => '#meeting-header h2') }
 
     it 'has an object of this spec for every entry with a display' do
       displays = Inbox::LaneKind::REGISTRY.select { |_klass, entry| entry.body == :frame }.keys
@@ -563,7 +655,7 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
         expect(response).to have_http_status(:ok)
         answer = Nokogiri::HTML(response.body)
         expect(answer.at_css('turbo-frame#ticket_display_frame')).to be_present
-        expect(answer.at_css('turbo-frame#ticket_display_frame [data-lane-title]').text).to include(object.title)
+        expect(answer.at_css("turbo-frame#ticket_display_frame #{title_css[klass]}").text).to include(object.title)
         expect(response.body).not_to include('<html')
       end
     end

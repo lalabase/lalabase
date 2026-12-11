@@ -133,15 +133,16 @@ en:
           open_full_view_of:
             note: Open note
             document: Open file
+            meeting: Open meeting
             conversation: Open conversation
           unauthorized_title_of:
             note: No access to this note
             document: No access to this file
+            meeting: No access to this meeting
             conversation: No access to this conversation
           event_card:
             links:
               project: Go to project
-              meeting: Open meeting
             default:
               title: Something happened in %{project}
             gone:

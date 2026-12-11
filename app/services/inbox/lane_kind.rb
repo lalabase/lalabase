@@ -17,7 +17,7 @@
 # For a ticket and for a project it answers a value that says what the lane draws:
 #
 #   body :inline  the ticket, rendered by the inbox itself as before
-#   body :frame   an object with a display of its own (a note, a document): the lane holds
+#   body :frame   an object with a display of its own (a note, a document, a meeting): the lane holds
 #                 turbo-frame#ticket_display_frame with `frame_path` as its src, and the
 #                 object's own controller draws it under its own policy (Inbox::ObjectFrame)
 #   body :card    an event without a display (a new member), or one whose object is gone
@@ -56,6 +56,7 @@ module Inbox
       # The objects of a project event that are drawn by their own controller.
       Note => Entry.new(key: 'note', body: :frame).freeze,
       Document => Entry.new(key: 'document', body: :frame).freeze,
+      Meeting => Entry.new(key: 'meeting', body: :frame).freeze,
       # The subject of every project event; as the object of one (a new member, a changed
       # right) it has no display, the event gets a card.
       Project => Entry.new(key: 'project', body: :card).freeze
@@ -174,14 +175,12 @@ module Inbox
       !conversation? && project_event? && target.nil?
     end
 
-    # Where the card leads: the object's own page while it exists and has one, else the
-    # project. [what the link names, its address]. The object's page is in the project the
-    # object is in now (a meeting can move), as the head's link is.
+    # Where the card leads: the project. [what the link names, its address]. A card's event
+    # is about the project itself, its object is gone, or the lane does not show that object
+    # yet (a ticket that arrives through a project event). Every object with a worded card
+    # has a display of its own since the meeting got one.
     def card_link
       return unless body == :card
-
-      object_page = ObjectFrame.full_path(target, organisation: notification.organisation_id, project: target.project_id) if worded_object?
-      return [target.class.name.underscore.to_sym, object_page] if object_page
 
       [:project, Rails.application.routes.url_helpers.organisation_project_path(notification.organisation_id, subject)]
     end
@@ -242,12 +241,6 @@ module Inbox
       return ObjectFrame.path(target, organisation: organisation_id, project: nil) if conversation?
 
       @frame_address = ObjectFrame.path(target, organisation: notification.organisation_id, project: target.try(:project_id))
-    end
-
-    # The card names an object of its own (a meeting, until the lane shows one): its page is
-    # where the card leads. The project and a ticket are not such objects.
-    def worded_object?
-      target && !REGISTRY.key?(target.class) && WORDED_CARDS.include?(action)
     end
   end
 end

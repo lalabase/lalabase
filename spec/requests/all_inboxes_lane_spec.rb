@@ -953,6 +953,93 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
       end
     end
 
+    # S4c: the meeting, the third kind with a display of its own.
+    describe 'about a new meeting' do
+      let(:south_meeting) do
+        ActsAsTenant.with_tenant(south) do
+          create(:meeting, project: south_project, organisation: south, creator: colleague, title: 'Kickoff Versand')
+        end
+      end
+      let!(:south_meeting_row) do
+        allow_areas(south, south_project, meetings_access: 'read_write')
+        Prosopite.pause do
+          project_event_row(south, south_project, 'meeting_created', recipient: user, actor: colleague, secondary: south_meeting,
+                                                                     parameters: { 'meeting_title' => 'Kickoff Versand' },
+                                                                     created_at: 10.minutes.ago)
+        end
+      end
+
+      def meeting_page
+        "/org/#{south.id}/projects/#{south_project.id}/meetings/#{south_meeting.id}"
+      end
+
+      it 'answers a frame that loads the meeting under its organisation, and its controller leaves the session' do
+        body = lane(south_meeting_row.id)
+
+        inner = note_frame_of(body)
+        path, query = inner['src'].split('?')
+        expect(path).to eq(meeting_page)
+        expect(Rack::Utils.parse_query(query)).to eq('frame' => 'content', 'frame_id' => 'ticket_display_frame')
+        expect(doc(body).css('#inbox_pane_status_pills form').pluck('action')).to all(start_with("/inbox/#{south_meeting_row.id}/"))
+        expect(doc(body).at_css('#inbox_pane_status_pills a.inbox-lane-actions__open')['href']).to eq(meeting_page)
+        expect(session[:current_organisation_id]).to eq(north.id)
+        expect(ActsAsTenant.current_tenant).to be_nil
+
+        get inner['src'], headers: { 'Turbo-Frame' => 'ticket_display_frame', 'Referer' => "http://www.example.com#{all_inboxes_path}" }
+        expect(response).to have_http_status(:ok)
+        answer = doc(response.body)
+        expect(answer.at_css('turbo-frame#ticket_display_frame #meeting-header h2').text.squish).to eq('Kickoff Versand')
+        expect(response.body).not_to include('<html')
+        expect(session[:current_organisation_id]).to eq(north.id)
+      end
+
+      it 'refuses a meeting row once the person lost the meetings area' do
+        expect(note_frame_of(lane(south_meeting_row.id))['src']).to include("/meetings/#{south_meeting.id}")
+        expected = missing_body
+        allow_areas(south, south_project, meetings_access: 'no_access')
+
+        expect(lane(south_meeting_row.id)).to eq(expected)
+      end
+
+      # The meeting moved into a project of its organisation the person may not read: the row
+      # stays (its own project still lets them read it), the lane is the one body of every
+      # refusal and names nothing of where the meeting went.
+      it 'refuses a meeting row whose meeting moved into a project the person cannot read, with the missing body' do
+        expect(note_frame_of(lane(south_meeting_row.id))['src']).to include("/meetings/#{south_meeting.id}")
+        expected = missing_body
+        hidden_project = project_in(south, name: 'Geheim')
+        ActsAsTenant.with_tenant(south) { south_meeting.update_column(:project_id, hidden_project.id) }
+
+        body = lane(south_meeting_row.id)
+
+        expect(body).to eq(expected)
+        expect(body).not_to include(hidden_project.id, 'Geheim')
+      end
+
+      it "refuses another person's meeting row" do
+        other = create(:user)
+        theirs = Prosopite.pause do
+          make_token_owner_a_member(other, south, projects: [south_project], area: :meetings)
+          project_event_row(south, south_project, 'meeting_created', recipient: other, actor: colleague, secondary: south_meeting,
+                                                                     parameters: { 'meeting_title' => 'Kickoff Versand' })
+        end
+        expect(note_frame_of(lane(south_meeting_row.id))['src']).to include("/meetings/#{south_meeting.id}")
+        expected = missing_body
+
+        expect(lane(theirs.id)).to eq(expected)
+      end
+
+      it 'answers the gone card once the meeting is deleted' do
+        ActsAsTenant.with_tenant(south) { south_meeting.destroy! }
+
+        body = lane(south_meeting_row.id)
+
+        expect(doc(body).at_css('turbo-frame#ticket_pane [data-inbox-event-card="gone"]')).to be_present
+        expect(note_frame_of(body)).to be_nil
+        expect(body).not_to include("/meetings/#{south_meeting.id}")
+      end
+    end
+
     # No read with the tenant lifted, for the tables a note row touches: the notification,
     # the activity its payload names, the project and the note.
     it 'reads notifications, activities, projects and notes only under the tenant of an organisation of the person' do

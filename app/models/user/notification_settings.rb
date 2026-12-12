@@ -76,7 +76,7 @@ class User < ApplicationRecord
     # foreign preference slots survive. Persists via save! (raises on an
     # invalid user) — bit-identical to the legacy writer on User.
     def update(settings)
-      store.set!(PREF_KEY, ticket_slot.merge(settings))
+      store.set!(PREF_KEY, slot(PREF_KEY).merge(settings))
     end
 
     # The write of the settings form: every switch, on for the value of a ticked
@@ -141,7 +141,7 @@ class User < ApplicationRecord
 
     # The answer as the person gave it, without the stop of the mail machinery.
     def stored_conversation_mail
-      value = user.preferences.dig(CONVERSATION_PREF_KEY, 'mail')
+      value = slot(CONVERSATION_PREF_KEY)['mail']
       CONVERSATION_MAIL_CHOICES.include?(value) ? value : CONVERSATION_MAIL_DEFAULT
     end
 
@@ -151,8 +151,7 @@ class User < ApplicationRecord
     # event on again takes its stop away). Neither checks the choice; the actor
     # does.
     def store_conversation_mail!(choice)
-      current = user.preferences[CONVERSATION_PREF_KEY] || {}
-      store.set!(CONVERSATION_PREF_KEY, current.merge('mail' => choice))
+      store.set!(CONVERSATION_PREF_KEY, slot(CONVERSATION_PREF_KEY).merge('mail' => choice))
     end
 
     def lift_conversation_mail_stop!
@@ -169,16 +168,17 @@ class User < ApplicationRecord
 
     # Raw toggle value from the slot (nil when unset).
     def setting(key)
-      ticket_slot[key]
+      slot(PREF_KEY)[key]
     end
 
-    # The slot as a hash, whatever stands there. The column is free JSON: a
-    # word, a number or a list in the slot is read as no setting (every switch
-    # on) and written over by the next save, instead of raising on every page
-    # that shows the switches and in every delivery.
-    def ticket_slot
-      slot = user.preferences[PREF_KEY]
-      slot.is_a?(Hash) ? slot : {}
+    # A slot of the settings as a hash, whatever stands there. The column is free
+    # JSON: a word, a number or a list in a slot is read as no setting (every
+    # switch on, the answer about the mail not given) and written over by the
+    # next save, instead of raising on every page that shows the setting and in
+    # every delivery.
+    def slot(key)
+      value = user.preferences[key]
+      value.is_a?(Hash) ? value : {}
     end
   end
 end

@@ -305,6 +305,32 @@ RSpec.describe User::NotificationSettings, type: :model do
                                       'on_comment' => true, 'auto_follow_created' => false }
         )
       end
+
+      # The slot beside it, the answer about the mail of the conversations, is
+      # read by every delivery of a message (Conversations::MailGate): the same rule.
+      it "reads the answer about the mail of the conversations as not given for #{slot.inspect}" do
+        user = create(:user, preferences: { 'conversation_notifications' => slot })
+        settings = user.notification_settings
+
+        expect(settings.stored_conversation_mail).to eq('when_away')
+        expect(settings.conversation_mail).to eq('when_away')
+      end
+
+      it "writes the answer about the mail of the conversations over #{slot.inspect}" do
+        user = create(:user, preferences: { 'conversation_notifications' => slot, 'theme' => 'dark' })
+
+        user.notification_settings.store_conversation_mail!('always')
+
+        expect(user.reload.preferences).to eq('theme' => 'dark', 'conversation_notifications' => { 'mail' => 'always' })
+      end
+    end
+
+    it 'keeps what else the slot of the conversations holds' do
+      user = create(:user, preferences: { 'conversation_notifications' => { 'mail' => 'never', 'other' => 1 } })
+
+      user.notification_settings.store_conversation_mail!('always')
+
+      expect(user.reload.preferences).to eq('conversation_notifications' => { 'mail' => 'always', 'other' => 1 })
     end
   end
 

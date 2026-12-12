@@ -46,7 +46,9 @@ module Notifications
 
     def call
       return { success: false, error: 'User required' } unless @user
-      return { success: false, error: 'Organisation required' } unless @organisation
+      # A stored one: without an id the rows would be read, and twins removed,
+      # on the level of every organisation (#preload_existing_preferences).
+      return { success: false, error: 'Organisation required' } unless @organisation&.id
 
       NotificationPreference.transaction do
         submitted_events, submitted_channels = determine_submitted_scope

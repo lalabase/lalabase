@@ -251,6 +251,32 @@ RSpec.describe NotificationPreference, 'the order in which a row decides', type:
       end
     end
 
+    # Two saves of one moment are milliseconds apart, not minutes: the later one
+    # decides also inside one second, and also where its id is the smaller one.
+    it 'tells two rows of one second apart' do
+      at = 1.minute.ago.change(usec: 500_000)
+      high = 'ffffffff-ffff-4fff-bfff-ffffffffffff'
+      low = '00000000-0000-4000-8000-000000000001'
+      twins({ id: high, enabled: true, updated_at: at }, { id: low, enabled: false, updated_at: at + 0.001 })
+
+      expect(answers.transform_values(&:id).values.uniq).to eq([low])
+      expect(shown).to be(false)
+    end
+
+    # The level of every organisation has twins as well (a bounce writes its row
+    # there without asking for one): the same rule on every level.
+    { 'stored first' => :itself, 'stored last' => :reverse }.each do |stored, order|
+      it "lets the one written last decide among two rows for every organisation, #{stored}" do
+        rows = [{ organisation_id: nil, enabled: false, updated_at: 1.minute.ago },
+                { organisation_id: nil, enabled: true, updated_at: 1.hour.ago }].public_send(order)
+        ids = twins(*rows)
+        newer = ids[rows.index { |one| !one[:enabled] }]
+
+        expect(answers.transform_values(&:id).values.uniq).to eq([newer])
+        expect(shown).to be(false)
+      end
+    end
+
     it 'still lets a stronger level decide, however old its row is' do
       twins({ enabled: false, updated_at: 1.minute.ago }, { enabled: false, updated_at: 2.minutes.ago })
       item = row(scope_type: 'Document', scope_id: document.id, updated_at: 1.year.ago)

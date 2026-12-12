@@ -464,7 +464,8 @@ Important:
      (`<switch>_desc`) for the settings page (`views/inbox.*.yml`), a label for the admin's
      view (`views_extracted.*.yml`). Until then the four names stood in four places, and the
      write asked a section that was no hash for its boxes (a 500). A slot that is no hash
-     (the column is free JSON) reads as no setting and is written over by the next save.
+     (the column is free JSON) reads as no setting and is written over by the next save;
+     that holds for the slot of the conversations' mail as well (one reader, `#slot`).
    * The order in which a row of `NotificationPreference` decides is
      `NotificationPreference.deciding_row`: the item, its project, the organisation, the
      person's row for every organisation (a bounce writes one), else the default, which is on
@@ -474,10 +475,13 @@ Important:
      settings. A new reader of preferences calls it and writes no order of its own; until
      then each of the three wrote it out. Several rows on ONE level are possible (the
      unique index takes a NULL for distinct, so two saves of one moment each insert a row
-     without an item): `NotificationPreference.written_last` picks the one, for the readers
-     and for the write of the settings (`UpdatePreferencesService`), so a save changes the
-     row the page shows. ⚠️ The schema still lets such twins stand; an index that takes NULL
-     for equal, with a cleanup of the rows there are, is open. Guards:
+     without an item): `NotificationPreference.written_last` picks the one, for the readers,
+     for the admin's view of a person and for the write of the settings
+     (`UpdatePreferencesService`), so a save changes the row the page shows. ⚠️ The schema
+     still lets such twins stand; an index that takes NULL for equal, with a cleanup of the
+     rows there are, is open. Two writers do not go by it yet: the stop after a bounce
+     (`EmailLog`) switches off one row of the level and leaves its time, and the unsubscribe
+     link is refused while twins stand. Guards:
      `spec/models/notification_preference_order_spec.rb` (the three readers, the same
      questions), `spec/models/user/notification_settings_spec.rb`.
 4. Testing pitfall: `after_create_commit` fanout fires unreliably in request specs —

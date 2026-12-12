@@ -61,6 +61,44 @@ RSpec.describe 'Admin::Users#show', type: :request do
                         [I18n.t("#{scope}.on_comment"), off], [I18n.t("#{scope}.auto_follow_created"), on]])
   end
 
+  # Two rows can stand for one event and channel of an organisation (the unique
+  # index takes a NULL for distinct). The settings of the person and every
+  # delivery go by the one written last (NotificationPreference.written_last);
+  # this page took the first the database handed out and could say "on" for a
+  # mail the person had switched off.
+  describe 'two rows of one event and channel' do
+    def event_cells(user, organisation, rows)
+      stored = rows.map do |one|
+        { user_id: user.id, organisation_id: organisation.id, event_type: 'mention', channel: 'email',
+          scope_type: nil, scope_id: nil, frequency: one[:enabled] ? 'immediate' : 'never',
+          created_at: 1.day.ago }.merge(one)
+      end
+      NotificationPreference.insert_all(stored)
+
+      get admin_user_path(user)
+
+      expect(response).to have_http_status(:ok)
+      heading = Nokogiri::HTML(response.body).css('h5').find { |h5| h5.text.strip == organisation.name }
+      heading.parent.parent.css('tbody tr').map { |row| row.css('td').drop(1).map { |cell| cell.text.strip } }
+    end
+
+    let(:scope) { 'views.admin.users.notification_settings' }
+
+    it 'shows the one written last, stored last' do
+      cells = event_cells(create(:user), create(:organisation),
+                          [{ enabled: true, updated_at: 1.hour.ago }, { enabled: false, updated_at: 1.minute.ago }])
+
+      expect(cells.map(&:last)).to eq([I18n.t("#{scope}.off")])
+    end
+
+    it 'shows the one written last, stored first' do
+      cells = event_cells(create(:user), create(:organisation),
+                          [{ enabled: true, updated_at: 1.minute.ago }, { enabled: false, updated_at: 1.hour.ago }])
+
+      expect(cells.map(&:last)).to eq([I18n.t("#{scope}.on")])
+    end
+  end
+
   # The core regression: before the fix this returned 404 (blank page) because
   # ::User.find applied the soft-delete default scope while Admin::User did not.
   it 'renders the detail page for a soft-deleted user instead of 404ing' do

@@ -712,12 +712,38 @@ RSpec.describe Notifications::UpdatePreferencesService, type: :service do
       expect(shown).to be(false)
     end
 
+    it 'leaves one row of three' do
+      _, newest, = twins({ enabled: true, updated_at: 1.hour.ago }, { enabled: false, updated_at: 1.minute.ago },
+                         { enabled: true, updated_at: 2.hours.ago })
+
+      expect(save('1')).to include(success: true)
+
+      expect(rows_left).to eq([newest])
+      expect(shown).to be(true)
+    end
+
+    # An organisation that is not stored has no id, and a query for it reads the
+    # rows for every organisation: the save would keep one of those and remove
+    # the others. No caller hands one over; the service refuses it all the same.
+    it 'refuses an organisation that is not stored, and removes no row for every organisation' do
+      ids = twins({ organisation_id: nil, enabled: true, updated_at: 1.minute.ago },
+                  { organisation_id: nil, enabled: false, updated_at: 1.hour.ago })
+
+      result = described_class.call(user: user, organisation: Organisation.new,
+                                    preference_params: { 'mention' => { 'email' => { 'enabled' => '0' } } },
+                                    submitted_scope: { events: ['mention'], channels: ['email'] })
+
+      expect(result).to include(success: false)
+      expect(NotificationPreference.where(id: ids).pluck(:enabled)).to contain_exactly(true, false)
+    end
+
     it 'touches no row of another level, another channel or another person' do
       twins({ enabled: true, updated_at: 1.minute.ago }, { enabled: false, updated_at: 1.hour.ago })
       other_person = create(:user)
       kept = [
         { organisation_id: nil },
         { scope_type: 'Project', scope_id: SecureRandom.uuid },
+        { scope_id: SecureRandom.uuid }, { scope_id: SecureRandom.uuid },
         { channel: 'in_app' }, { channel: 'in_app' },
         { event_type: 'ticket_assigned' }, { event_type: 'ticket_assigned' },
         { user_id: other_person.id }, { user_id: other_person.id }

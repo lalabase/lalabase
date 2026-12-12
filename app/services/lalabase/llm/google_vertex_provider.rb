@@ -406,26 +406,27 @@ module Lalabase
         req.headers['Content-Type'] = 'application/json'
       end
 
-      # HTTP status → canonical provider error: the mapped_error pattern of the
-      # SDK-backed providers, applied to raw REST statuses. 401/403 auth, 429
-      # rate limit, 400 refused (the request itself was not accepted, e.g. a
-      # maxOutputTokens above the model's limit), anything else a generic (but
-      # diagnostic) Provider::Error.
+      # HTTP status → canonical provider error, by the one table of the providers
+      # that read a status themselves (Provider::HTTP_STATUS_ERRORS, through
+      # #http_status_error): the class by the status, the message with Google's own
+      # words. Until 2026-12-12 this provider kept a table of its own that knew
+      # 400, 401, 403 and 429, and a model the project does not reach (404) read
+      # as "try again later".
       def raise_mapped_http_error(status, body)
-        message = "Vertex AI HTTP #{status}: #{error_message_from(body)}"
-        case status
-        when 401, 403 then raise AuthError, message
-        when 429      then raise RateLimitError, message
-        when 400      then raise RequestRefusedError, message
-        else               raise Error, message
-        end
+        raise http_status_error(status, body)
       end
 
-      def error_message_from(body)
-        parsed = JSON.parse(body.to_s)
-        parsed.dig('error', 'message') || body.to_s[0, 300]
-      rescue JSON::ParserError
-        body.to_s[0, 300]
+      # The one status Google means differently: a 403 is a service account without
+      # the permission, an API that is not enabled or a project without billing.
+      # What has to change is the service account or its project, and that is this
+      # provider's key. So it reads as the key here (AuthError), where the table
+      # calls a 403 refused.
+      def http_error_class(status)
+        status == 403 ? AuthError : super
+      end
+
+      def http_error_label
+        'Vertex AI'
       end
 
       # ---- request translation (canonical → Gemini) ------------------------

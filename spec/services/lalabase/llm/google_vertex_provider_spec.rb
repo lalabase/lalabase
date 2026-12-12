@@ -530,13 +530,29 @@ RSpec.describe Lalabase::Llm::GoogleVertexProvider do
     end
 
     describe 'HTTP error mapping' do
-      { 401 => Lalabase::Llm::Provider::AuthError,
-        403 => Lalabase::Llm::Provider::AuthError,
-        429 => Lalabase::Llm::Provider::RateLimitError }.each do |status, error_class|
+      # The table of every provider that reads a status itself
+      # (spec/support/llm_http_statuses.rb), with the one status Google means
+      # differently: a 403 is a service account without the permission, so the key.
+      # Until 2026-12-12 this provider knew 400, 401, 403 and 429 alone, and a model
+      # the project does not reach (404) read as "try again later".
+      LlmHttpStatuses.table.merge(403 => Lalabase::Llm::Provider::AuthError).each do |status, error_class|
         it "maps HTTP #{status} → #{error_class.name.demodulize}" do
           stub_post(status: status, body: '{"error":{"message":"nope"}}')
-          expect { provider.chat(messages: messages) }.to raise_error(error_class, /HTTP #{status}.*nope/)
+          expect { provider.chat(messages: messages) }.to raise_error(error_class) { |error|
+            expect(error.class).to eq(error_class)
+            expect(error.message).to eq("Vertex AI HTTP #{status}: nope")
+          }
         end
+      end
+
+      it 'maps the status of a stream and of an embedding by the same table' do
+        stub_stream_post(chunks: ['{"error":{"message":"no such model"}}'], status: 404)
+        expect { provider.stream_chat(messages: messages) { |_| nil } }
+          .to raise_error(Lalabase::Llm::Provider::RequestRefusedError, 'Vertex AI HTTP 404: no such model')
+
+        stub_post(status: 404, body: '{"error":{"message":"no such model"}}')
+        expect { provider.embed_with_usage(text: 'x') }
+          .to raise_error(Lalabase::Llm::Provider::RequestRefusedError, 'Vertex AI HTTP 404: no such model')
       end
 
       # A 400 is the endpoint refusing what we asked for (a max_tokens above the

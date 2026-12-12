@@ -1025,6 +1025,8 @@ jobs:
           spec/services/lalabase/tools/help_contents_spec.rb
           spec/services/docs/help_link_rewriter_spec.rb
           spec/services/lalabase/llm/google_vertex_provider_spec.rb
+          spec/services/lalabase/llm/provider_spec.rb
+          spec/services/lalabase/llm/open_ai_provider_http_errors_spec.rb
           spec/services/signups/handoff_spec.rb
           spec/services/signups/taken_address_brake_spec.rb
           spec/services/subscriptions/public_price_list_payload_spec.rb

@@ -98,9 +98,16 @@ module Actors
       # Provider maps the vendor 401 to AuthError.
       Rails.logger.error "AI API key invalid: #{e.message}"
       raise ActorError.new(e.message, code: :invalid_key)
-    rescue Lalabase::Llm::Provider::RequestRefusedError, Faraday::ClientError => e
-      # The providers map a vendor 400 to RequestRefusedError (a Provider::Error,
-      # no longer a Faraday::ClientError); it stays the handled provider error.
+    rescue Lalabase::Llm::Provider::RequestRefusedError => e
+      # The provider refused the request (a model the key does not reach, a used-up
+      # balance, a prompt beyond the model's context). Every provider raises this
+      # class for it, by the status of the answer (Provider::HTTP_STATUS_ERRORS):
+      # until 2026-12-12 the OpenAI family let most of them pass as errors of its
+      # HTTP client, and this rescue named that client beside the class.
+      #
+      # ⚠️ The controller prints this message on the page (flash.posts.ai_error).
+      # It is the provider's own sentence and never holds a key or an address
+      # (Provider#http_status_error).
       Rails.logger.error "AI API error: #{e.message}"
       raise ActorError.new(e.message, code: :provider_error)
     end

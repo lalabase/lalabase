@@ -143,7 +143,7 @@ module Lalabase
                                  provider_options:)
         add_tools(params, tools, model) if tools.present?
 
-        response = client.chat(parameters: params)
+        response = with_mapped_errors { client.chat(parameters: params) }
         msg = response.dig('choices', 0, 'message') || {}
         content = msg['content']
         raw_tool_calls = Array(msg['tool_calls'])
@@ -164,8 +164,6 @@ module Lalabase
         end
 
         result
-      rescue Faraday::UnauthorizedError, Faraday::TooManyRequestsError, Faraday::BadRequestError => e
-        raise mapped_error(e)
       end
 
       def stream_chat(messages:, model: nil, max_tokens: 1500, temperature: 0.7, provider_options: {}, &on_chunk)
@@ -209,7 +207,7 @@ module Lalabase
 
         params = chat_parameters(messages:, model:, max_tokens:, temperature:, provider_options:)
                  .merge(stream: streaming_proc, stream_options: { include_usage: true })
-        client.chat(parameters: params)
+        with_mapped_errors { client.chat(parameters: params) }
 
         # Prefer the provider's real counts; fall back to the estimate when the
         # endpoint omits usage (older / non-conforming OpenAI-compatible servers).
@@ -221,8 +219,6 @@ module Lalabase
                 end
 
         { content: captured_content, model_used: model, token_usage: usage }
-      rescue Faraday::UnauthorizedError, Faraday::TooManyRequestsError, Faraday::BadRequestError => e
-        raise mapped_error(e)
       end
 
       def embed(text:, model: nil)
@@ -242,15 +238,14 @@ module Lalabase
         # default_embedding_model (not the constant) so OpenAiCompatibleProvider's
         # configured model is honoured when it inherits this method.
         model ||= default_embedding_model
-        response = client.embeddings(parameters: embedding_parameters(model: model, input: text))
+        params = embedding_parameters(model: model, input: text)
+        response = with_mapped_errors { client.embeddings(parameters: params) }
         result = {
           embedding: response.dig('data', 0, 'embedding'),
           total_tokens: response.dig('usage', 'total_tokens').to_i
         }
         guard_dimensions(result[:embedding])
         result
-      rescue Faraday::UnauthorizedError, Faraday::TooManyRequestsError => e
-        raise mapped_error(e)
       end
 
       # Metering variant of the batch path (KI-Pakete P4a+), in the same shape as
@@ -268,24 +263,22 @@ module Lalabase
         return { embeddings: [], total_tokens: 0 } if texts.empty?
 
         model ||= default_embedding_model
-        response = client.embeddings(parameters: embedding_parameters(model: model, input: texts))
+        params = embedding_parameters(model: model, input: texts)
+        response = with_mapped_errors { client.embeddings(parameters: params) }
         data = response['data'] || []
         # API guarantees order matches input order — but be defensive and sort by index.
         sorted = data.sort_by { |row| row['index'].to_i }
         { embeddings: sorted.map { |row| row['embedding'] }.each { |vector| guard_dimensions(vector) },
           total_tokens: response.dig('usage', 'total_tokens').to_i }
-      rescue Faraday::UnauthorizedError, Faraday::TooManyRequestsError => e
-        raise mapped_error(e)
       end
 
       # Lightweight connectivity probe for the settings "test connection" button —
       # lists models (does NOT spend tokens). Returns true when the endpoint answers
-      # with at least one model; maps auth/rate errors so the caller can surface them.
+      # with at least one model; an answer with an error status is raised as the
+      # provider error of its status (#with_mapped_errors), so the caller can say why.
       def connectivity_check
-        response = client.models.list
+        response = with_mapped_errors { client.models.list }
         response['data'].is_a?(Array) && response['data'].any?
-      rescue Faraday::UnauthorizedError, Faraday::TooManyRequestsError => e
-        raise mapped_error(e)
       end
 
       private
@@ -315,19 +308,28 @@ module Lalabase
         EMBEDDING_DIMS_UNSUPPORTED_MODEL_MARKERS.any? { |marker| name.include?(marker) }
       end
 
-      # Vendor HTTP error → our canonical provider error. One place so a new
-      # client call only needs `rescue ... => e; raise mapped_error(e)` and can't
-      # silently diverge the mapping. Anything we don't recognise propagates
-      # unchanged (returned as-is, then re-raised by the caller).
-      def mapped_error(error)
-        case error
-        when Faraday::UnauthorizedError    then AuthError.new(error.message)
-        when Faraday::TooManyRequestsError then RateLimitError.new(error.message)
-        # The endpoint refused what we asked for (max_tokens above the model's
-        # output limit, prompt + max_tokens beyond its context): see RequestRefusedError.
-        when Faraday::BadRequestError      then RequestRefusedError.new(error.message)
-        else error
-        end
+      # Every call of the vendor's client runs in here, and nowhere else does this
+      # family catch an error of the HTTP client: one place decides what an answer
+      # with an error status means, by its STATUS (Provider::HTTP_STATUS_ERRORS),
+      # for the chat, the stream, the embeddings and the model list alike. Until
+      # 2026-12-12 six rescues named classes, in two different lists, and the
+      # statuses none of them named left as the client's own errors.
+      #
+      # A failure without an answer is no status: a timeout, a refused connection,
+      # an address that is not public (PublicEndpointAdapter). So is an answer
+      # without an error status that the client cannot read. Both pass as they
+      # came. ⚠️ CustomerDescriptionGenerator and its job ask again by the class of
+      # the first two; mapping them means changing those callers with it.
+      #
+      # A new call of the client goes through here. Guard:
+      # spec/services/lalabase/llm/open_ai_provider_http_errors_spec.rb.
+      def with_mapped_errors
+        yield
+      rescue Faraday::Error => e
+        status = e.response_status.to_i
+        raise if status < 400
+
+        raise http_status_error(status, e.response_body)
       end
 
       def client
@@ -346,10 +348,8 @@ module Lalabase
       end
 
       def listed_models
-        response = build_client(request_timeout: MODEL_LIST_TIMEOUT_SECONDS).models.list
+        response = with_mapped_errors { build_client(request_timeout: MODEL_LIST_TIMEOUT_SECONDS).models.list }
         Array(response['data']).select { |model| model.is_a?(Hash) && model['id'].present? }
-      rescue Faraday::UnauthorizedError, Faraday::TooManyRequestsError => e
-        raise mapped_error(e)
       end
 
       def chat_model_id?(id)

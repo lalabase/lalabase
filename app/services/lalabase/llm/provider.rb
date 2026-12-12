@@ -51,6 +51,37 @@ module Lalabase
         end
       end
 
+      # What an answer with an HTTP error status means for a caller: ONE table for
+      # every provider that reads the status itself (the OpenAI family from the
+      # errors of its HTTP client, Vertex from its raw answers), read through
+      # #http_status_error. AnthropicProvider maps the classes its SDK raises.
+      #
+      # The rule: a 4xx is the provider refusing what was asked
+      # (RequestRefusedError: a model the key does not reach, a region that is not
+      # served, a used-up balance, a parameter the model does not take; waiting
+      # changes nothing). Anything else is the provider failing (Error: later may
+      # work). Listed here is what the rule gets wrong: the key itself, and the 4xx
+      # that the vendors' own clients ask again (408 and 409, beside 429).
+      #
+      # Until 2026-12-12 OpenAiProvider knew 400, 401 and 429, in six rescues with
+      # two different lists, and every other status left as an error of the HTTP
+      # client: a chat on a model the key may not use (404) was told "an unexpected
+      # error occurred" where the same mistake on Anthropic read "refused".
+      #
+      # A caller's copy hangs on each class (key rejected, try again later, look at
+      # the access). Guards: provider_spec.rb (one example per status) and
+      # open_ai_provider_http_errors_spec.rb (every call of the client, every status).
+      HTTP_STATUS_ERRORS = {
+        401 => AuthError,
+        408 => Error,
+        409 => Error,
+        429 => RateLimitError
+      }.freeze
+
+      # How much of a provider's own words an error carries: the sentence that says
+      # what to change, never a page of them.
+      HTTP_ERROR_WORDS_LIMIT = 300
+
       # Fallback embedding dimension when none is configured on the provider
       # (embedding_dims: nil). Historically the hard "1536-lane" invariant
       # (doc/embedding_provider_abstraction_plan.md); with v2 the dimension is a
@@ -355,6 +386,56 @@ module Lalabase
                 "Embedding endpoint returned #{dims.inspect} dimensions, expected #{expected}"
         end
         vector
+      end
+
+      # The error for an answer with an HTTP error status: the class by
+      # HTTP_STATUS_ERRORS, the message "<provider> HTTP <status>: <its own words>".
+      #
+      # ⚠️ The message reaches pages (the flash of "ask the AI" prints it, the
+      # connection check quotes it), so it holds the answer and nothing of the
+      # request: no key, no address. And nothing an endpoint wrote that a customer
+      # typed (#customer_endpoint?): such an error says its status alone.
+      def http_status_error(status, body)
+        status = status.to_i
+        words = http_error_words(body) unless customer_endpoint?
+        http_error_class(status).new(["#{http_error_label} HTTP #{status}", words.presence].compact.join(': '))
+      end
+
+      # A provider whose status means something else overrides this, and says why
+      # (GoogleVertexProvider: a 403 is its key).
+      def http_error_class(status)
+        HTTP_STATUS_ERRORS.fetch(status) { (400..499).cover?(status) ? RequestRefusedError : Error }
+      end
+
+      def http_error_label
+        effective_provider_name
+      end
+
+      # The sentence a provider wrote into its answer, in the shapes that are in
+      # use: an `error` object with a `message` (OpenAI, Google), an `error` that is
+      # the sentence, a `message` or a `detail` at the top (Mistral, vLLM, FastAPI),
+      # each also as the first entry of a list (a stream of Google). A body that is
+      # no JSON is quoted itself (the page of a gateway). The body is whatever a
+      # server sent: a Hash the client parsed, text, bytes, nothing.
+      def http_error_words(body)
+        answer = body.is_a?(String) ? (parsed_json(body) || body) : body
+        answer = answer.first if answer.is_a?(Array)
+        words = answer.is_a?(Hash) ? http_error_sentence(answer) : answer
+        return unless words.is_a?(String)
+
+        words.dup.force_encoding(Encoding::UTF_8).scrub.squish[0, HTTP_ERROR_WORDS_LIMIT]
+      end
+
+      def http_error_sentence(answer)
+        error = answer['error']
+        [(error['message'] if error.is_a?(Hash)), error, answer['message'], answer['detail']]
+          .find { |candidate| candidate.is_a?(String) }
+      end
+
+      def parsed_json(text)
+        JSON.parse(text)
+      rescue JSON::ParserError, EncodingError
+        nil
       end
 
       # True for a canonical assistant turn that carries tool calls. tool_calls: []

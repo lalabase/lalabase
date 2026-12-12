@@ -220,6 +220,104 @@ RSpec.describe Lalabase::Llm::Provider do
     end
   end
 
+  # The one table every provider that reads an HTTP status itself goes by (the
+  # OpenAI family, Vertex). One example per status, against the classes written out
+  # in spec/support/llm_http_statuses.rb: each copy a caller shows hangs on one of
+  # them (key rejected, later, refused), so a status that moves turns a line red.
+  describe 'the error of an HTTP status (#http_status_error)', :ci_guard do
+    # A provider with a name: the base class itself has none.
+    let(:named_provider) { stub_const('Lalabase::Llm::BaseProvider', Class.new(described_class)) }
+
+    def error_for(status, body = nil, **options)
+      named_provider.new(api_key: 'k', **options).send(:http_status_error, status, body)
+    end
+
+    LlmHttpStatuses.table.each do |status, error_class|
+      it "reads HTTP #{status} as #{error_class.name.demodulize}" do
+        error = error_for(status, { 'error' => { 'message' => 'the words' } })
+
+        expect(error.class).to eq(error_class)
+        expect(error.message).to include("HTTP #{status}", 'the words')
+      end
+    end
+
+    it 'reads a 4xx nobody listed as refused, up to the last one: the request arrived and was not taken' do
+      expect([error_for(418), error_for(451), error_for(499)].map(&:class).uniq)
+        .to eq([described_class::RequestRefusedError])
+    end
+
+    it 'reads everything that is no 4xx as the provider failing, also a status outside the error range' do
+      expect([error_for(302), error_for(399), error_for(599), error_for(0), error_for(nil)].map(&:class).uniq)
+        .to eq([described_class::Error])
+    end
+
+    it 'takes the status as a number or as text' do
+      expect(error_for('401').class).to eq(described_class::AuthError)
+    end
+
+    it 'names the provider, by the name it is shown under' do
+      expect(error_for(404, nil, provider_name: 'Mistral EU').message).to start_with('Mistral EU HTTP 404')
+    end
+
+    describe 'the words of the provider' do
+      {
+        'an error object with a message (OpenAI, Google)' => { 'error' => { 'message' => 'no such model' } },
+        'an error that is the sentence itself' => { 'error' => 'no such model' },
+        'a message at the top (Mistral, vLLM)' => { 'message' => 'no such model' },
+        'a detail at the top (FastAPI)' => { 'detail' => 'no such model' },
+        'the same as text that was not parsed yet' => '{"error":{"message":"no such model"}}',
+        'a list that holds the error (a stream of Google)' => [{ 'error' => { 'message' => 'no such model' } }]
+      }.each do |shape, body|
+        it "are read from #{shape}" do
+          expect(error_for(404, body).message).to end_with('HTTP 404: no such model')
+        end
+      end
+
+      it 'are the body itself when it is no JSON, cut' do
+        message = error_for(502, "<html>#{'x' * 500}</html>").message
+
+        expect(message).to start_with('base HTTP 502: <html>xxx')
+        expect(message.length).to be <= 'base HTTP 502: '.length + described_class::HTTP_ERROR_WORDS_LIMIT
+      end
+
+      it 'are cut when the provider writes a page of them: a sentence fits, a page does not' do
+        message = error_for(400, { 'error' => { 'message' => 'y' * 5000 } }).message
+
+        expect(message.length).to eq('base HTTP 400: '.length + described_class::HTTP_ERROR_WORDS_LIMIT)
+        expect(described_class::HTTP_ERROR_WORDS_LIMIT).to be_between(100, 300)
+      end
+
+      it 'are left out when there are none: no colon without a sentence' do
+        expect([nil, '', '   ', {}, { 'error' => {} }, { 'error' => { 'message' => nil } }, []]
+                 .map { |body| error_for(503, body).message }.uniq).to eq(['base HTTP 503'])
+      end
+
+      it 'are read without raising from a body of any shape' do
+        bodies = [42, true, [1, 2], [[]], { 'error' => 7 }, { 'error' => ['a'] }, { 'error' => { 'message' => { 'a' => 1 } } },
+                  "\xFF\xFE".dup.force_encoding('UTF-8')]
+
+        expect { bodies.each { |body| error_for(400, body).message } }.not_to raise_error
+      end
+
+      # Provider#customer_endpoint?: the words of an endpoint somebody typed are not
+      # shown, and a message reaches pages (the flash of "ask the AI" prints it). So
+      # the error of such an endpoint carries the status and nothing the endpoint wrote.
+      it 'are never taken from an endpoint a customer typed' do
+        typed = error_for(404, { 'error' => { 'message' => 'what the endpoint wrote' } },
+                          uri_base: 'https://llm.example.com/v1')
+
+        expect(typed.message).to eq('base HTTP 404')
+      end
+
+      it "are taken from an operator's endpoint" do
+        operators = error_for(404, { 'error' => { 'message' => 'no such model' } },
+                              uri_base: 'https://llm.example.com/v1', operator_endpoint: true)
+
+        expect(operators.message).to eq('base HTTP 404: no such model')
+      end
+    end
+  end
+
   describe '#provider_name (instance delegation)' do
     # Catches the mutation: someone removes `delegate :provider_name, to: :class`
     # and the instance method silently returns nil or raises.

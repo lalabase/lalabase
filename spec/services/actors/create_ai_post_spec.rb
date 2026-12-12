@@ -214,18 +214,10 @@ RSpec.describe Actors::CreateAiPost, type: :service do
       expect(result.code).to eq(:invalid_key)
     end
 
-    it 'maps a chat Faraday::ClientError → :provider_error and preserves the message' do
-      allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
-      allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(provider)
-      allow(provider).to receive(:chat).and_raise(Faraday::ClientError.new('boom 502'))
-      result = call
-      expect(result.code).to eq(:provider_error)
-      expect(result.errors.first).to include('boom 502')
-    end
-
-    # The providers map a vendor 400 to RequestRefusedError (a Provider::Error,
-    # no longer a Faraday::ClientError). It must stay the handled provider error,
-    # not fall through to :internal_error (or raise in development and test).
+    # A request the provider refused is RequestRefusedError, whichever provider and
+    # whichever status (Provider::HTTP_STATUS_ERRORS). It must stay the handled
+    # provider error, not fall through to :internal_error (or raise in development
+    # and test).
     it 'maps a chat RequestRefusedError → :provider_error and preserves the message' do
       allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
       allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(provider)
@@ -236,14 +228,43 @@ RSpec.describe Actors::CreateAiPost, type: :service do
       expect(result.errors.first).to include('HTTP 400: refused')
     end
 
-    it 'keeps an OpenAI 400 the handled provider error end to end (real provider, stubbed client)' do
+    # End to end through the real provider: the error of the HTTP client as its
+    # middleware raises it, with the answer. A 404 is what OpenAI answers for a model
+    # the key does not reach; until 2026-12-12 only a 400 was mapped, and the 404
+    # reached this actor as an error of the HTTP client, its message the address.
+    { 400 => Faraday::BadRequestError, 404 => Faraday::ResourceNotFound,
+      403 => Faraday::ForbiddenError, 422 => Faraday::UnprocessableContentError }.each do |status, client_error|
+      it "keeps an OpenAI #{status} the handled provider error, with the provider's sentence and no address" do
+        fake_client = instance_double(OpenAI::Client)
+        allow(OpenAI::Client).to receive(:new).and_return(fake_client)
+        allow(fake_client).to receive(:chat).and_raise(
+          client_error.new({ status: status, headers: {}, body: { 'error' => { 'message' => 'what OpenAI wrote' } },
+                             request: { method: :post, url: URI('https://api.openai.com/v1/chat/completions') } })
+        )
+        allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
+        real_provider = Lalabase::Llm::OpenAiProvider.new(api_key: 'sk-test')
+        allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(real_provider)
+
+        result = call
+
+        expect(result.code).to eq(:provider_error)
+        expect(result.errors.first).to eq("openai HTTP #{status}: what OpenAI wrote")
+      end
+    end
+
+    # A failing provider (5xx) is no refusal: as before it is not a handled code
+    # here, and the controller answers with the generic fallback.
+    it 'leaves an OpenAI 503 to the unexpected arm, as a provider error and no error of the HTTP client' do
       fake_client = instance_double(OpenAI::Client)
       allow(OpenAI::Client).to receive(:new).and_return(fake_client)
-      allow(fake_client).to receive(:chat).and_raise(Faraday::BadRequestError.new('the server responded with status 400'))
+      allow(fake_client).to receive(:chat).and_raise(Faraday::ServerError.new({ status: 503, headers: {}, body: nil }))
       allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
       real_provider = Lalabase::Llm::OpenAiProvider.new(api_key: 'sk-test')
       allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(real_provider)
-      expect(call.code).to eq(:provider_error)
+
+      expect { call }.to raise_error(Lalabase::Llm::Provider::Error, 'openai HTTP 503') { |error|
+        expect(error.class).to eq(Lalabase::Llm::Provider::Error)
+      }
     end
 
     it 'writes no post on any provider failure' do

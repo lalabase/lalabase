@@ -90,11 +90,15 @@ RSpec.describe 'Organisations::Posts ask_ai code→flash mapping', type: :reques
       expect(flash[:alert]).to eq(I18n.t('flash.posts.ai_invalid_key'))
     end
 
-    it 'chat Faraday::ClientError → ai_error with the message interpolated' do
+    # The one provider error whose message is printed on the page. Every provider
+    # raises it for a request it refused (Provider::HTTP_STATUS_ERRORS); the message is
+    # the provider's own sentence, never an address or a key (Provider#http_status_error).
+    it 'chat RequestRefusedError → ai_error with the message interpolated' do
       allow(Lalabase::Llm::Factory).to receive(:build).and_return(provider)
-      allow(provider).to receive(:chat).and_raise(Faraday::ClientError.new('boom 502'))
+      allow(provider).to receive(:chat)
+        .and_raise(Lalabase::Llm::Provider::RequestRefusedError.new('openai HTTP 404: no such model'))
       ask_ai
-      expect(flash[:alert]).to eq(I18n.t('flash.posts.ai_error', error: 'boom 502'))
+      expect(flash[:alert]).to eq(I18n.t('flash.posts.ai_error', error: 'openai HTTP 404: no such model'))
     end
   end
 

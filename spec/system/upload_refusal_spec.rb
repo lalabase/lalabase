@@ -5,8 +5,9 @@ require 'rails_helper'
 # What:  A comment with one file more than Lalabase::UploadLimits allows is refused in the
 #        browser as the request specs describe it: the reason stands in the flash, the
 #        composer stays open with the text that was typed, and no comment is written. The
-#        next try takes the reason away with it. The form of a ticket asks before it closes
-#        with what was refused.
+#        next try takes the reason away with it, and so does its cross, which no file name
+#        pushes out of the message. The form of a ticket asks before it closes with what
+#        was refused.
 #        A ticket over the limit of a whole request keeps its form, and the reason stands
 #        in front of it, on a desk and on a phone.
 # Type:  System spec with headless Chrome, through the real composer and its file field.
@@ -46,21 +47,25 @@ RSpec.describe 'A refused upload in the browser', :ci_guard, type: :system do
     end
   end
 
-  it 'keeps the composer with its text and names the limit' do
-    visit organisation_project_tickets_path(organisation, project, ticket_id: ticket.id)
+  let(:composer) { "#new-post-composer-#{ticket.id}" }
+  let(:editor) { "#{composer} lexxy-editor[name='post[content]'] .lexxy-editor__content" }
 
-    composer = "#new-post-composer-#{ticket.id}"
+  def send_comment_with(files, **query)
+    visit organisation_project_tickets_path(organisation, project, ticket_id: ticket.id, **query)
     expect(page).to have_css("#{composer} [data-collapse-target='button']:not(.hidden)", wait: 10)
     within(composer) { click_on 'Kommentar' }
 
-    editor = "#{composer} lexxy-editor[name='post[content]'] .lexxy-editor__content"
     expect(page).to have_css(editor, wait: 10)
     page.execute_script(%(document.querySelector("#{editor}").focus();))
     find(editor).send_keys('Bitte nicht verlieren')
     within(composer) do
-      attach_file('post[post_document_files][]', @files, make_visible: true)
+      attach_file('post[post_document_files][]', files, make_visible: true)
       find("button[type='submit']").click
     end
+  end
+
+  it 'keeps the composer with its text and names the limit' do
+    send_comment_with(@files)
 
     expected = I18n.t('services.file_uploads.refusals.too_many_files', count: max, chosen: max + 1, locale: :de)
     expect(page).to have_css('#flash', text: expected, wait: 10)
@@ -126,7 +131,36 @@ RSpec.describe 'A refused upload in the browser', :ci_guard, type: :system do
     browser&.execute_cdp('Emulation.setTouchEmulationEnabled', enabled: false)
   end
 
+  # The whole message is inside its box, the box is inside the window, and the cross is on top.
+  def flash_fits
+    page.evaluate_script(<<~JS)
+      (() => {
+        const flash = document.querySelector('#flash [data-controller="neo-flash"]');
+        const [box, text, cross] = [flash, flash.querySelector('p'), flash.querySelector('button')].map((part) => part.getBoundingClientRect());
+        const hit = document.elementFromPoint((cross.left + cross.right) / 2, (cross.top + cross.bottom) / 2);
+        return { window: box.left >= 0 && box.right <= window.innerWidth,
+                 text: text.right <= cross.left && flash.querySelector('p').scrollWidth <= Math.ceil(text.width),
+                 cross: cross.right <= box.right && flash.querySelector('button').contains(hit) };
+      })()
+    JS
+  end
+
   { 'a desk' => [1400, 900, false], 'a phone' => [390, 844, true] }.each do |screen, (width, height, phone)|
+    it "can be closed on #{screen}, however long the name of the file is that it names" do
+      stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
+      name = "#{'Protokoll_Kundentermin_' * 5}final.pdf"
+      long = File.join(File.dirname(@files.first), name).tap { |path| File.write(path, 'x' * 11) }
+
+      with_screen(width, height, phone: phone) do
+        send_comment_with(long, viewport: phone ? 'mobile' : 'desktop')
+        expect(page).to have_css('#flash [data-controller="neo-flash"]', text: name, visible: :all, wait: 10)
+        expect(flash_fits).to eq('window' => true, 'text' => true, 'cross' => true)
+
+        find('#flash [data-controller="neo-flash"] button').click
+        expect(page).to have_no_css('#flash [data-controller="neo-flash"]', wait: 5)
+      end
+    end
+
     it "shows the limit of a whole request in front of the form of a ticket on #{screen}" do
       # A form without a file is refused as too large already: no body of 116 MB is sent.
       allow_any_instance_of(Lalabase::UploadBodyLimit).to receive(:refusal_reason) do |_middleware, env|

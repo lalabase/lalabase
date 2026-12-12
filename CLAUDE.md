@@ -1359,10 +1359,12 @@ and the rest). Three layers ask it, each at its own point:
   flash, everything else `public/413.html`.
 * ⚠️ **Where a flash is the whole answer, it has to be read.** That is the 413, and a refused
   comment or document. It is drawn with `auto_hide: false` (it stands until it is closed or the
-  next form is sent, so it never covers the next answer), and nothing that carries a form lies on
-  top of it: the writing surface of a ticket stands one level below `z-toast`
-  (`components/writing_surface.css`). A ticket names the reason inside its form, which asks before
-  it closes once a save was refused. Guard: `spec/system/upload_refusal_spec.rb`.
+  next form is sent, so it never covers the next answer, and Turbo keeps no copy of it for
+  "back"), a long file name breaks inside it so its cross stays in reach, and nothing that
+  carries a form lies on top of it: the writing surface of a ticket stands one level below
+  `z-toast` (`components/writing_surface.css`). A ticket names the reason inside its form, which
+  asks before it closes while it holds something that is not stored
+  (`TicketsController#keep_failed_form`). Guard: `spec/system/upload_refusal_spec.rb`.
 * **A comment and its files are one transaction** (`PostUpdateService`). A ticket stores its files
   after its own commit (`TicketDocumentSync`, a transaction of its own), so they are checked before
   the ticket is written. A file its model refuses after that answers `:files_not_saved`, "ticket

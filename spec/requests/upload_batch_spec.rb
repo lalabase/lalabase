@@ -58,6 +58,11 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       assignees: surface.css('[name="ticket[assignee_ids][]"] option[selected]').pluck('value').compact_blank }
   end
 
+  # Whether the form asks before it closes: it holds something that is not stored.
+  def unsaved(root = surface)
+    root.at_css('.writing-surface')['data-neo-writing-surface-unsaved-value']
+  end
+
   # The flashes of the answer that stand until they are closed. Where a flash is all that
   # says why nothing was saved, it must not fade while the person looks elsewhere.
   def lasting_flashes
@@ -161,6 +166,22 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(TicketDocument.where(id: marked.id)).to exist
     end
 
+    it 'asks before the form closes only where it holds something that is not stored' do
+      get new_organisation_project_ticket_path(organisation, project), headers: { 'Turbo-Frame' => 'writing_surface' }
+      expect(unsaved(Nokogiri::HTML.fragment(response.body))).to eq('false')
+
+      patch organisation_project_ticket_path(organisation, project, ticket),
+            params: { ticket: { title: 'Geändert', ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
+      expect(unsaved).to eq('true')
+
+      # The file field below the description sends files and nothing else: the form that
+      # names the reason holds what is stored.
+      patch organisation_project_ticket_path(organisation, project, ticket),
+            params: { ticket: { ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
+      expect(response.body).to include(CGI.escapeHTML(too_many(max[:ticket])))
+      expect(unsaved).to eq('false')
+    end
+
     it 'draws the form of a new ticket with the tags and the assignees that were chosen' do
       post organisation_project_tickets_path(organisation, project),
            params: { ticket: { title: 'Neu', tag_list: 'eilig, kunde', assignee_ids: ['', user.id],
@@ -210,6 +231,19 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       # The surface comes back as the form of the saved ticket: sending it again changes
       # that ticket instead of creating a second one.
       expect(response.body).to include(organisation_project_ticket_path(organisation, project, saved))
+      expect(unsaved).to eq('false')
+    end
+
+    it 'asks before the form of a saved ticket closes with files that are still to be removed' do
+      marked = create(:ticket_document, ticket: ticket, organisation: organisation)
+      allow(TicketDocument).to receive(:create!).and_raise(ActiveRecord::RecordInvalid, TicketDocument.new)
+
+      patch organisation_project_ticket_path(organisation, project, ticket),
+            params: { ticket: { title: 'Fall', remove_document_ids: [marked.id], ticket_document_files: uploads(1) } }, headers: turbo
+
+      expect(response.body).to include('Ticket gespeichert, die Dateien nicht')
+      expect(TicketDocument.where(id: marked.id)).to exist
+      expect(unsaved).to eq('true')
     end
 
     it 'names an error of the ticket itself once, next to the files that were fine' do

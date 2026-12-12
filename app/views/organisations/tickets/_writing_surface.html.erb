@@ -6,7 +6,8 @@
 <%# re-render the surface in place. Escape closes only an unchanged form %>
 <%# (neo_writing_surface_controller). %>
 <%# Locals: ticket, project, source ('index_page' | 'dashboard'); chosen: after a failed save, %>
-<%# the assignees, the tags and the files to remove the form was sent with (TicketsController#keep_failed_form). %>
+<%# the assignees, the tags and the files to remove the form was sent with; unsaved: whether it holds %>
+<%# something that is not stored, so it asks before it closes (TicketsController#keep_failed_form). %>
 <% source = local_assigns[:source] || 'index_page' %>
 <% editing = ticket.persisted? %>
 <% chosen = local_assigns[:chosen] || {} %>
@@ -15,7 +16,7 @@
        role="dialog" aria-modal="true"
        aria-label="<%= editing ? t('views.organisations.tickets.writing_surface.edit_title') : t('views.organisations.tickets.writing_surface.new_title') %>"
        data-controller="neo-writing-surface"
-       data-neo-writing-surface-refused-value="<%= ticket.errors.any? %>"
+       data-neo-writing-surface-unsaved-value="<%= local_assigns.fetch(:unsaved, false) %>"
        data-neo-writing-surface-unsaved-message-value="<%= t('views.organisations.tickets.writing_surface.unsaved_changes') %>"
        data-action="keydown.esc@window->neo-writing-surface#escape">
     <%= form_with(model: [@current_organisation, project, ticket],

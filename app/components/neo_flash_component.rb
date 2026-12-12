@@ -20,7 +20,7 @@ class NeoFlashComponent < ViewComponent::Base
   }.freeze
 
   # auto_hide: false where the flash is all that answers a form (a refused upload): it stands
-  # until it is closed or the next form is sent, whose own answer it would lie on top of.
+  # until it is closed or the next form is sent (see #standing_attributes).
   def initialize(
     type: :notice,
     message: nil,
@@ -44,6 +44,14 @@ class NeoFlashComponent < ViewComponent::Base
   end
 
   private
+
+  # A flash that does not fade leaves with the next form that is sent, whose own answer it
+  # would lie on top of, and with the page: Turbo keeps no copy of it for "back".
+  def standing_attributes
+    return if @auto_hide
+
+    tag.attributes(data: { action: 'turbo:submit-start@document->neo-flash#dismiss', turbo_temporary: '' })
+  end
 
   def type_config
     TYPES[@type] || TYPES[:info]
@@ -87,12 +95,14 @@ class NeoFlashComponent < ViewComponent::Base
     POSITIONS[@position] || POSITIONS[:top_center]
   end
 
+  # As wide as its words, up to 28rem and never wider than the window; a word that does not
+  # fit (a file name) breaks, so the cross stays in reach.
   def component_classes
     [
       'fixed',
       'z-toast',
       position_classes,
-      'w-auto max-w-md',
+      'w-max max-w-[min(28rem,calc(100vw-2rem))]',
       'shadow-sm',
       'rounded',
       'border border-slate-200',

@@ -476,14 +476,15 @@ Important:
      then each of the three wrote it out. Several rows on ONE level are possible (the
      unique index takes a NULL for distinct, so two saves of one moment each insert a row
      without an item): `NotificationPreference.written_last` picks the one, for the readers,
-     for the admin's view of a person and for the write of the settings
-     (`UpdatePreferencesService`), so a save changes the row the page shows. ⚠️ The schema
-     still lets such twins stand; an index that takes NULL for equal, with a cleanup of the
-     rows there are, is open. Two writers do not go by it yet: the stop after a bounce
-     (`EmailLog`) switches off one row of the level and leaves its time, and the unsubscribe
-     link is refused while twins stand. Guards:
+     for the admin's view of a person, for the page behind the unsubscribe link and for the
+     write of the settings (`UpdatePreferencesService`, which the button of that page calls
+     for its one box), so a save changes the row the page shows. ⚠️ The schema still lets
+     such twins stand; an index that takes NULL for equal, with a cleanup of the rows there
+     are, is open. One writer does not go by it yet: the stop after a bounce (`EmailLog`)
+     switches off one row of the level and leaves its time. Guards:
      `spec/models/notification_preference_order_spec.rb` (the three readers, the same
-     questions), `spec/models/user/notification_settings_spec.rb`.
+     questions), `spec/models/user/notification_settings_spec.rb`,
+     `spec/requests/notification_unsubscribes_spec.rb`.
 4. Testing pitfall: `after_create_commit` fanout fires unreliably in request specs —
    test fanout behavior directly through the service, not indirectly through the callback.
 5. **Bulk state changes only through `Notification.bulk_transition!`**, never through a

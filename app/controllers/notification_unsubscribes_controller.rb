@@ -32,7 +32,7 @@ class NotificationUnsubscribesController < ApplicationController
   before_action :load_subject
 
   def show
-    @preference = find_or_build_preference unless conversation_mail?
+    @preference = deciding_preference unless conversation_mail?
   end
 
   def update
@@ -44,10 +44,7 @@ class NotificationUnsubscribesController < ApplicationController
       return redirect_to unsubscribe_address, notice: t('flash.notification_unsubscribes.conversation_mail_off')
     end
 
-    # Update preference to disable notifications
-    preference = find_or_build_preference
-    preference.enabled = false
-    preference.save!
+    return render_error(t('flash.notification_unsubscribes.processing_error')) unless switch_event_off
 
     redirect_to unsubscribe_address,
                 notice: t('flash.notification_unsubscribes.unsubscribed', event_type: event_title)
@@ -115,15 +112,22 @@ class NotificationUnsubscribesController < ApplicationController
     end
   end
 
-  def find_or_build_preference
-    NotificationPreference.find_or_initialize_by(
-      user: @user,
-      organisation: @organisation,
-      event_type: @event_type,
-      channel: 'email',
-      scope_type: nil,
-      scope_id: nil
-    )
+  # The row of the link's organisation the event is delivered by, nil when none
+  # stands. Two can stand for one event and channel; taking the first one the
+  # database hands out, the page could say "off" while the mail was sent.
+  def deciding_preference
+    rows = NotificationPreference.global.where(user: @user, organisation: @organisation,
+                                               event_type: @event_type, channel: 'email')
+    NotificationPreference.written_last(rows)
+  end
+
+  # The write of the settings for this one box, without a tick: it changes the
+  # row above and removes its twins, which a save of the row alone is refused for.
+  def switch_event_off
+    Notifications::UpdatePreferencesService.call(
+      user: @user, organisation: @organisation, preference_params: {},
+      submitted_scope: { events: [@event_type], channels: ['email'] }
+    )[:success]
   end
 
   def render_error(message)

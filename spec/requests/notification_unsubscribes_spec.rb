@@ -161,5 +161,56 @@ RSpec.describe 'The unsubscribe link of a notification mail', :ci_guard, :conver
       expect(CGI.unescapeHTML(response.body)).to include(notice)
       expect(response.body).not_to include(event.humanize)
     end
+
+    # Two saves of one moment can leave two rows for one event (the unique index takes a
+    # NULL for distinct). Every delivery goes by the one written last, so the page has to.
+    describe 'while two rows stand for it' do
+      let(:address) { unsubscribe_notifications_path(token: token_for(reader, event), locale: 'de') }
+
+      def twin(enabled:, written:)
+        build(:notification_preference, user: reader, organisation: organisation, event_type: event, channel: 'email',
+                                        enabled: enabled, frequency: 'immediate', created_at: written, updated_at: written)
+          .tap { |row| row.save!(validate: false) }
+      end
+
+      def delivered?
+        NotificationPreference.delivered_without_scope(user: reader, organisation: organisation, event_types: [event],
+                                                       channels: ['email']).dig(event, 'email')
+      end
+
+      it 'offers the button while the row written last delivers the mail, and the button stops it' do
+        twin(enabled: false, written: 2.days.ago)
+        twin(enabled: true, written: 1.day.ago)
+
+        get address
+        expect(response.body).to include(I18n.t("#{page_scope}.unsubscribe", locale: :de))
+        expect(response.body).not_to include('data-testid="unsubscribe-state"')
+
+        patch address
+        expect(response).to redirect_to(address)
+        expect(delivered?).to be(false)
+        expect(NotificationPreference.where(user: reader, event_type: event).count).to eq(1)
+
+        follow_redirect!
+        expect(response.body).to include('data-testid="unsubscribe-state"')
+      end
+
+      it 'says the mail is off when the row written last says so, whichever was stored first' do
+        twin(enabled: false, written: 1.day.ago)
+        twin(enabled: true, written: 2.days.ago)
+        expect(delivered?).to be(false)
+
+        get address
+        expect(response.body).to include('data-testid="unsubscribe-state"')
+      end
+
+      it 'says the mail is off when the row written last was stored last' do
+        twin(enabled: true, written: 2.days.ago)
+        twin(enabled: false, written: 1.day.ago)
+
+        get address
+        expect(response.body).to include('data-testid="unsubscribe-state"')
+      end
+    end
   end
 end

@@ -380,11 +380,79 @@ RSpec.describe Lalabase::Llm::AnthropicProvider do
       }
     end
 
-    # The rescue widened to the SDK's base class; unrecognised subclasses must still
-    # reach the caller unchanged rather than be flattened into our vocabulary.
-    it 'lets an unmapped SDK error through unchanged' do
-      allow(fake_messages).to receive(:create).and_raise(anthropic_error(Anthropic::Errors::ConflictError, '409'))
-      expect { provider.chat(messages: messages) }.to raise_error(Anthropic::Errors::ConflictError)
+    # Every answer with an error status leaves as an error of ours, with its status:
+    # the table of all providers (Provider::HTTP_STATUS_ERRORS). Until 2026-12-12 the
+    # statuses without an arm of their own (402, 408, 409, 413 and the like) left as
+    # the SDK's error. That is no Provider::Error, so whatever stores or shows an
+    # error took its message, Anthropic's own words, for an error of our code: the
+    # status of a repository index showed it to every member. The errors here are the
+    # SDK's own, made the way its client makes them.
+    describe 'an answer with an error status' do
+      def answer_of(status, words: 'The sentence of the provider.')
+        Anthropic::Errors::APIStatusError.for(
+          url: URI('https://api.anthropic.com/v1/messages'), status: status, headers: {},
+          body: { type: 'error', error: { type: 'some_error', message: words } }, request: nil, response: nil
+        )
+      end
+
+      refused = Lalabase::Llm::Provider::RequestRefusedError
+      failed = Lalabase::Llm::Provider::Error
+      {
+        400 => refused, 401 => Lalabase::Llm::Provider::AuthError, 402 => refused, 403 => refused, 404 => refused,
+        408 => failed, 409 => failed, 412 => refused, 413 => refused, 418 => refused, 422 => refused,
+        429 => Lalabase::Llm::Provider::RateLimitError, 431 => refused, 499 => refused,
+        500 => failed, 501 => failed, 503 => failed, 504 => failed, 529 => failed
+      }.each do |status, klass|
+        it "maps #{status} to #{klass.name.demodulize}, with the status and the SDK's message" do
+          allow(fake_messages).to receive(:create).and_raise(answer_of(status))
+
+          expect { provider.chat(messages: messages) }.to raise_error do |error|
+            expect(error.class).to eq(klass)
+            expect(error.http_status).to eq(status)
+            expect(error.message).to include('The sentence of the provider.')
+          end
+        end
+      end
+
+      # An error event inside a stream: the SDK makes it an error with the status of
+      # the stream, which is 200. No status for a reader to see, and still ours.
+      it 'maps an error event inside a stream to Error, without a status' do
+        allow(fake_messages).to receive(:create).and_raise(answer_of(200, words: 'Overloaded'))
+
+        expect { provider.chat(messages: messages) }.to raise_error do |error|
+          expect(error.class).to eq(Lalabase::Llm::Provider::Error)
+          expect(error.http_status).to be_nil
+          expect(error.message).to include('Overloaded')
+        end
+      end
+
+      it 'maps a connection that failed to Error, without a status' do
+        allow(fake_messages).to receive(:create).and_raise(
+          Anthropic::Errors::APIConnectionError.new(url: URI('https://api.anthropic.com/v1/messages'))
+        )
+
+        expect { provider.chat(messages: messages) }.to raise_error do |error|
+          expect(error.class).to eq(Lalabase::Llm::Provider::Error)
+          expect(error.http_status).to be_nil
+        end
+      end
+
+      it 'maps the same way in a stream and in the list of the models' do
+        allow(fake_messages).to receive(:stream).and_raise(answer_of(402))
+        allow(fake_client).to receive(:models).and_raise(answer_of(409))
+
+        expect { provider.stream_chat(messages: messages) { |_| nil } }
+          .to raise_error(Lalabase::Llm::Provider::RequestRefusedError) { |error| expect(error.http_status).to eq(402) }
+        expect { provider.chat_models }
+          .to raise_error(Lalabase::Llm::Provider::Error) { |error| expect(error.http_status).to eq(409) }
+      end
+    end
+
+    # What is neither an answer nor a failed connection (the SDK raises no such
+    # error of this class today) still reaches the caller unchanged.
+    it 'lets an SDK error that is neither an answer nor a connection through unchanged' do
+      allow(fake_messages).to receive(:create).and_raise(anthropic_error(Anthropic::Errors::APIError, 'other'))
+      expect { provider.chat(messages: messages) }.to raise_error(Anthropic::Errors::APIError, 'other')
     end
   end
 

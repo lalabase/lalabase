@@ -307,6 +307,64 @@ RSpec.describe ProjectIndexerJob, type: :job do
     end
   end
 
+  # The chat half of the indexing can run on Anthropic. Its SDK makes an error of
+  # its own for every status, and until 2026-12-12 the provider handed on the ones
+  # without an arm of their own (a 402 among them) as they came: no Provider::Error,
+  # so the index took class and message, Anthropic's words about the account of the
+  # access. Through the real provider; only the call of the SDK is replaced.
+  describe 'an answer of Anthropic that is an error without an arm of its own' do
+    let(:words) { 'The linked organization org-OPERATOR123 has reached its monthly spend limit' }
+
+    before do
+      stub_external!
+      sdk_error = Anthropic::Errors::APIStatusError.for(
+        url: URI('https://api.anthropic.com/v1/messages'), status: 402, headers: {},
+        body: { type: 'error', error: { type: 'billing_error', message: words } }, request: nil, response: nil
+      )
+      resource = double('messages-resource')
+      allow(resource).to receive(:create).and_raise(sdk_error)
+      allow(Anthropic::Client).to receive(:new).and_return(double('Anthropic::Client', messages: resource))
+      real = Lalabase::Llm::AnthropicProvider.new(api_key: 'sk-ant-test')
+      vision = instance_double(Lalabase::Indexer::VisionGenerator)
+      allow(vision).to receive(:call) { real.chat(messages: [{ role: 'user', content: 'Describe the repository.' }]) }
+      allow(Lalabase::Indexer::VisionGenerator).to receive(:new).and_return(vision)
+    end
+
+    it 'stores a sentence of our own with the status, and logs the words' do
+      logged = []
+      allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block&.call) }
+
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::Provider::RequestRefusedError)
+
+      shown = I18n.t('services.llm.error_for_readers.answered', status: 402)
+      expect(repository.reload.project_index).to have_attributes(status: 'failed', error_message: shown)
+      expect(ProjectIndexRun.where(project_repository: repository).pluck(:status, :error_message)).to eq([['failed', shown]])
+      expect(logged.join("\n")).to include('org-OPERATOR123')
+    end
+  end
+
+  # Two errors of the AI seam are no word of a provider: the state of the
+  # organisation itself. The member can act on them (ask an administrator), so the
+  # index says the sentence the chat says, not "the log of the server says why".
+  describe 'a state of the organisation that stops the AI' do
+    {
+      Lalabase::Llm::QuotaExceededError => 'shared.ai.quota_exhausted_member_hint',
+      Lalabase::Llm::AiDisabledError => 'shared.ai.disabled_member_hint'
+    }.each do |klass, key|
+      it "says the sentence of the chat for #{klass.name.demodulize}" do
+        stub_external!
+        allow(embed_provider).to receive(:embed).and_raise(klass, "internal words about #{organisation.id}")
+
+        expect { described_class.new.perform(repository) }.to raise_error(klass)
+
+        shown = I18n.t(key)
+        expect(shown).not_to match(/translation missing/i)
+        expect(repository.reload.project_index).to have_attributes(status: 'failed', error_message: shown)
+        expect(ProjectIndexRun.where(project_repository: repository).pluck(:error_message)).to eq([shown])
+      end
+    end
+  end
+
   describe 'ensure_index' do
     it 'creates a fresh ProjectIndex when none exists' do
       repository.project_index&.destroy

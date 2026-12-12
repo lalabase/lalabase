@@ -418,9 +418,13 @@ Important:
    the errors of its HTTP client in ONE place, `OpenAiProvider#with_mapped_errors`, which
    stands around every call of the client (chat, stream, embeddings, model list); Vertex
    reads its raw answers and keeps one difference as an override, a 403 is its key
-   (`#http_error_class`). Anthropic maps the classes its SDK raises (`#mapped_error`) and
-   still lets a 409 pass. Until then the OpenAI family knew 400, 401 and 429, in six rescues
-   with two lists, and a chat on a model the key may not use (404) read "an unexpected error".
+   (`#http_error_class`). Anthropic maps the classes its SDK raises (`#mapped_error`): the
+   ones it names, and every other answer by the same table, with the SDK's message and the
+   status. No answer of a provider leaves as the error of a vendor's SDK: until 2026-12-12
+   Anthropic's 402, 408, 409 and 413 did, and since such an error is no `Provider::Error`,
+   the status of a repository index took its message for an error of our code. Until then
+   the OpenAI family knew 400, 401 and 429, in six rescues with two lists, and a chat on a
+   model the key may not use (404) read "an unexpected error".
    ⚠️ The message of such an error holds the provider's own sentence: "<provider> HTTP
    <status>: <sentence>", one line without control characters and without characters that
    only steer the display (a direction mark, a zero-width space), cut at 300, no key and no
@@ -436,8 +440,11 @@ Important:
    index with its history and its mail (`Indexer::JobSupport#index_error_message`). It goes
    by the class, every `Provider::Error`, not by whose words a message holds: an error
    without a status can carry the answer of a token endpoint, a response printed whole or
-   the id of a credential. A new column that a page shows asks it before it stores a
-   message. A caller that logs no words, because
+   the id of a credential. So a provider hands on no error of its vendor's client for an
+   answer. A new column that a page shows asks it before it stores a message, and says a
+   sentence of its own first where the reader can act: the index does for a quota that is
+   used up and for AI that is switched off (`#friendly_index_error`, the sentences of the
+   chat). A caller that logs no words, because
    they can repeat the request, logs `Provider.error_kind(error)`: the class and the status
    the error carries (`Error#http_status`). The vendor client's own error log is off
    (`config/initializers/open_ai.rb`): it wrote every error answer to standard output, whole.

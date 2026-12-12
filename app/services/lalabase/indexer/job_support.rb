@@ -67,6 +67,13 @@ module Lalabase
           I18n.t('views.organisations.indexing.errors.insufficient_scope')
         when Lalabase::Github::Client::NotFoundError
           I18n.t('views.organisations.indexing.errors.repo_not_found')
+        # The state of the organisation itself, no word of a provider: the sentences
+        # the chat says, which tell a member whom to ask. Both are Provider::Error,
+        # so they stand before the sentence for readers in #index_error_message.
+        when Lalabase::Llm::QuotaExceededError
+          I18n.t('shared.ai.quota_exhausted_member_hint')
+        when Lalabase::Llm::AiDisabledError
+          I18n.t('shared.ai.disabled_member_hint')
         end
       end
 

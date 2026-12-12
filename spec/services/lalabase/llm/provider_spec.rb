@@ -340,10 +340,12 @@ RSpec.describe Lalabase::Llm::Provider do
       # (embedding_creation_error): a line break in it writes a second log line in
       # the provider's words, and PostgreSQL refuses a NUL.
       it 'are one line without control characters, whatever the provider sent' do
-        sentence = "bad \u0000 input\r\nsecond line\twith\u0007a bell\u001b[31m and\u007Fa delete\u0085next"
+        # U+009B and U+0090 are C1 controls that no squish takes: only the class does.
+        sentence = "bad \u0000 input\r\nsecond line\twith\u0007a bell\u001b[31m and\u007Fa delete\u0085next" \
+                   "\u009B31mline\u0090end"
 
         expect(error_for(400, { 'error' => { 'message' => sentence } }).message)
-          .to eq('base HTTP 400: bad input second line with a bell [31m and a delete next')
+          .to eq('base HTTP 400: bad input second line with a bell [31m and a delete next 31mline end')
         expect(error_for(502, "a page\nof two lines\u0000").message).to eq('base HTTP 502: a page of two lines')
       end
 

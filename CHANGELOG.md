@@ -83,6 +83,13 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   for a Vertex access with Google's own answer. Where the failure came without an answer
   of the provider (a rejected service account, a credential that is not set up), all of
   these places say that the request to the AI failed and that the server's log says why.
+  Where the AI quota of the organisation is used up or its AI is switched off, the status
+  of a repository index says so in the words of the chat; it showed the name of an error
+  class before.
+- An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
+  the provider, and the status of a repository index quoted Anthropic's answer for them.
+  A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried
+  again, and the index says the sentence above.
 
 ### Upgrade notes
 

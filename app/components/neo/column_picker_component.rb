@@ -26,9 +26,9 @@ module Neo
   class ColumnPickerComponent < ViewComponent::Base
     ELEMENT_ID = 'column-picker'
 
-    # The tick is the time list's tick (user, 07.09.2026): one box for a chosen
+    # The tick is the tick of the lists (07.09.2026): one box for a chosen
     # thing in the app, read from its owner and not typed again.
-    CHECKBOX_CLASSES = "column-picker__check #{TimeSessionsHelper::TIME_LIST_CHECKBOX_CLASSES}".freeze
+    CHECKBOX_CLASSES = "column-picker__check #{NeoCheckboxComponent::TICK_CLASSES}".freeze
 
     def initialize(available:, chosen:, view_name:, fit:, pinned_keys: nil, editable: true, apply_all_url: nil)
       super()

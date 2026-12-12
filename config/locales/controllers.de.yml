@@ -193,6 +193,7 @@ de:
       created: "Ticket wurde erfolgreich erstellt."
       updated: "Ticket wurde erfolgreich aktualisiert."
       deleted: "Ticket wurde erfolgreich gelöscht."
+      save_error: "Beim Speichern ist ein unerwarteter Fehler aufgetreten. Bitte prüfen Sie, was vom Ticket gespeichert wurde, bevor Sie es erneut senden."
       delete_error: "Das Ticket konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut."
       delete_error_detail: "Das Ticket konnte nicht gelöscht werden: %{error}"
       not_found: "Das angeforderte Ticket konnte nicht gefunden werden."

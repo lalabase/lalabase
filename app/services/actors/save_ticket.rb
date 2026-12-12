@@ -55,8 +55,9 @@ module Actors
 
           # Side-effects run after the ticket transaction has committed.
           enqueue_embedding_processing if @ticket.create_embeddings?
-          sync_documents(files)
+          # The files last: where storing them fails, only the files are missing.
           TicketAssignmentSync.call(ticket: @ticket, assignee_ids: assignee_ids, is_new_ticket: is_new_ticket) if assignee_ids
+          sync_documents(files)
 
           success(@ticket)
         end
@@ -75,11 +76,13 @@ module Actors
     # The files are stored after the ticket commits, so they are checked before it is
     # written (FileUploads::Batch): a refusal after the commit left a saved ticket that the
     # person created a second time. A refusal shows the form as it was sent: its values
-    # go onto the record, unsaved, as a failed validation leaves them.
+    # go onto the record, unsaved, as a failed validation leaves them. Not the tags:
+    # Taggable#tag_list= writes them at once on a stored record (the controller hands
+    # them to the form).
     def checked_files
       FileUploads::Batch.call(context: :ticket, files: @ticket_params[:ticket_document_files])
     rescue FileUploads::Batch::Refused
-      @ticket.assign_attributes(@ticket_params.except(*SYNCED_KEYS))
+      @ticket.assign_attributes(@ticket_params.except(*SYNCED_KEYS, :tag_list))
       raise
     end
 

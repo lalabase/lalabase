@@ -1360,10 +1360,13 @@ and the rest). Three layers ask it, each at its own point:
 * **A comment and its files are one transaction** (`PostUpdateService`). A ticket stores its files
   after its own commit (`TicketDocumentSync`, a transaction of its own), so they are checked before
   the ticket is written. A file its model refuses after that answers `:files_not_saved`, "ticket
-  saved, but not its files", so nobody creates the ticket a second time. ⚠️ As before the limits,
+  saved, but not its files", so nobody creates the ticket a second time; the assignees are synced
+  before the files, so nothing else is missing. A failed save draws the form with the assignees and
+  the tags it was sent with (`TicketsController#keep_failed_form`). ⚠️ A refusal never assigns
+  `tag_list` to a stored ticket: `Taggable#tag_list=` writes at once. ⚠️ As before the limits,
   Active Storage copies a file only after the commit. A storage that takes no bytes is an unexpected
   error then: the ticket or the comment stays, with a file row that has no file, the ticket's form
-  comes back without a word and the comment is answered as not created.
+  says that something went wrong and the comment is answered as not created.
 * **Files come in through one field per record**, the one `Batch` stands behind (a new document
   sends its first version nested, and `Actors::SaveDocument` builds that one). The nested
   attributes of a comment take `id` and `_destroy`, an update of a document takes no file. Do not

@@ -5,9 +5,11 @@
 <%# attachments, buttons. Saving answers with Turbo Streams that clear the frame; errors %>
 <%# re-render the surface in place. Escape closes only an unchanged form %>
 <%# (neo_writing_surface_controller). %>
-<%# Locals: ticket, project, source ('index_page' | 'dashboard'). %>
+<%# Locals: ticket, project, source ('index_page' | 'dashboard'); chosen: after a failed save, %>
+<%# the assignees and the tags the form was sent with (TicketsController#keep_failed_form). %>
 <% source = local_assigns[:source] || 'index_page' %>
 <% editing = ticket.persisted? %>
+<% chosen = local_assigns[:chosen] || {} %>
 <turbo-frame id="writing_surface">
   <div class="writing-surface"
        role="dialog" aria-modal="true"
@@ -68,7 +70,8 @@
             <%# Named through the name display seam and listed as the head menu lists them (the viewer first, then by the name shown). The raw first and last name is a blank for a member who never entered one. %>
             <%= form.collection_select :assignee_ids,
                   viewer_ordered_users(assignable_users_for(project, form.object)), :id, method(:viewer_display_name),
-                  { prompt: t('views.organisations.tickets.writing_surface.select_user_prompt') },
+                  { prompt: t('views.organisations.tickets.writing_surface.select_user_prompt'),
+                    selected: chosen[:assignee_ids] || ticket.assignee_ids },
                   { class: "select writing-surface__select", multiple: true, data: { slim_select_target: "select" } } %>
             <%# Empty array when nothing is selected, so an emptied assignment is saved. %>
             <input type="hidden" name="ticket[assignee_ids][]" value="">
@@ -87,7 +90,7 @@
             </div>
           <% end %>
 
-          <%= render 'organisations/tags/tag_form', form: form, taggable: ticket, model_name: 'ticket' %>
+          <%= render 'organisations/tags/tag_form', form: form, taggable: ticket, model_name: 'ticket', chosen: chosen[:tag_list] %>
 
           <div>
             <% if editing && ticket.ticket_documents.any? %>

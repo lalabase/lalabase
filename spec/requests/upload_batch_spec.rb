@@ -48,6 +48,22 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
     yield written
   end
 
+  # What the form of the answer has chosen: the tags as typed, the assignees as ids.
+  def chosen_in_surface
+    surface = Nokogiri::HTML.fragment(Nokogiri::HTML.fragment(response.body).at_css('turbo-stream template').inner_html)
+    { tags: surface.at_css('[name="ticket[tag_list]"]')['value'],
+      assignees: surface.css('[name="ticket[assignee_ids][]"] option[selected]').pluck('value').compact_blank }
+  end
+
+  # As in production: an unexpected error is answered, not raised.
+  def without_reraise
+    original = Rails.application.config.x.actors.reraise_unexpected
+    Rails.application.config.x.actors.reraise_unexpected = false
+    yield
+  ensure
+    Rails.application.config.x.actors.reraise_unexpected = original
+  end
+
   def too_many(count)
     I18n.t('services.file_uploads.refusals.too_many_files', count: count, chosen: count + 1, locale: :de)
   end
@@ -92,6 +108,29 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(response.body).to include('target="writing_surface"', CGI.escapeHTML(too_many(max[:ticket])), 'Geändert')
     end
 
+    it 'leaves the tags and the assignees of a stored ticket as they were, and draws the chosen ones' do
+      ticket.update!(tag_list: 'alt')
+      before = stored_rows
+
+      patch organisation_project_ticket_path(organisation, project, ticket),
+            params: { ticket: { title: 'Fall', tag_list: 'neu', assignee_ids: ['', user.id],
+                                ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
+
+      expect(stored_rows).to eq(before)
+      expect(Ticket.find(ticket.id).tag_list).to eq(['alt'])
+      expect(Tag.where(name: 'neu')).to be_empty
+      expect(ticket.ticket_assignments.reload).to be_empty
+      expect(chosen_in_surface).to eq(tags: 'neu', assignees: [user.id])
+    end
+
+    it 'draws the form of a new ticket with the tags and the assignees that were chosen' do
+      post organisation_project_tickets_path(organisation, project),
+           params: { ticket: { title: 'Neu', tag_list: 'eilig, kunde', assignee_ids: ['', user.id],
+                               ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
+
+      expect(chosen_in_surface).to eq(tags: 'eilig, kunde', assignees: [user.id])
+    end
+
     it 'names the reason on the page of a form without Turbo' do
       post organisation_project_tickets_path(organisation, project),
            params: { ticket: { title: 'Neu', ticket_document_files: uploads(max[:ticket] + 1) } }, headers: page
@@ -123,14 +162,30 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       end
 
       post organisation_project_tickets_path(organisation, project),
-           params: { ticket: { title: 'Neu', ticket_document_files: uploads(2) } }, headers: turbo
+           params: { ticket: { title: 'Neu', assignee_ids: [user.id], ticket_document_files: uploads(2) } }, headers: turbo
 
       saved = Ticket.find_by!(title: 'Neu')
       expect(saved.ticket_documents).to be_empty
+      # Only the files are missing, as the answer says.
+      expect(saved.assignees).to eq([user])
       expect(response.body).to include(CGI.escapeHTML('Ticket gespeichert, die Dateien nicht: Speicher voll'))
       # The surface comes back as the form of the saved ticket: sending it again changes
       # that ticket instead of creating a second one.
       expect(response.body).to include(organisation_project_ticket_path(organisation, project, saved))
+    end
+
+    it 'says so when an edit fails unexpectedly, in the surface and without the text of the exception' do
+      ticket
+      allow(TicketDocumentSync).to receive(:call).and_raise(IOError, 'disk /srv/storage is full')
+
+      without_reraise do
+        patch organisation_project_ticket_path(organisation, project, ticket),
+              params: { ticket: { title: 'Fall', ticket_document_files: uploads(1) } }, headers: turbo
+      end
+
+      expect(response.body).to include('action="replace" target="writing_surface"',
+                                       CGI.escapeHTML(I18n.t('flash.tickets.save_error', locale: :de)))
+      expect(response.body).not_to include('disk /srv/storage')
     end
   end
 

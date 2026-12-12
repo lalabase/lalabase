@@ -38,6 +38,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   back without a word, so the ticket was easily created a second time. The files are checked
   before the ticket is saved now. Where a file is refused only after that, the answer says
   that the ticket is saved and its files are not.
+- The form of a ticket that could not be saved lost the chosen assignees and tags. It comes
+  back with them now. An edit that ended in an unexpected error was answered as saved; the
+  form says now that something went wrong.
 
 ### Upgrade notes
 

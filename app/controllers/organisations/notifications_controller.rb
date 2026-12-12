@@ -9,7 +9,7 @@ class Organisations::NotificationsController < Organisations::BaseController
   # Whitelist, because the value is reflected into a redirect URL.
   ALLOWED_VIEWPORT_MODES = %w[desktop mobile].freeze
 
-  before_action :set_notification, only: %i[show update destroy mark_read mark_unread archive unarchive mark_group_read activities row]
+  before_action :set_notification, only: %i[show update destroy mark_read mark_unread archive unarchive row]
   before_action :set_notification_for_open, only: [:open]
 
   def index
@@ -212,39 +212,6 @@ class Organisations::NotificationsController < Organisations::BaseController
       format.html { redirect_back fallback_location: organisation_notifications_path(current_organisation) }
       format.turbo_stream { render :update }
       format.json { render json: { status: 'read', unread_count: @unread_count } }
-    end
-  end
-
-  def stats
-    authorize :notifications, :stats?
-
-    # Optimized statistics query - single DB hit with conditional aggregation.
-    # The numbers of the list of the notifications: without the rows that are
-    # listed in a place of their own here.
-    base_scope = listed_here(policy_scope(current_user.notifications).for_current_tenant_user(current_user).channel_in_app)
-
-    stats_query = base_scope.group(
-      "CASE
-         WHEN state = 'archived' THEN 'archived'
-         WHEN state = 'read' THEN 'read'
-         WHEN state IN ('queued', 'sent', 'delivered') THEN 'unread'
-         ELSE 'other'
-       END",
-      "CASE WHEN created_at > '#{7.days.ago.to_fs(:db)}' THEN 'recent' ELSE 'older' END"
-    ).count
-
-    # Parse results efficiently
-    @stats = {
-      total_count: base_scope.count,
-      unread_count: stats_query.select { |k, _| k[0] == 'unread' }.values.sum,
-      read_count: stats_query.select { |k, _| k[0] == 'read' }.values.sum,
-      archived_count: stats_query.select { |k, _| k[0] == 'archived' }.values.sum,
-      recent_count: stats_query.select { |k, _| k[1] == 'recent' }.values.sum
-    }
-
-    respond_to do |format|
-      format.html { render :stats }
-      format.json { render json: @stats }
     end
   end
 
@@ -503,31 +470,6 @@ class Organisations::NotificationsController < Organisations::BaseController
 
   private
 
-  def notification_object_display_name(notification)
-    if notification.notifiable.present?
-      case notification.notifiable_type
-      when 'Ticket'
-        ticket = notification.notifiable
-        project = ticket.project if ticket.respond_to?(:project)
-        project_name = project&.name || 'Unknown Project'
-        "#{project_name} - ##{ticket.number} #{ticket.title}"
-      when 'Project'
-        notification.notifiable.title
-      when 'Document'
-        notification.notifiable.title
-      when 'Note'
-        notification.notifiable.title
-      else
-        notification.notifiable_type.humanize
-      end
-    else
-      t('flash.notifications.notifiable_deleted', type: notification.notifiable_type.humanize)
-    end
-  rescue StandardError => e
-    Rails.logger.error "Error in notification_object_display_name: #{e.message}"
-    notification.notifiable_type.humanize
-  end
-
   def extract_submitted_scope_from_params
     # Extract scope hints from hidden form fields if provided
     submitted_events = params[:submitted_event_types]&.compact_blank
@@ -625,115 +567,6 @@ class Organisations::NotificationsController < Organisations::BaseController
     else
       preferences_organisation_notifications_path(current_organisation)
     end
-  end
-
-  public
-
-  def mark_group_read
-    authorize @notification, :mark_group_read?
-
-    # Mark all notifications in the same group as read. A row that is listed in a
-    # place of its own here is no row of the list of the notifications and stays
-    # as it is, in a group and alone.
-    if @notification.grouped?
-      # Find all notifications with the same group_key for this user
-      grouped_notifications = listed_here(
-        policy_scope(current_user.notifications)
-          .for_current_tenant_user(current_user)
-          .channel_in_app
-          .where(group_key: @notification.group_key)
-      ).unread
-
-      grouped_notifications.bulk_transition!(
-        state: 'read',
-        read_at: Time.current
-      )
-
-      render json: group_read_answer(grouped_notifications.count)
-    elsif Inbox::ListedElsewhere.row?(@notification)
-      render json: group_read_answer(0)
-    else
-      # Just mark this single notification as read, under its lock as in #show.
-      @notification.with_lock { @notification.mark_as_read! }
-
-      render json: {
-        success: true,
-        marked_count: 1,
-        message: 'Marked notification as read'
-      }
-    end
-  rescue StandardError => e
-    render json: {
-      success: false,
-      error: e.message
-    }, status: :unprocessable_entity
-  end
-
-  def activities
-    authorize @notification, :activities?
-    # The event in words, as the inbox row says it (Inbox::ActivityLine): the
-    # reader's language, never the stored action key.
-    line = Inbox::ActivityLine.new(@notification)
-
-    # Return individual activities that make up this grouped notification
-    if @notification.grouped?
-      actor_ids = group_actor_ids_newest_first(@notification)
-      activities_data = []
-
-      # Batch load all actors to prevent N+1 queries
-      actors = User.where(id: actor_ids).index_by(&:id)
-
-      actor_ids.each_with_index do |actor_id, index|
-        actor = actors[actor_id]
-        next unless actor
-
-        # Estimated, the row keeps no time per actor: back from when the latest
-        # event happened, never before the earliest one. Not last_event_at, the
-        # moment the event reached the row: a retried fanout would date every
-        # actor by its delay.
-        estimated_time = [@notification.happened_at - (index * 30).seconds, @notification.first_event_at].max
-
-        activities_data << {
-          actor_name: actor.full_name,
-          action: line.event_words,
-          timestamp: estimated_time,
-          time_ago: helpers.time_ago_in_words(estimated_time)
-        }
-      end
-
-      render partial: 'notifications/group_activities',
-             locals: { activities: activities_data }
-    else
-      # Single notification - return basic info
-      activity_data = [{
-        actor_name: @notification.actor&.full_name || t('views.organisations.notifications.item.system_actor'),
-        action: line.event_words,
-        timestamp: @notification.happened_at,
-        time_ago: helpers.time_ago_in_words(@notification.happened_at)
-      }]
-
-      render partial: 'notifications/group_activities',
-             locals: { activities: activity_data }
-    end
-  rescue StandardError => e
-    Rails.logger.error "Failed to load notification activities: #{e.message}"
-    render json: {
-      success: false,
-      error: 'Failed to load activities'
-    }, status: :internal_server_error
-  end
-
-  private
-
-  # The actors of a grouped row for its activities popover, the actor of the
-  # event the row's line names (actor_id) first, then the others newest first.
-  # RowEvents.fold! keeps actor_ids oldest first with that actor last; a row
-  # folded before it kept them in the order they first came, with the leading
-  # actor anywhere (Ada, Ben, Ada again: [Ada, Ben], actor_id Ada).
-  def group_actor_ids_newest_first(notification)
-    lead = notification.actor_id
-    others = Array(notification.payload['actor_ids']).compact.uniq - [lead]
-    [lead, *others.reverse].compact
   end
 
   def set_notification
@@ -936,11 +769,6 @@ class Organisations::NotificationsController < Organisations::BaseController
 
   def empty_selection?(selected_ids)
     params[:selection].present? && selected_ids.empty?
-  end
-
-  # The answer of mark_group_read for a group, with the number it names.
-  def group_read_answer(count)
-    { success: true, marked_count: count, message: "Marked #{count} notifications as read" }
   end
 
   # The number at "Ungelesen" of the list head: the unread rows the list of the

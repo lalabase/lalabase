@@ -69,6 +69,12 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   `conversations_enabled` on `GET /api/v1/organisations` stays and is `true` for every
   organisation, and `listed_elsewhere=exclude` on `GET /api/v1/notifications` leaves out
   the rows about a conversation in every organisation. API version 1.27.1 (#436).
+- Three addresses of an organisation's inbox are gone. No page, no script and no client
+  asked them, each was reached only by typing it: the statistics page
+  (`/org/:id/inbox/stats`), the JSON answer that marked a group of rows read
+  (`/org/:id/inbox/:id/mark_group_read`) and the lines of a popover no page opens
+  (`/org/:id/inbox/:id/activities`). Each answers 404 now. The token API and MCP never
+  had them.
 
 ### Fixed
 

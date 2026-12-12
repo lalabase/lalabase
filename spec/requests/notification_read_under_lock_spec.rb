@@ -2,14 +2,13 @@
 
 require 'rails_helper'
 
-# What: the two single-row reads of the web (#show, the single branch of
-#       #mark_group_read) decide on the row under its lock.
-# Why:  both looked the row up before they wrote. An archive that committed in
+# What: the single-row read of the web (#show) decides on the row under its lock.
+# Why:  it looked the row up before it wrote. An archive that committed in
 #       between (from another tab, or through the API) was written over with
 #       "read": the row came back into the inbox with archived_at still set.
 # How:  the archive lands while the request runs, after the row was loaded and
-#       before it is marked, by wrapping Inbox::ListedElsewhere.row?, which both
-#       actions ask in between.
+#       before it is marked, by wrapping Inbox::ListedElsewhere.row?, which the
+#       action asks in between.
 RSpec.describe 'web reads of one notification under its lock', type: :request do
   let(:organisation) { create(:organisation) }
   let(:reader) { create(:user) }
@@ -57,15 +56,6 @@ RSpec.describe 'web reads of one notification under its lock', type: :request do
     archive_meanwhile
 
     visit_show
-
-    expect(state_now).to eq('archived')
-  end
-
-  it 'leaves the row archived when an archive lands while #mark_group_read marks it' do
-    archive_meanwhile
-
-    patch mark_group_read_organisation_notification_path(organisation, notification),
-          headers: { 'Accept' => 'application/json' }
 
     expect(state_now).to eq('archived')
   end

@@ -87,8 +87,6 @@ en:
           mark_read: Mark read
           archive: Archive
           clear: Clear selection
-        activities:
-          empty: No detailed activities available.
         item:
           conversation_last_line: "%{author}: %{text}"
           system_actor: System
@@ -174,14 +172,6 @@ en:
               title: Meeting deleted
               what: deleted a meeting
           close: Close
-        stats:
-          title: Statistics
-          description: Overview of your notification activity in this organization
-          total_notifications: Total Notifications
-          unread: Unread
-          read: Read
-          archived: Archived
-          last_7_days: Last 7 Days
         preferences:
           page_title: Settings
           subtitle: Choose which notifications you receive

@@ -78,14 +78,6 @@ RSpec.describe NotificationPolicy, :ci_guard, type: :policy do
     it_behaves_like 'owner and tenant gated action', :archive?
   end
 
-  describe '#mark_group_read?' do
-    it_behaves_like 'owner and tenant gated action', :mark_group_read?
-  end
-
-  describe '#activities?' do
-    it_behaves_like 'owner and tenant gated action', :activities?
-  end
-
   describe '#open?' do
     it 'delegiert an show?' do
       policy = described_class.new(recipient, notification)

@@ -87,8 +87,6 @@ de:
           mark_read: Als gelesen
           archive: Archivieren
           clear: Auswahl aufheben
-        activities:
-          empty: Keine einzelnen Aktivitäten verfügbar.
         item:
           conversation_last_line: "%{author}: %{text}"
           system_actor: System
@@ -174,14 +172,6 @@ de:
               title: Meeting gelöscht
               what: hat ein Meeting gelöscht
           close: Schließen
-        stats:
-          title: Statistik
-          description: Überblick über Ihre Mitteilungen in dieser Organisation
-          total_notifications: Mitteilungen gesamt
-          unread: Ungelesen
-          read: Gelesen
-          archived: Archiviert
-          last_7_days: Letzte 7 Tage
         preferences:
           page_title: Einstellungen
           subtitle: Wähle aus, welche Mitteilungen du erhältst

@@ -15,7 +15,6 @@ RSpec.describe NotificationsPolicy, :ci_guard, type: :policy do
       update_preferences?
       ticket_exceptions?
       remove_ticket_exception?
-      stats?
     ].each do |action|
       it "erlaubt #{action}" do
         expect(subject.public_send(action)).to be true

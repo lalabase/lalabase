@@ -462,7 +462,6 @@
 11.5 spec/requests/list_pagination_bars_spec.rb
 1.3 spec/requests/locale_per_request_spec.rb
 19.9 spec/requests/misshapen_parameters_spec.rb
-0.8 spec/requests/notification_group_activities_spec.rb
 0.5 spec/requests/notification_open_conversation_row_spec.rb
 8.1 spec/requests/notifications_and_messages_wording_spec.rb
 0.7 spec/requests/notifications_avatar_preload_spec.rb

@@ -499,9 +499,6 @@ Rails.application.routes.draw do
         patch :preferences, action: :update_preferences
         get :ticket_exceptions
         delete :remove_ticket_exception
-
-        # Statistics & analytics (optional for later)
-        get :stats
       end
 
       member do
@@ -513,10 +510,6 @@ Rails.application.routes.draw do
 
         # Deep link that marks notification as read before redirecting
         get :open
-
-        # Grouped notifications
-        patch :mark_group_read
-        get :activities
 
         # The list drawn again after a read, as streams that change nothing: the list,
         # the count at "Ungelesen", the sidebar and the lane's head. The lane of a

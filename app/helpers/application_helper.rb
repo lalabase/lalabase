@@ -504,39 +504,6 @@ module ApplicationHelper
 
   # === Notification Helpers ===
 
-  # Get target path for a notification
-  def notification_target_path(notification)
-    organisation_obj = notification.respond_to?(:organisation) ? notification.organisation : nil
-    organisation = organisation_obj || current_organisation
-    organisation_id = organisation.respond_to?(:id) ? organisation.id : organisation
-
-    return organisation_notifications_path(organisation_id) unless notification.notifiable
-    # The request to hand over as NotificationsHelper#notification_target_path leads it (views
-    # reach that one first).
-    return organisation_conversations_path(organisation_id, ConversationsHelper::HANDOVER_QUERY) if Conversations::HandoverRequest.row?(notification)
-
-    notifiable = notification.notifiable
-
-    case notifiable
-    when Ticket
-      if notifiable.project
-        organisation_project_ticket_path(organisation_id, notifiable.project, notifiable)
-      else
-        organisation_ticket_path(organisation_id, notifiable)
-      end
-    when Project
-      organisation_project_path(organisation_id, notifiable)
-    when Document
-      organisation_project_document_path(organisation_id, notifiable.project, notifiable)
-    when Note
-      organisation_project_note_path(organisation_id, notifiable.project, notifiable)
-    else
-      organisation_notifications_path(organisation_id)
-    end
-  rescue StandardError
-    organisation_notifications_path(organisation_id || current_organisation)
-  end
-
   def navigation_notifications_label(unread_count)
     count = unread_count.to_i
     base = I18n.t('navigation.notifications_label', count: count)

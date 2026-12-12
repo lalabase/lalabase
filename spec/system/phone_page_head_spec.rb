@@ -145,7 +145,6 @@ RSpec.describe 'The page head on a phone', type: :system do
     {
       preferences_organisation_notifications_path(organisation) => [inbox, inbox, I18n.t('views.organisations.notifications.index.settings')],
       ticket_exceptions_organisation_notifications_path(organisation) => [inbox, inbox, I18n.t('views.organisations.notifications.index.ticket_exceptions')],
-      stats_organisation_notifications_path(organisation) => [inbox, inbox, I18n.t('views.organisations.notifications.stats.title')],
       edit_organisation_smart_folder_path(organisation, folder) => [views, folder.name, nil]
     }.each do |path, (section, back_label, own_name)|
       visit path

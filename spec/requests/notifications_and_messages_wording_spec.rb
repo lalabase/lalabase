@@ -6,7 +6,7 @@ require 'rails_helper'
 #        in English "Notifications") and the place where people write to each other
 #        ("Nachrichten", "Messages"). Pinned where they are read: the sidebar inside an
 #        organisation, the sidebar above the organisations, the head of the notifications
-#        page, its settings and statistics pages, the way of an archived row back, the
+#        page, its settings page, the way of an archived row back, the
 #        messages page and the phone's "Mehr" page, in German and in English. And the door
 #        behind the link of a mail: what it switches off, and what it says it did. And the
 #        two places that say who a ticket tells: its history and the dialog that moves it.
@@ -32,10 +32,10 @@ RSpec.describe 'The words for notifications and messages', :ci_guard, type: :req
 
   words = {
     'de' => { list: 'Mitteilungen', all: 'Alle Mitteilungen', messages: 'Nachrichten', settings: 'Einstellungen',
-              meetings: 'Meetings', statistics: 'Statistik', no_messages: 'Noch keine Nachrichten',
+              meetings: 'Meetings', no_messages: 'Noch keine Nachrichten',
               thread: 'Unterhaltung', by_mail: 'per Mail' },
     'en' => { list: 'Notifications', all: 'All notifications', messages: 'Messages', settings: 'Settings',
-              meetings: 'Meetings', statistics: 'Statistics', no_messages: 'No messages yet',
+              meetings: 'Meetings', no_messages: 'No messages yet',
               thread: 'Conversation', by_mail: 'mails' }
   }.freeze
 
@@ -130,14 +130,6 @@ RSpec.describe 'The words for notifications and messages', :ci_guard, type: :req
         expect(doc.at_css('main h1').text.squish).to eq(word[:list])
         expect(crumb_line(doc)).to eq("#{word[:list]} / #{word[:settings]}")
         expect(doc.at_css('title').text.squish).to start_with(word[:settings])
-        expect(old_words_found(old_words.fetch(locale), old_words_read.fetch(locale))).to be_empty
-      end
-
-      it 'names the section in the head of the statistics page and the page in its crumb line' do
-        doc = page_at(stats_organisation_notifications_path(organisation), locale)
-
-        expect(doc.at_css('main h1').text.squish).to eq(word[:list])
-        expect(crumb_line(doc)).to eq("#{word[:list]} / #{word[:statistics]}")
         expect(old_words_found(old_words.fetch(locale), old_words_read.fetch(locale))).to be_empty
       end
 

@@ -110,7 +110,7 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
     ONE grouped query, `unread` (everything: the level rows) and `unread_listed` (the pill and the
     select of `/inbox`); `InboxQuery.stamp` leaves such rows out, for the page and the job alike;
   * an organisation's inbox outside the seam: the "Ungelesen" pill (`notifications` of `UnreadSplit`),
-    `stats`, and mark all read / archive all WITHOUT ids and mark group read (a selection names its rows);
+    and mark all read / archive all WITHOUT ids (a selection names its rows);
   * `BroadcastService#broadcast_creation`: no "new notifications" banner for such a row, both counts still;
   * the briefing tile and the overview's two notification widgets.
 

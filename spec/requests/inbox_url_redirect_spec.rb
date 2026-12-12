@@ -106,8 +106,7 @@ RSpec.describe 'Inbox URL rename', type: :request do
       mark_all_read_organisation_notifications_path: '/mark_all_read',
       archive_all_organisation_notifications_path: '/archive_all',
       preferences_organisation_notifications_path: '/preferences',
-      ticket_exceptions_organisation_notifications_path: '/ticket_exceptions',
-      stats_organisation_notifications_path: '/stats'
+      ticket_exceptions_organisation_notifications_path: '/ticket_exceptions'
     }.each do |helper, suffix|
       it "#{helper} → /inbox#{suffix}" do
         path = helpers.send(helper, organisation_id: organisation.id)
@@ -120,8 +119,6 @@ RSpec.describe 'Inbox URL rename', type: :request do
       mark_unread_organisation_notification_path: '/mark_unread',
       archive_organisation_notification_path: '/archive',
       open_organisation_notification_path: '/open',
-      mark_group_read_organisation_notification_path: '/mark_group_read',
-      activities_organisation_notification_path: '/activities',
       organisation_notification_path: ''
     }.each do |helper, suffix|
       it "#{helper} → /inbox/:id#{suffix}" do
@@ -129,6 +126,38 @@ RSpec.describe 'Inbox URL rename', type: :request do
                                     id: notification_id)
         expect(path).to eq("/org/#{organisation.id}/inbox/#{notification_id}#{suffix}")
       end
+    end
+
+    # Three addresses that nothing asked are gone (2026-12-12): the statistics page,
+    # the JSON answer that marked a group of rows read, and the lines of a popover
+    # no page opened. Every rule of the inbox had to hold at them all the same.
+    it 'mounts no address for the statistics, a group read and the activities of a row' do
+      routes = Rails.application.routes
+      row = "/org/#{organisation.id}/inbox/#{notification_id}"
+
+      expect { routes.recognize_path("#{row}/mark_group_read", method: :patch) }
+        .to raise_error(ActionController::RoutingError)
+      expect { routes.recognize_path("#{row}/activities", method: :get) }
+        .to raise_error(ActionController::RoutingError)
+      expect(routes.recognize_path("#{row}/mark_read", method: :patch)).to include(action: 'mark_read')
+      # "stats" reads as the id of a row now.
+      expect(routes.recognize_path("/org/#{organisation.id}/inbox/stats", method: :get))
+        .to include(action: 'show', id: 'stats')
+    end
+
+    it 'answers the old address of the statistics like a row that does not exist' do
+      member = create(:user)
+      ActsAsTenant.with_tenant(organisation) do
+        create(:membership, user: member, organisation: organisation,
+                            role: create(:admin_role, organisation: organisation), active: true)
+      end
+      sign_in member
+
+      get "/org/#{organisation.id}/inbox/preferences"
+      expect(response).to have_http_status(:ok)
+
+      get "/org/#{organisation.id}/inbox/stats"
+      expect(response).to have_http_status(:not_found)
     end
   end
 
@@ -176,7 +205,6 @@ RSpec.describe 'Inbox URL rename', type: :request do
     {
       '' => 'index',
       '/preferences' => 'preferences',
-      '/stats' => 'stats',
       '/ticket_exceptions' => 'ticket_exceptions'
     }.each do |suffix, expected_action|
       it "GET /inbox#{suffix} → notifications##{expected_action}" do

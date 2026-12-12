@@ -25,9 +25,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   files, a document version is one file, and everything sent with one save, files and text,
   may be at most 116 MB. Over a limit nothing is stored and the answer names the limit: a
   comment stays in its field with what was typed and chosen, a new ticket or document keeps
-  its text in the form. Without JavaScript a save over 116 MB ends on a page that says the
-  request is too large. Files that are stored already stay as they are, larger ones too. The
-  codebase import, pictures inside a text and profile pictures keep the limits they had.
+  its text in the form. A message beside the form stands until it is closed or the next form
+  is sent. Without JavaScript a save over 116 MB ends on a page that says the request is too
+  large. Files that are stored already stay as they are, larger ones too. The codebase
+  import, pictures inside a text and profile pictures keep the limits they had.
 
 ### Fixed
 
@@ -41,7 +42,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - The form of a ticket that could not be saved lost the chosen assignees and tags and the
   files marked for removal. It comes back with them now. An edit that ended in an unexpected
   error was answered as saved; the form says now that something went wrong. A message that
-  arrives while the form is open stands in front of it; before, it lay behind the form.
+  arrives while the form is open stands in front of it; before, it lay behind the form. And
+  after a save that failed, the form asks before it closes with what was typed.
 
 ### Upgrade notes
 

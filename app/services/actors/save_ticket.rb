@@ -55,7 +55,7 @@ module Actors
 
           # Side-effects run after the ticket transaction has committed.
           enqueue_embedding_processing if @ticket.create_embeddings?
-          # The files last: where storing them fails, only the files are missing.
+          # The files last: where storing them fails, only their change is missing.
           TicketAssignmentSync.call(ticket: @ticket, assignee_ids: assignee_ids, is_new_ticket: is_new_ticket) if assignee_ids
           sync_documents(files)
 

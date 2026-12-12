@@ -4,7 +4,9 @@ require 'rails_helper'
 
 # What:  A comment with one file more than Lalabase::UploadLimits allows is refused in the
 #        browser as the request specs describe it: the reason stands in the flash, the
-#        composer stays open with the text that was typed, and no comment is written.
+#        composer stays open with the text that was typed, and no comment is written. The
+#        next try takes the reason away with it. The form of a ticket asks before it closes
+#        with what was refused.
 #        A ticket over the limit of a whole request keeps its form, and the reason stands
 #        in front of it, on a desk and on a phone.
 # Type:  System spec with headless Chrome, through the real composer and its file field.
@@ -65,6 +67,35 @@ RSpec.describe 'A refused upload in the browser', :ci_guard, type: :system do
     expect(page).to have_css("#{composer} [data-collapse-target='content']:not(.hidden)")
     expect(page.evaluate_script(%(document.querySelector("#{editor}").innerText))).to include('Bitte nicht verlieren')
     expect(ActsAsTenant.without_tenant { Post.where(ticket_id: ticket.id).count }).to eq(0)
+
+    # The same form sent twice within half a second counts as a double click
+    # (lib/duplicate_request_guard.js); nobody chooses another file that fast.
+    sleep 0.6
+    within(composer) do
+      attach_file('post[post_document_files][]', @files.first, make_visible: true)
+      find("button[type='submit']").click
+    end
+    expect(page).to have_css("#posts-container-#{ticket.id}", text: 'Bitte nicht verlieren', wait: 10)
+    expect(page).to have_no_css('#flash', text: expected, wait: 5)
+  end
+
+  it 'asks before the form of a ticket closes with what was refused' do
+    open_ticket_form
+    attach_file('ticket[ticket_document_files][]', @files, make_visible: true)
+    find('.writing-surface button[type="submit"]').click
+    expect(page).to have_css('.writing-surface__errors', text: 'Höchstens 20 Dateien', wait: 10)
+
+    dismiss_confirm(I18n.t('views.organisations.tickets.writing_surface.unsaved_changes', locale: :de)) do
+      find('.writing-surface__actions button[type="button"]').click
+    end
+    expect(find('.writing-surface input[name="ticket[title]"]').value).to eq('Bitte nicht verlieren')
+  end
+
+  def open_ticket_form(**query)
+    visit organisation_project_tickets_path(organisation, project, **query)
+    wait_for_stimulus('body', 'turbo-cache')
+    find('a[href*="/tickets/new"][data-turbo-frame="writing_surface"]', match: :first).click
+    find('.writing-surface input[name="ticket[title]"]', wait: 10).send_keys('Bitte nicht verlieren')
   end
 
   # How many points of a grid over the flash show the flash itself, and what else lies on top.
@@ -83,24 +114,35 @@ RSpec.describe 'A refused upload in the browser', :ci_guard, type: :system do
     JS
   end
 
-  { 'a desk' => [1400, 900, 'desktop'], 'a phone' => [390, 844, 'mobile'] }.each do |screen, (width, height, viewport)|
+  # A window of headless Chrome stops at 500 pixels: the width of a phone is emulated.
+  def with_screen(width, height, phone:)
+    return yield page.current_window.resize_to(width, height) unless phone
+
+    browser = page.driver.browser
+    browser.execute_cdp('Emulation.setDeviceMetricsOverride', width: width, height: height, deviceScaleFactor: 1, mobile: true)
+    yield
+  ensure
+    browser&.execute_cdp('Emulation.clearDeviceMetricsOverride')
+    browser&.execute_cdp('Emulation.setTouchEmulationEnabled', enabled: false)
+  end
+
+  { 'a desk' => [1400, 900, false], 'a phone' => [390, 844, true] }.each do |screen, (width, height, phone)|
     it "shows the limit of a whole request in front of the form of a ticket on #{screen}" do
-      # The sum of a form without files is already too much: no body of 116 MB is sent.
+      # A form without a file is refused as too large already: no body of 116 MB is sent.
       allow_any_instance_of(Lalabase::UploadBodyLimit).to receive(:refusal_reason) do |_middleware, env|
         :body_too_large if env['REQUEST_METHOD'] == 'POST'
       end
-      page.current_window.resize_to(width, height)
 
-      visit organisation_project_tickets_path(organisation, project, viewport: viewport)
-      wait_for_stimulus('body', 'turbo-cache')
-      find('a[href*="/tickets/new"][data-turbo-frame="writing_surface"]', match: :first).click
-      find('.writing-surface input[name="ticket[title]"]', wait: 10).send_keys('Bitte nicht verlieren')
-      find('.writing-surface button[type="submit"]').click
+      with_screen(width, height, phone: phone) do
+        open_ticket_form(viewport: phone ? 'mobile' : 'desktop')
+        find('.writing-surface button[type="submit"]').click
 
-      expect(page).to have_css('#flash [data-controller="neo-flash"]', text: '116 MB', visible: :all, wait: 10)
-      expect(flash_seen).to eq('points' => 21, 'seen' => 21, 'above' => [])
-      expect(find('.writing-surface input[name="ticket[title]"]').value).to eq('Bitte nicht verlieren')
-      expect(ActsAsTenant.without_tenant { Ticket.where(title: 'Bitte nicht verlieren') }).to be_empty
+        expect(page).to have_css('#flash [data-controller="neo-flash"]', text: '116 MB', visible: :all, wait: 10)
+        expect(page.evaluate_script('window.innerWidth')).to eq(width)
+        expect(flash_seen).to eq('points' => 21, 'seen' => 21, 'above' => [])
+        expect(find('.writing-surface input[name="ticket[title]"]').value).to eq('Bitte nicht verlieren')
+        expect(ActsAsTenant.without_tenant { Ticket.where(title: 'Bitte nicht verlieren') }).to be_empty
+      end
     end
   end
 end

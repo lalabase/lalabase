@@ -58,6 +58,13 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       assignees: surface.css('[name="ticket[assignee_ids][]"] option[selected]').pluck('value').compact_blank }
   end
 
+  # The flashes of the answer that stand until they are closed. Where a flash is all that
+  # says why nothing was saved, it must not fade while the person looks elsewhere.
+  def lasting_flashes
+    Nokogiri::HTML.fragment(response.body)
+                  .css('turbo-stream[target="flash"] [data-neo-flash-auto-hide-value="false"]').map { |flash| flash.text.squish }
+  end
+
   # As in production: an unexpected error is answered, not raised.
   def without_reraise
     original = Rails.application.config.x.actors.reraise_unexpected
@@ -124,6 +131,18 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(Tag.where(name: 'neu')).to be_empty
       expect(ticket.ticket_assignments.reload).to be_empty
       expect(chosen_in_surface).to eq(tags: 'neu', assignees: [user.id])
+    end
+
+    it 'leaves the tags and the assignees of a stored ticket that were taken away, and draws none' do
+      ticket.update!(tag_list: 'alt')
+      ticket.assignees << user
+
+      patch organisation_project_ticket_path(organisation, project, ticket),
+            params: { ticket: { title: 'Fall', tag_list: '', assignee_ids: [''],
+                                ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
+
+      expect(Ticket.find(ticket.id)).to have_attributes(tag_list: ['alt'], assignees: [user])
+      expect(chosen_in_surface).to eq(tags: '', assignees: [])
     end
 
     it 'keeps the files ticked for removal ticked, and stored' do
@@ -234,7 +253,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
 
       expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include('target="flash"', CGI.escapeHTML(too_many(max[:post])))
+      expect(lasting_flashes).to eq([too_many(max[:post])])
       expect(response.body).not_to include('new-post-composer')
     end
 
@@ -313,7 +332,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(stored_rows).to eq(before)
       expect(post_record.reload.content.to_plain_text).not_to eq('Neu')
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include(CGI.escapeHTML(too_many(max[:post])))
+      expect(lasting_flashes).to eq([too_many(max[:post])])
     end
   end
 
@@ -330,7 +349,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
 
       expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include('target="flash"', CGI.escapeHTML(too_many(max[:document])))
+      expect(lasting_flashes).to contain_exactly(end_with(too_many(max[:document])))
     end
 
     it 'refuses the first version over the file limit: no document' do
@@ -344,7 +363,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
 
       expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include('Nichts gespeichert: teil-1.txt ist 1 MB groß')
+      expect(lasting_flashes).to contain_exactly(include('Nichts gespeichert: teil-1.txt ist 1 MB groß'))
     end
 
     it 'refuses a new version over the file limit before the document is locked' do
@@ -359,7 +378,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
 
       expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include(CGI.escapeHTML('Nichts gespeichert: teil-1.txt ist 1 MB groß'))
+      expect(lasting_flashes).to contain_exactly(start_with('Nichts gespeichert: teil-1.txt ist 1 MB groß'))
     end
   end
 end

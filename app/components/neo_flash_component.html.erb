@@ -3,6 +3,7 @@
      class="<%= component_classes %>"
      style="opacity: 0;"
      data-controller="neo-flash"
+     data-action="<%= 'turbo:submit-start@document->neo-flash#dismiss' unless @auto_hide %>"
      data-neo-flash-auto-show-value="<%= true %>"
      data-neo-flash-auto-hide-value="<%= @auto_hide %>"
      data-neo-flash-hide-delay-value="<%= @hide_delay %>">

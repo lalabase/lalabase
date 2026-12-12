@@ -287,8 +287,9 @@ class Organisations::PostsController < Organisations::BaseController
   end
 
   # A failed save answers with its reason (a file too many or too large, a validation),
-  # an unexpected error with the general text: its own is an exception's message. A Turbo form stays as it was, with what was typed and chosen,
-  # and the reason comes as a flash; a page without Turbo goes back to the ticket.
+  # an unexpected error with the general text: its own is an exception's message. A Turbo
+  # form stays as it was, with what was typed and chosen, and the reason comes as a flash
+  # that stands until it is closed; a page without Turbo goes back to the ticket.
   # Until 2026-12-07 a failed comment redirected (the text was gone) and a failed edit
   # rendered a template that does not exist.
   def respond_after_failed_save(result, general)
@@ -296,7 +297,7 @@ class Organisations::PostsController < Organisations::BaseController
 
     respond_to do |format|
       format.turbo_stream do
-        render turbo_stream: turbo_stream.prepend('flash', partial: 'layouts/flash', locals: { flash: { alert: alert } }),
+        render turbo_stream: turbo_stream.prepend('flash', NeoFlashComponent.new(type: :alert, message: alert, auto_hide: false)),
                status: :unprocessable_content
       end
       format.html { redirect_to organisation_project_ticket_path(@current_organisation, @project, @ticket), alert: alert }

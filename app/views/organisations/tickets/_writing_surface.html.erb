@@ -15,6 +15,7 @@
        role="dialog" aria-modal="true"
        aria-label="<%= editing ? t('views.organisations.tickets.writing_surface.edit_title') : t('views.organisations.tickets.writing_surface.new_title') %>"
        data-controller="neo-writing-surface"
+       data-neo-writing-surface-refused-value="<%= ticket.errors.any? %>"
        data-neo-writing-surface-unsaved-message-value="<%= t('views.organisations.tickets.writing_surface.unsaved_changes') %>"
        data-action="keydown.esc@window->neo-writing-surface#escape">
     <%= form_with(model: [@current_organisation, project, ticket],

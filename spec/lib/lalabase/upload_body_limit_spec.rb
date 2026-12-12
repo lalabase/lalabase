@@ -99,6 +99,16 @@ RSpec.describe Lalabase::UploadBodyLimit, :ci_guard do
       expect(described_class.door_pattern).not_to equal(first)
     end
 
+    # What a reload runs, without running it: the other blocks would attach their parts twice.
+    it 'are forgotten by what a reload in development runs' do
+      blocks = Rails.application.config.to_prepare_blocks
+                    .select { |block| block.source_location.first.end_with?('config/initializers/upload_body_limit.rb') }
+      expect(blocks.size).to eq(1)
+      expect(described_class).to receive(:forget_doors!).once
+
+      blocks.first.call
+    end
+
     it 'raise when an action has no route, instead of leaving the limit silently' do
       routes = Rails.application.routes.routes.reject { |route| route.defaults[:action] == 'create_version' }
 

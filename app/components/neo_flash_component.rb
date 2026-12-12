@@ -19,6 +19,8 @@ class NeoFlashComponent < ViewComponent::Base
     bottom_left: 'bottom-4 left-4'
   }.freeze
 
+  # auto_hide: false where the flash is all that answers a form (a refused upload): it stands
+  # until it is closed or the next form is sent, whose own answer it would lie on top of.
   def initialize(
     type: :notice,
     message: nil,

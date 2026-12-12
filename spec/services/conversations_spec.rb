@@ -9,20 +9,20 @@ require 'rails_helper'
 #   (Conversation.visible_to), and a token reads only where it reaches every project.
 RSpec.describe Conversations, :ci_guard do
   describe '.organisations_for' do
-    let(:on) { create(:organisation, name: 'Alpha Werkstatt') }
-    let(:off) { create(:organisation, name: 'Beta Werkstatt') }
-    let(:also_on) { create(:organisation, name: 'Gamma Werkstatt') }
-    let(:left_on) { create(:organisation, name: 'Delta Werkstatt') }
-    let(:user) { create(:user, organisation: on) }
+    let(:alpha) { create(:organisation, name: 'Alpha Werkstatt') }
+    let(:beta) { create(:organisation, name: 'Beta Werkstatt') }
+    let(:gamma) { create(:organisation, name: 'Gamma Werkstatt') }
+    let(:delta) { create(:organisation, name: 'Delta Werkstatt') }
+    let(:user) { create(:user, organisation: alpha) }
 
     before do
-      ActsAsTenant.with_tenant(off) { create(:membership, user: user, organisation: off) }
-      ActsAsTenant.with_tenant(also_on) { create(:membership, user: user, organisation: also_on) }
-      ActsAsTenant.with_tenant(left_on) { create(:membership, user: user, organisation: left_on, active: false) }
+      ActsAsTenant.with_tenant(beta) { create(:membership, user: user, organisation: beta) }
+      ActsAsTenant.with_tenant(gamma) { create(:membership, user: user, organisation: gamma) }
+      ActsAsTenant.with_tenant(delta) { create(:membership, user: user, organisation: delta, active: false) }
     end
 
     it 'lists every active organisation, by name' do
-      expect(described_class.organisations_for(user).to_a).to eq([on, off, also_on])
+      expect(described_class.organisations_for(user).to_a).to eq([alpha, beta, gamma])
     end
 
     it 'lists none for nobody' do
@@ -33,37 +33,37 @@ RSpec.describe Conversations, :ci_guard do
     # Conversations::AcrossOrganisations): among the organisations above only those the
     # token reaches with every project, as a condition of the same statement.
     describe 'with the reach of a token (reach:)' do
-      let(:project) { ActsAsTenant.with_tenant(also_on) { create(:project, organisation: also_on) } }
+      let(:project) { ActsAsTenant.with_tenant(gamma) { create(:project, organisation: gamma) } }
 
       def reach_of(by_organisation)
         PersonalAccessToken::Reach.new(project_ids_by_organisation: by_organisation)
       end
 
       it 'lists the organisations held with every project, not one held with one project, and loads no other' do
-        reach = reach_of(on.id => nil, also_on.id => [project.id])
+        reach = reach_of(alpha.id => nil, gamma.id => [project.id])
         found = nil
 
         loaded = organisation_ids_loaded { found = described_class.organisations_for(user, reach: reach).to_a }
 
-        expect(found).to eq([on])
-        expect(loaded).to eq([on.id])
+        expect(found).to eq([alpha])
+        expect(loaded).to eq([alpha.id])
       end
 
       it 'still asks the active membership inside the reach' do
-        reach = reach_of(on.id => nil, off.id => nil, also_on.id => nil, left_on.id => nil)
+        reach = reach_of(alpha.id => nil, beta.id => nil, gamma.id => nil, delta.id => nil)
 
-        expect(described_class.organisations_for(user, reach: reach).to_a).to eq([on, off, also_on])
+        expect(described_class.organisations_for(user, reach: reach).to_a).to eq([alpha, beta, gamma])
       end
 
       it 'lists none for a reach that holds no organisation with every project' do
-        [reach_of({}), reach_of(also_on.id => [project.id]), reach_of(also_on.id => [])].each do |reach|
+        [reach_of({}), reach_of(gamma.id => [project.id]), reach_of(gamma.id => [])].each do |reach|
           expect(described_class.organisations_for(user, reach: reach).to_a).to eq([])
           expect(described_class.organisations_for(nil, reach: reach).to_a).to eq([])
         end
       end
 
       it 'narrows nothing without a reach, as before' do
-        expect(described_class.organisations_for(user, reach: nil).to_a).to eq([on, off, also_on])
+        expect(described_class.organisations_for(user, reach: nil).to_a).to eq([alpha, beta, gamma])
       end
     end
   end

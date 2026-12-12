@@ -351,8 +351,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - The connection test of an AI access sends one fixed sentence to the configured model, where
   it only listed the provider's models before and stayed green while every chat was refused.
   A refusal is named: a rejected key, a reached limit, or the provider's own words; an
-  endpoint an organisation typed gets a fixed text. While an AI package is chosen, the test
-  says that the access was saved and not checked (#428).
+  endpoint an organisation typed gets a fixed text. While an AI package is chosen, "Save and
+  check" of an own access says that the access was saved and not checked (#428).
 
 ### Fixed
 
@@ -364,9 +364,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   Such an answer now reads as refused, as an Anthropic access already said it: the chat
   names the access to check, and the connection test quotes the provider's status and its
   own sentence. "Ask the AI" quotes them where the access is the organisation's own, the
-  log has them in every case. An endpoint an organisation typed itself is named with the
-  status alone. A Vertex access says the same for a 404 and a 422, which read as a failed
-  call before (#444).
+  log has them in every case. For an endpoint an organisation typed itself, "Ask the AI" and
+  the log give the status alone, and the connection test keeps its fixed text. A 404
+  and a 422 of a Vertex access read as refused too, where they read as a failed call (#444).
 - The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
   fulfil the request, with the HTTP status, where the provider answered with an error. It
   quoted the error of the HTTP client before, with the address of the provider. The

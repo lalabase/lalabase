@@ -445,7 +445,7 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
 
       expect(row(left, eva)).to be_nil
       entry = in_org { ConversationPost.where(conversation_id: left.id, kind: 'system').sole }
-      expect(entry).to have_attributes(system_event: ConversationParticipationRelease::SYSTEM_EVENT, user_id: eva.id,
+      expect(entry).to have_attributes(system_event: ConversationPost::SystemEvents::MEMBERSHIP_ENDED, user_id: eva.id,
                                        subject_user_id: eva.id)
       expect(Conversations::LiveSignal).to have_received(:call).with(hash_including(conversation_id: left.id))
     end

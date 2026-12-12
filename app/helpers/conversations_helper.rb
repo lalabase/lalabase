@@ -294,7 +294,7 @@ module ConversationsHelper
   # A system entry that says who added or removed whom (the two events of
   # "+ Person"); its sentence names both, read now.
   def conversation_people_event?(post)
-    Conversations::Timeline::PEOPLE_EVENTS.include?(post.system_event)
+    ConversationPost::SystemEvents::PEOPLE.include?(post.system_event)
   end
 
   # The answers that are drawn into the opening that asked, by the token it sent:

@@ -1,4 +1,4 @@
-# Map: app/models (as of 2026-12-11)
+# Map: app/models (as of 2026-12-12)
 
 ~80 models sit directly in this directory; namespaces exist only for `admin/`,
 `knowledge/`, `overview/`, `smart_folders/`, `time_sessions/`, `user/`. Domain membership cannot be
@@ -298,7 +298,9 @@ inferred from the directory layout — this map groups them:
   `spec/services/rich_text_sgid_resign_spec.rb`.
 * **Conversations** (as of 30 November 2026: tables, models, the read rule, the writers in
   `app/services/actors/` and a first screen; on in every organisation since 2026-12-11):
-  `conversation`, `conversation_participant`, `conversation_post`, and `conversation_invitation`
+  `conversation`, `conversation_participant`, `conversation_post` (the keys of its system
+  entries and their groups have one owner since 2026-12-12, `ConversationPost::SystemEvents`),
+  and `conversation_invitation`
   (since 2026-12-07: the conversations an invitation was sent for; accepting it makes the person
   a participant, `Conversations::JoinByInvitation`; the row names no person and opens nothing by
   itself; `#waiting_invitations` and `#awaiting_invitation?` are what the conversation waits for,

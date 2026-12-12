@@ -40,6 +40,8 @@ module Actors
   # message on it); a muted participant keeps it archived and
   # gets no row (Conversation#muted_by?).
   class PostToConversation < BaseActor
+    include ConversationWrite
+
     def initialize(conversation:, params:, current_user:, origin: 'web', seen_up_to: nil)
       super()
       @conversation = conversation
@@ -55,9 +57,7 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).create_post?
+      under_conversation_lock(:create_post?) do
         refuse!(:alone) unless @conversation.somebody_else_for?(current_user)
 
         @post = write_post
@@ -81,7 +81,7 @@ module Actors
       organisation = @conversation.organisation
       enqueue_after_commit { Notifications::AnnounceRows.call(rows: rows, organisation: organisation) }
       announce_to_push
-      signal_open_pages
+      signal_open_pages(@post.position)
       schedule_mail_clocks
     end
 
@@ -97,17 +97,6 @@ module Actors
       conversation = @conversation
       users = @outcome.mail_clocks
       enqueue_after_commit { Conversations::MailJob.schedule_first_looks(conversation: conversation, users: users) }
-    end
-
-    # After the commit: the pages that show this conversation learn that
-    # something was posted, by a stamp and nothing else
-    # (Conversations::LiveSignal). Each asks for the post through the read rule.
-    def signal_open_pages
-      conversation_id = @conversation.id
-      position = @post.position
-      enqueue_after_commit do
-        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position)
-      end
     end
 
     def write_post
@@ -135,10 +124,6 @@ module Actors
 
       result = MarkConversationRead.call(conversation: @conversation, current_user: current_user, up_to: @seen_up_to)
       raise ActorError.new(result.errors, code: result.code) unless result.success?
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
     end
   end
 end

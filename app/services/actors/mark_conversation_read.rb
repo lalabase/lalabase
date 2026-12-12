@@ -20,6 +20,8 @@ module Actors
   # read that names an older message than one already read (a second tab, a
   # request that arrives late) puts nothing back among the unread.
   class MarkConversationRead < BaseActor
+    include ConversationWrite
+
     def initialize(conversation:, current_user:, up_to:)
       super()
       @conversation = conversation
@@ -32,10 +34,7 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).read?
-
+      under_conversation_lock(:read?) do
         shown_id, shown = readable_posts.where(id: @up_to.to_s).pick(:id, :position) || refuse!(:invalid_post)
         @participant = @conversation.conversation_participants.find_by!(user_id: current_user.id)
         move_read_mark(shown)
@@ -68,10 +67,6 @@ module Actors
         Conversations::UnseenPosts.call(row: locked_row, conversation: @conversation, user: current_user,
                                         read_position: @participant.last_read_position)
       end
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
     end
   end
 end

@@ -552,7 +552,7 @@ RSpec.describe Conversation, :ci_guard, type: :model do
     def leave(user = leaver)
       ConversationParticipant.find_by!(conversation_id: conversation.id, user_id: user.id).destroy!
       create(:conversation_post, :system, conversation: conversation, user: user, subject_user: user,
-                                          system_event: ConversationParticipationRelease::SYSTEM_EVENT)
+                                          system_event: ConversationPost::SystemEvents::MEMBERSHIP_ENDED)
     end
 
     def invite(email, sent_at:)
@@ -630,7 +630,7 @@ RSpec.describe Conversation, :ci_guard, type: :model do
     it 'names nobody when the newest change of the people is somebody joining' do
       leave
       create(:conversation_post, :system, conversation: conversation, user: reader, subject_user: member_of(organisation),
-                                          system_event: Actors::AddConversationParticipant::SYSTEM_EVENT)
+                                          system_event: ConversationPost::SystemEvents::PARTICIPANT_ADDED)
 
       expect(named).to be_nil
     end

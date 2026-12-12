@@ -7,8 +7,8 @@
 # * A system entry has a system_event and no text. It holds a key and ids
 #   (subject_user, second_user, invitation), never a name and never a
 #   sentence: the names are read when the entry is shown, so an erased account
-#   reads as anonymous there too. The model holds only the shape of the key;
-#   the list of keys comes with the change that writes the first one.
+#   reads as anonymous there too. The keys that are written stand in
+#   SystemEvents; the model validates the shape of a key, not the list.
 #
 # The author is always a person (user). origin says through which door the
 # post came; only `web` is written so far.
@@ -47,6 +47,45 @@ class ConversationPost < ApplicationRecord
   ORIGINS = %w[web token assistant].freeze
   # A key, never a sentence: lower case, digits and underscores.
   SYSTEM_EVENT_FORMAT = /\A[a-z0-9_]{1,64}\z/
+
+  # The keys of the system entries and the groups a reader asks by. ONE list: a
+  # reader names the event, not the class that writes it. Until 2026-12-12 each
+  # writer held its own key, and Conversations::Timeline put the groups together
+  # from two actors, a service and a concern of the models.
+  # A new key gets its sentence in both languages
+  # (views.organisations.conversations.show.system_entries) and its place in the
+  # groups; guard: "the keys of the system entries" in the model's spec.
+  module SystemEvents
+    # "+ Person": somebody added somebody (Actors::AddConversationParticipant).
+    PARTICIPANT_ADDED = 'participant_added'
+    # "+ Person": somebody removed somebody (Actors::RemoveConversationParticipant).
+    PARTICIPANT_REMOVED = 'participant_removed'
+    # Somebody accepted an invitation sent for the conversation
+    # (Conversations::JoinByInvitation).
+    INVITATION_ACCEPTED = 'invitation_accepted'
+    # A membership ended, and the participation with it
+    # (ConversationParticipationRelease).
+    MEMBERSHIP_ENDED = 'membership_ended'
+    # A proposed successor joined, agreed to by the person left alone
+    # (Actors::DecideConversationSuccessor).
+    SUCCESSOR_JOINED = 'successor_joined'
+
+    ALL = [PARTICIPANT_ADDED, PARTICIPANT_REMOVED, INVITATION_ACCEPTED, MEMBERSHIP_ENDED, SUCCESSOR_JOINED].freeze
+
+    # The entries of "+ Person", whose sentence names who did it and whom.
+    PEOPLE = [PARTICIPANT_ADDED, PARTICIPANT_REMOVED].freeze
+    # The entries after which the people of a conversation are not the ones a
+    # page drew: an answer that brings one draws the people again. The end of a
+    # membership is one of them; its sentence names one person, so it is no
+    # entry of "+ Person". So is a successor who joined, whose sentence names
+    # three.
+    AUDIENCE = [INVITATION_ACCEPTED, MEMBERSHIP_ENDED, *PEOPLE, SUCCESSOR_JOINED].freeze
+    # The entries of somebody leaving: removed by a participant, or the end of
+    # their membership. The newest of AUDIENCE being one of them may name who
+    # left in the notice of somebody left alone (_alone) and in its mail
+    # (Conversation#departure_that_left_alone).
+    LEAVING = [PARTICIPANT_REMOVED, MEMBERSHIP_ENDED].freeze
+  end
 
   # Declared BEFORE acts_as_tenant, and held to the row's organisation by
   # same_organisation_references (see Conversation).

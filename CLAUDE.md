@@ -722,8 +722,10 @@ guard stood before the first reader did.
   * **Taking part again** (added, or by an invitation sent for the conversation) marks the inbox
     row kept from an earlier participation read (`Conversations::ReadLeftRow`); a kept row that was
     archived stays in the archive until the next message brings it back, cut by the new read mark.
-    Both ways in start the person with the read mark at the system entry that says so: nothing is
-    unread.
+    Every way in (added, an accepted invitation, a successor agreed to) is ONE step,
+    `Conversations::BeginParticipation` (since 2026-12-12): the system entry, the participant
+    row with the read mark at that entry (nothing is unread), the kept inbox row marked read. A
+    person who has a row already gets none of it, and the caller decides what that means.
   * Guards: `spec/requests/organisations/conversation_head_spec.rb`,
     `conversation_participants_spec.rb` (both `:ci_guard`), the five actor specs,
     `spec/system/conversation_head_spec.rb`.
@@ -735,8 +737,9 @@ guard stood before the first reader did.
   asked about reads the conversation, so somebody reads it (next point).
   * **The page**: a frame of its own above the reply field (`_alone`, `dom_id(conversation,
     :alone)`), empty unless alone: whose leaving left the reader alone
-    (`Conversation#departure_that_left_alone(user)`: the newest entry of `Timeline::AUDIENCE_EVENTS`,
-    when it is one of `LEAVING_EVENTS` and nothing without an entry can have kept the reader company
+    (`Conversation#departure_that_left_alone(user)`: the newest entry of
+    `ConversationPost::SystemEvents::AUDIENCE`, when it is one of `LEAVING` there and nothing
+    without an entry can have kept the reader company
     after it: no other participant row, no invitation that ran after it), else a line that names
     nobody (a deactivation, an invitation whose period ended: the head still lists a deactivated
     member; an account erased since, as in the mail). ⚠️ In doubt, nobody: a deactivation writes no
@@ -889,7 +892,7 @@ guard stood before the first reader did.
       still the one drawn. Accept: what "+ Person" does, with the entry
       `successor_joined` (`user` who agreed, `subject_user` the candidate, `second_user` who
       proposed: "Cleo ist dabei · vorgeschlagen von Paula, zugestimmt von Ada", one of
-      `Timeline::AUDIENCE_EVENTS`) and the live signal after the commit. Decline: the row is
+      `ConversationPost::SystemEvents::AUDIENCE`) and the live signal after the commit. Decline: the row is
       decided, nothing else; it stays, so the same candidate is not proposed there again. Any new
       participant row, by any way in, ends the open proposals of its conversation
       (`ConversationParticipant`, `ConversationSuccessorProposal.end_open!`).
@@ -970,6 +973,13 @@ guard stood before the first reader did.
   agreed to" above), which writes the row and the entry as "+ Person" does. And the delete
   (`Actors::DestroyConversation`, "Deleting a conversation" above), which takes the conversation
   and what hangs on it.
+  * **What the actors of a conversation share** is `Actors::ConversationWrite` (a module they
+    include, since 2026-12-12): `under_conversation_lock(question)` takes the row lock and asks
+    `ConversationPolicy` that question under it, `signal_open_pages(position)` sends the live
+    signal after the commit, `refuse!(code)` words a refusal. A new actor that writes into a
+    conversation includes it and writes neither step out. The names of the system entries are
+    `ConversationPost::SystemEvents` (each key, and the groups `PEOPLE`, `AUDIENCE`, `LEAVING`);
+    no file holds a key as a value of its own.
   * **A guest's side** (since 2026-12-08): a member whose role is the guest role (`Role#guest?`)
     starts at the list of the conversations
     (`Organisations::BriefingsController#show`, carrying the assistant panel's parameters). A guest

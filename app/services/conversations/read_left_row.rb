@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 # Marks read the inbox row a person kept from an earlier participation in a
-# conversation, when they take part again: the one step of both ways back in,
-# being added (Actors::AddConversationParticipant) and accepting an invitation
-# sent for the conversation (Conversations::JoinByInvitation).
+# conversation, when they take part again. Its one caller is the step every way
+# in takes (Conversations::BeginParticipation): being added, joining as a
+# proposed successor, accepting an invitation sent for the conversation.
 #
 # A participation that ends leaves the person's row stored, unread when a
 # message was (Conversations::EndParticipation): the read rule hides it while

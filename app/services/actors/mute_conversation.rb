@@ -19,6 +19,8 @@
 # twice changes nothing. An unread row of the person stays as it was.
 module Actors
   class MuteConversation < BaseActor
+    include ConversationWrite
+
     def initialize(conversation:, current_user:, muted:)
       super()
       @conversation = conversation
@@ -31,10 +33,7 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).mute?
-
+      under_conversation_lock(:mute?) do
         @muted ? mute : unmute
       end
     end
@@ -52,10 +51,6 @@ module Actors
 
     def unmute
       @conversation.notification_subscriptions.where(user_id: current_user.id).delete_all
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
     end
   end
 end

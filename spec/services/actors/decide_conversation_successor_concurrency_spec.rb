@@ -129,7 +129,7 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
       expect(accepted.code).to eq(:not_alone)
       expect(cleo_rows).to eq(1)
       expect(proposals).to be_empty
-      expect(ConversationPost.where(conversation_id: conversation.id, system_event: described_class::SYSTEM_EVENT)).to be_empty
+      expect(ConversationPost.where(conversation_id: conversation.id, system_event: ConversationPost::SystemEvents::SUCCESSOR_JOINED)).to be_empty
     ensure
       stop([adding, accepting], [adding_pid, accepting_pid], release)
     end

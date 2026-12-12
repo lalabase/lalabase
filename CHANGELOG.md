@@ -18,14 +18,71 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-12
+
+<!-- drafted from 1b40cbb604d1efa30bb68dd185a17fc8a279dbd4 -->
+
 ### Added
 
-- The REST API names the order a reader chose for a ticket's timeline on the web
-  (preferences, tickets): `GET /api/v1/tickets/:id` and `GET
-  /api/v1/projects/:project_id/tickets/number/:number` carry `preferences.timeline_order`,
-  `newest_first` or `oldest_first`, beside `data` and `permissions`, so a client shows the
-  comments in the same order. A field and no capability; `data` and `permissions` are as
-  before. API version 1.25.0.
+- Messages: members of an organisation write to each other, for instance an agency and its
+  client. "Nachrichten" / "Messages" is a place of its own in the sidebar, with a list, the
+  conversation opened beside it and a count of the conversations with something unread. A
+  person in several organisations has one list of all of them at `/conversations`. An open
+  conversation shows new messages without a reload, and the date stands once per day.
+  Every organisation has it, there is no switch. Only the people who take part in a
+  conversation read it; an account admin who takes no part does not (#308), (#310), (#339),
+  (#343), (#349), (#352), (#436).
+- A translate button under the fields a message is written in: it puts the writer's own draft
+  into another language through the organisation's AI, and names the provider before the
+  click. A message somebody else wrote in another language has a translate button of its own;
+  the translation is kept at the message, so every later reader of that language gets it
+  without asking the AI again (#336), (#355), (#356), (#365).
+- The head of an open conversation has its rarer actions: "···" gives the conversation a
+  title or a project label, mutes it (no notification and no mail about it) and archives it,
+  with the way back for both; "+ Person" shows who takes part, adds a person, who then reads
+  everything written so far, and removes one. The creator is never removed, and nobody
+  removes themselves. The lists of the conversations have "All" and "Archived"; a new
+  message takes a conversation out of the archive unless the person muted it (#396).
+- A conversation can invite somebody by e-mail address. "To" of a new conversation is a
+  people field that suggests people while typing, like "To" of a mail program, and offers a
+  full address that matches nobody as an invitation as a guest. The person joins the
+  organisation as a guest when they accept and reads that conversation. Only a member whose
+  role takes a seat invites. An invitation runs per conversation; while it waits, the
+  conversation says until when, and offers "Invite again" once it ran out. The field needs
+  JavaScript (#397), (#413).
+- A guest of a conversation starts at the list of the conversations, finds Notifications and
+  Messages in the sidebar, and is marked "(Gast)" / "(guest)" in the lists and the head of a
+  conversation (#398).
+- A mail about new messages: one mail per participant and conversation that collects what
+  they have not read, after a wait. The setting "E-Mail bei neuen Nachrichten" / "Email about
+  new messages" on the notification settings page answers never, only while I am not in
+  Lalabase (the default) or always, and the mail has an unsubscribe link. A muted
+  conversation sends none. A line under one's own newest message says when the others will
+  be told. A reply to the mail goes to a noreply address, not to the sender of the instance
+  (#395), (#400).
+- Somebody left alone in a conversation (the last other reader left, was removed or
+  deactivated, or an invitation ran out) sees a notice above the reply field instead of
+  writing into the void, with "Add person", and gets one mail about it (#416).
+- Before a member leaves, they can hand their conversations over. "Prepare handover" in
+  the "···" of the list shows the conversations in which at most one person would be left
+  without them, and each row opens the participants to add somebody. An account admin can ask
+  a member to do so on the members page; the member gets a notification that leads to that
+  list. The admin learns neither which conversations those are nor how many (#418).
+- An account admin can propose a successor for the conversations in which somebody is alone
+  (members page, "···"). The person who is alone agrees or declines, above the reply field; a
+  mail tells them about it. Whoever joins reads the whole history. The admin gets no answer
+  about the conversations, their number or the outcome (#421).
+- A conversation can be deleted, by the person who started it, while they take part. Once
+  that person is no active member of the organisation any more, everybody who takes part may.
+  The messages are gone for everybody in it, and nobody is told (#430).
+- A conversation whose last reader was removed, deactivated or erased is kept, with its
+  messages, and nobody reaches it. A deactivated person who is active again reads it as
+  before (#429).
+- While the assistant works on an answer, three pulsing dots and "Thinking…" stand under
+  the last message, and the dots alone while the answer streams in (#412).
+- An organisation with an AI access of its own chooses its chat model from a list of the
+  models its key can use, at any time and without typing the key again. The form of the
+  access shows the fields of the chosen provider only (#431).
 - Push notifications for clients. A client names a Web Push address (RFC 8030) for its
   access token with `PUT /api/v1/push_subscription`, reads it back with `GET` and removes it
   with `DELETE`: one address per token, and an address that a token of another person names
@@ -49,172 +106,13 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   Each carries `picture` with `url`, a signed address of the 96×96 picture that needs no
   session and stays the same for a while, and `version`, which changes only with the
   picture; `null` for a contact and for a person without a picture. A field and no
-  capability; `GET /api/v1/me` and the MCP tools are as before. API version 1.27.0.
-
-### Changed
-
-- An overview of an organisation that stays open draws its widgets again when the person
-  comes back to it: when the tab is looked at again or the page is shown again from the
-  history (and once the browser is back online, when that return found no network), and only
-  when the widgets were drawn 5 minutes ago or more. Nothing is asked by the clock or while the editor is open, and the head of the page
-  stays as it is. The person came back, so "Since your last visit" counts it as a visit, as
-  a reload does.
-- Conversations are on in every organisation. There is no switch for them any more, not
-  for the instance and not per organisation: the sidebar row "Nachrichten", the list of the
-  conversations, the mails about new messages and about a conversation nobody else reads,
-  the live updates of an open conversation and the handover of a member's conversations
-  work in every organisation, and the inbox lists the rows about a conversation under
-  "Nachrichten" in every organisation, no longer among the notifications. Who reads a
-  conversation is decided as before: the people who take part in it. Over the REST API,
-  `conversations_enabled` on `GET /api/v1/organisations` stays and is `true` for every
-  organisation, and `listed_elsewhere=exclude` on `GET /api/v1/notifications` leaves out
-  the rows about a conversation in every organisation. API version 1.27.1 (#436).
-- Three addresses of an organisation's inbox are gone. No page, no script and no client
-  asked them, each was reached only by typing it: the statistics page
-  (`/org/:id/inbox/stats`), the JSON answer that marked a group of rows read
-  (`/org/:id/inbox/:id/mark_group_read`) and the lines of a popover no page opens
-  (`/org/:id/inbox/:id/activities`). Each answers 404 now. The token API and MCP never
-  had them.
-
-- The app seats page of a billing account says what a seat unlocks in the mobile app:
-  recording, and writing in tickets. Notifications, messages and reading tickets work
-  without a seat.
-
-### Fixed
-
-- A notification setting that was saved twice in the same moment (two tabs, a second click)
-  left two rows for one event and channel. The settings page could then show another answer
-  than the one a notification was delivered by, and a later save of that setting was refused
-  ("already exists") or changed nothing and said "saved". Every reader goes by the row
-  written last now, the admin's view of a person and the page behind the unsubscribe link of
-  a mail included, and a save keeps that row and removes the other. The button of that page
-  does so too; it ended in an error while two rows stood.
-- The editor of the overview opened an empty settings section for "Today". It offers the
-  length of the list now, named "Entries per group": the number cuts each group of the
-  widget.
-- An OpenAI or OpenAI-compatible access said "an unexpected error" for every request the
-  provider refused with another status than 400, 401 or 429: a chat on a model the key does
-  not reach (404), a used-up balance (402), a region or project the key may not use (403).
-  Such an answer now reads as refused, as an Anthropic access already said it: the chat
-  names the access to check, and the connection test quotes the provider's status and its
-  own sentence. "Ask the AI" quotes them where the access is the organisation's own, the
-  log has them in every case. An endpoint an organisation typed itself is named with the
-  status alone. A Vertex access says the same for a 404 and a 422, which read as a failed
-  call before.
-- The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
-  fulfil the request, with the HTTP status, where the provider answered with an error. It
-  quoted the error of the HTTP client before, with the address of the provider. The
-  provider's own sentence is in the log.
-- The status of a repository index, the history of its runs and the mail about a failed
-  index say the same sentence where the AI provider failed. They quoted the error before,
-  for a Vertex access with Google's own answer. Where the failure came without an answer
-  of the provider (a rejected service account, at a note or a meeting also a credential
-  that is not set up), these places say that the request to the AI failed and that the
-  server's log says why. The status of a repository index names three states of the
-  organisation itself, where it showed the name of an error class before: a used-up AI
-  quota in the words of the chat, an AI access that is not set up with whom to ask, and
-  AI that was switched off while the index ran with the text an index gets when AI is off
-  at its start, so the index runs again once the AI is switched on. The history of the
-  runs shows such a sentence whole; it cuts a technical text after 120 characters, as it
-  cut every text before.
-- An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
-  the provider, and the status of a repository index quoted Anthropic's answer for them.
-  A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried
-  again, and the index says the sentence above.
-
-### Upgrade notes
-
-- Push is **on** after the update. What leaves the server: for a new notification that
-  pushes, one `POST` without a body to the address a client named, with the headers
-  `TTL: 86400`, `Urgency: high` and `Topic:` the id of the notification without its dashes.
-  Nothing of the notification's text, its people or its subject goes along. It goes only to
-  the hosts of `LALABASE_PUSH_HOSTS`, by default `push.lalabase.com`, and only once a client
-  has signed up for push. To send nothing, switch "Push notifications" off in the admin
-  settings. To use another push relay, set `LALABASE_PUSH_HOSTS` to its host (a comma list,
-  `host` or `host:port`); an address on a host no longer listed gets nothing. An empty value
-  means the default host, so it does not switch push off.
-- `push.lalabase.com` is the push relay of the Lalabase project. It passes the push on to
-  Apple's push service (APNs). The relay sees the IP address of the server, the device
-  address, the time and the id of the notification; Apple sees the device address, the time
-  and the id. Neither sees anything of its content.
-- Push connects directly to the relay host on port 443, never through an outgoing HTTP proxy.
-  On a server whose environment sets `https_proxy`, no push arrives; let the server reach the
-  relay host directly, or switch push off.
-- New: the setting `push_delivery_enabled` (on unless switched off in the admin settings)
-  and the optional environment variable `LALABASE_PUSH_HOSTS`.
-- One migration, the table `push_subscriptions`. It runs by itself when the container starts.
-- The OpenAI client no longer writes the error answers of a provider to standard output
-  (`log_errors` in `config/initializers/open_ai.rb`): the whole answer stood there, also
-  the characters of a key that a provider quotes when it refuses one. The application's
-  log names the provider, the HTTP status and the provider's sentence instead (for a
-  refused key and for an endpoint an organisation typed, the status alone).
-- A new recurring job in `config/recurring.yml`, run by Solid Queue like the others:
-  `push_subscription_purge` (daily). It removes the subscriptions whose token ended and those
-  whose address failed for 14 days in a row.
-- Pushes go out one at a time for the whole instance, in the worker threads of the other jobs
-  (`config/queue.yml`). A relay that does not answer holds one thread; the other pushes wait.
-- Conversations are on in every organisation after the update. The environment variable
-  `LALABASE_CONVERSATIONS` is no longer read and can go from the environment; the column
-  "Messages" with its toggle in the admin list of organisations is gone. The first hourly run
-  of `conversation_alone_sweep` after the update may send a mail to people who are alone in a
-  conversation of an organisation where conversations were off until now. In those
-  organisations members whose role takes a seat can now invite an address into a
-  conversation as a guest (a new membership with the guest role, which takes no seat), and a
-  draft or a message can be translated by the organisation's AI where AI is set up. The column
-  `organisations.conversations_enabled` is no longer read and stays in the database until a
-  later release removes it.
-- One migration removes the column `organisations.conversations_enabled`, which nothing reads
-  since the release before. It runs by itself when the container starts. Coming from 2026.12.2,
-  update to the release before first: the code of 2026.12.2 still reads the column and fails
-  between the migration and the restart (#440).
-
-## [2026.12.2] - 2026-12-09
-
-<!-- drafted from 1b40cbb604d1efa30bb68dd185a17fc8a279dbd4 -->
-
-### Added
-
-- Messages: members of an organisation write to each other, for instance an agency and its
-  client. "Nachrichten" / "Messages" is a place of its own in the sidebar, with a list, the
-  conversation opened beside it and a count of the conversations with something unread. A
-  person in several organisations has one list of all of them at `/conversations`. An open
-  conversation shows new messages without a reload, and the date stands once per day.
-  Conversations are **off** until the operator switches them on: per organisation in the
-  admin list of organisations, or for every organisation with `LALABASE_CONVERSATIONS=1`
-  (#308), (#310), (#339), (#343), (#349), (#352).
-- A translate button under the fields a message is written in: it puts the writer's own draft
-  into another language through the organisation's AI, and names the provider before the
-  click. A message somebody else wrote in another language has a translate button of its own;
-  the translation is kept at the message, so every later reader of that language gets it
-  without asking the AI again (#336), (#355), (#356), (#365).
-- The head of an open conversation has its rarer actions: "···" gives the conversation a
-  title or a project label, mutes it (no notification and no mail about it) and archives it,
-  with the way back for both; "+ Person" shows who takes part, adds a person, who then reads
-  everything written so far, and removes one. The creator is never removed, and nobody
-  removes themselves. The lists of the conversations have "All" and "Archived"; a new
-  message takes a conversation out of the archive unless the person muted it (#396).
-- A conversation can invite somebody by e-mail address. "To" of a new conversation is a
-  people field that suggests people while typing, like "To" of a mail program, and offers a
-  full address that matches nobody as an invitation as a guest. The person joins the
-  organisation as a guest when they accept and reads that conversation. Only a member whose
-  role takes a seat invites. An invitation runs per conversation; while it waits, the
-  conversation says until when, and offers "Invite again" once it ran out. The field needs
-  JavaScript (#397), (#413).
-- A guest of a conversation starts at the list of the conversations (at the notifications
-  where conversations are off), finds Notifications and Messages in the sidebar, and is
-  marked "(Gast)" / "(guest)" in the lists and the head of a conversation (#398).
-- A mail about new messages: one mail per participant and conversation that collects what
-  they have not read, after a wait. The setting "E-Mail bei neuen Nachrichten" / "Email about
-  new messages" on the notification settings page answers never, only while I am not in
-  Lalabase (the default) or always, and the mail has an unsubscribe link. A muted
-  conversation sends none. A line under one's own newest message says when the others will
-  be told. A reply to the mail goes to a noreply address, not to the sender of the instance
-  (#395), (#400).
-- Somebody left alone in a conversation (the last other reader left, was removed or
-  deactivated, or an invitation ran out) sees a notice above the reply field instead of
-  writing into the void, with "Add person", and gets one mail about it (#416).
-- While the assistant works on an answer, three pulsing dots and "Thinking…" stand under
-  the last message, and the dots alone while the answer streams in (#412).
+  capability; `GET /api/v1/me` and the MCP tools are as before. API version 1.27.0 (#427).
+- The REST API names the order a reader chose for a ticket's timeline on the web
+  (preferences, tickets): `GET /api/v1/tickets/:id` and `GET
+  /api/v1/projects/:project_id/tickets/number/:number` carry `preferences.timeline_order`,
+  `newest_first` or `oldest_first`, beside `data` and `permissions`, so a client shows the
+  comments in the same order. A field and no capability; `data` and `permissions` are as
+  before. API version 1.25.0 (#419).
 - Invitations name a role and a language. The invited person joins with that role, and the
   mail and the page behind its link come in that language. Role and language of a pending
   invitation can be changed without sending a new link (#334), (#335), (#337).
@@ -281,18 +179,20 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   `recipient_ids[]`, its first message (`body`, plain text) and optionally `title` and
   `project_id`, and answers its head as `GET /api/v1/conversations/:id` does. The
   recipients are notified as from the browser. With an `Idempotency-Key` a retry starts
-  no second conversation. Only where conversations are switched on and for a token that
-  reaches the organisation with all its projects; everything else answers 404, a
-  read-only token may list but not start. Capabilities `conversations.recipients` and
-  `conversations.create`, API version 1.20.0 (#379).
+  no second conversation. Only for a token that reaches the organisation with all its
+  projects; everything else answers 404, a read-only token may list but not start.
+  Capabilities `conversations.recipients` and `conversations.create`, API version 1.20.0
+  (#379).
 - The assistant reads a whole meeting: notes and transcript in pages, and a search that
   answers the passages holding the words, where it read only the first 8,000 characters of
   each before (#385).
 - A billing account can book seats for the mobile app, and its owner and account admins
   give them to people on the page `/billing/:id/app_seats`. This is bookkeeping: the core
   writes no seat contract and unlocks nothing. A seat names the organisation it was given
-  through, and an account admin sees and releases only the seats of their own organisations
-  (#388), (#407), (#409).
+  through, and an account admin sees and releases only the seats of their own organisations.
+  The page says what a seat is for in the mobile app: recording, and writing in tickets.
+  Notifications, messages and reading tickets work without a seat (#388), (#407), (#409),
+  (#438).
 - The people above the organisations can be read with an access token. `GET /api/v1/people`
   lists the people of every organisation of the token's owner as one list, merged the way
   the page `/people` merges them for that person, with a search (`q`), one organisation
@@ -310,17 +210,18 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   counts; `GET /api/v1/conversations/:id` answers one, `GET
   /api/v1/conversations/:conversation_id/posts` its messages in pages, `POST
   /api/v1/conversations/:id/read` marks what was shown as read, and `POST
-  /api/v1/conversations/:conversation_id/posts` writes a message. Only where conversations
-  are switched on, only for the people in the conversation, and only with a token that
-  reaches the organisation with all its projects; everything else answers 404. A new
-  conversation is still started in the browser. Capabilities `conversations.list`,
+  /api/v1/conversations/:conversation_id/posts` writes a message. Only for the
+  people in the conversation, and only with a token that reaches the organisation with all
+  its projects; everything else answers 404. Capabilities `conversations.list`,
   `conversations.show`, `conversations.posts`, `conversations.read` and `conversations.post`,
   API version 1.18.0 (#354).
-- `GET /api/v1/organisations` names `conversations_enabled` on every organisation.
+- `GET /api/v1/organisations` names `conversations_enabled` on every organisation. It is
+  always `true`, for clients that ask it before they show conversations. API version 1.27.1
+  (#436).
 - `GET /api/v1/notifications` takes `listed_elsewhere=exclude`: the notifications about a
-  conversation are left out, in the list and in every count, where conversations are switched
-  on. For a client that shows conversations in a place of their own. Without the parameter
-  nothing changes. Capability `notifications.listed_elsewhere`.
+  conversation are left out, in the list and in every count. For a client that shows
+  conversations in a place of their own. Without the parameter nothing changes. Capability
+  `notifications.listed_elsewhere`.
 - The token inbox narrows its list. `GET /api/v1/notifications` takes `organisation_ids[]`
   (some of the organisations the token reaches), `kinds[]` (`mention`, `assignment`,
   `comment`, `status`, `meeting`) and `q`, a search over the ticket title, the ticket number
@@ -341,11 +242,18 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - One word per thing: the list of what the system tells you is "Mitteilungen" /
   "Notifications" everywhere (it was "Inbox", "Benachrichtigungen" and "Meldungen"), and the
   place where people write to each other is "Nachrichten" / "Messages" (#323), (#326).
-  Where conversations are on, a conversation is listed under Messages only, no longer also
-  among the notifications (#346).
+  A conversation is listed under Messages only, not among the notifications (#346).
 - The sidebar inside an organisation starts with a search field, then Overview,
   Notifications, Messages and the Assistant; the search can no longer be pinned as a second
   bar (#329).
+- The notification settings open beside the list of the notifications on a wide screen, and
+  each change is saved at once. Every section says whether it holds for all organisations or
+  for this one. An on/off setting is a checkbox like everywhere else, and it shows what
+  applies: a channel nobody set is drawn as its default (#417), (#424), (#425).
+- A notification about a meeting opens the meeting beside the list, and one about a ticket
+  that was created in a project or moved in or out opens that ticket. Both opened a card
+  with a link before. A change of many tickets at once opens a card that says what was done
+  (#435), (#437).
 - The signed `url` of a row of `GET /api/v1/tickets/:id/attachments` is the same in every
   answer within one slot of five minutes (counted from the full hour), where every call
   used to sign another one for the same file. This holds on the Disk service, the
@@ -361,7 +269,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   that waits on another stands at the end of its group. While the list is short, other
   open tickets of the organisation fill it. "My open tickets" and "Mentions" leave the
   default; both stay in the editor, and a layout someone saved keeps them. Organisation
-  figures are no longer part of it (#345), (#371), (#382), (#384).
+  figures are no longer part of it. The editor offers how many entries a group of "Today"
+  shows (#345), (#371), (#382), (#384), (#434).
 - A new account created from an invitation needs a first and a last name (#344).
 - On the page `/people`, the other organisations of a person open in the same line, and an
   organisation chip shows a building before its name instead of a colour square (#364),
@@ -410,6 +319,12 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
     worked on themselves, each once, the newest first.
 
   The editor offers the length of each of the three lists (#406), (#411).
+- An overview of an organisation that stays open draws its widgets again when the person
+  comes back to it: when the tab is looked at again or the page is shown again from the
+  history (and once the browser is back online, when that return found no network), and only
+  when the widgets were drawn 5 minutes ago or more. Nothing is asked by the clock or while
+  the editor is open, and the head of the page stays as it is. The person came back, so
+  "Since your last visit" counts it as a visit, as a reload does (#434).
 - Active Storage thumbnails and inline previews show a placeholder when the source image
   exceeds 64 megapixels or 256 MB of decoded pixels, or its header cannot be read.
   Rich-text image captions and filenames link to the original download. Document-version
@@ -427,9 +342,65 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   rights that takes no seat, named "Gast" / "Guest", and the conversation names their arrival.
   The form that sends such an invitation is described above (#374), (#397).
 - The pages before sign-in stand on the turquoise ground of the website (#408).
+- Three addresses of an organisation's inbox are gone. No page, no script and no client
+  asked them, each was reached only by typing it: the statistics page
+  (`/org/:id/inbox/stats`), the JSON answer that marked a group of rows read
+  (`/org/:id/inbox/:id/mark_group_read`) and the lines of a popover no page opens
+  (`/org/:id/inbox/:id/activities`). Each answers 404 now. The token API and MCP never
+  had them (#446).
+- The connection test of an AI access sends one fixed sentence to the configured model, where
+  it only listed the provider's models before and stayed green while every chat was refused.
+  A refusal is named: a rejected key, a reached limit, or the provider's own words; an
+  endpoint an organisation typed gets a fixed text. While an AI package is chosen, "Save and
+  check" of an own access says that the access was saved and not checked (#428).
 
 ### Fixed
 
+- Every chat through Anthropic failed: the provider refuses a request that carries a sampling
+  setting such as `temperature`. None is sent any more (#428).
+- An OpenAI or OpenAI-compatible access said "an unexpected error" for every request the
+  provider refused with another status than 400, 401 or 429: a chat on a model the key does
+  not reach (404), a used-up balance (402), a region or project the key may not use (403).
+  Such an answer now reads as refused, as an Anthropic access already said it: the chat
+  names the access to check, and the connection test quotes the provider's status and its
+  own sentence. "Ask the AI" quotes them where the access is the organisation's own, and
+  the log has them. For an endpoint an organisation typed itself, "Ask the AI" and the log
+  give the status alone, and the connection test keeps its fixed text. A 404 and a 422 of a
+  Vertex access read as refused too, where they read as a failed call before (#444).
+- The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
+  fulfil the request, with the HTTP status, where the provider answered with an error. It
+  quoted the error of the HTTP client before, with the address of the provider. The
+  provider's own sentence is in the log (#444).
+- The status of a repository index, the history of its runs and the mail about a failed
+  index say the same sentence where the AI provider failed. They quoted the error before,
+  for a Vertex access with Google's own answer. Where the failure came without an answer
+  of the provider (a rejected service account, at a note or a meeting also a credential
+  that is not set up), these places say that the request to the AI failed and that the
+  server's log says why. The status of a repository index names three states of the
+  organisation itself, where it showed the name of an error class before: a used-up AI
+  quota in the words of the chat, an AI access that is not set up with whom to ask, and
+  AI that was switched off while the index ran with the text an index gets when AI is off
+  at its start, so the index runs again once the AI is switched on. The history of the
+  runs shows such a sentence whole; it cuts a technical text after 120 characters, as it
+  cut every text before (#444).
+- An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
+  the provider, and the status of a repository index quoted Anthropic's answer for them.
+  A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried
+  again, and the index says the sentence above (#444).
+- A notification setting that was saved twice in the same moment (two tabs, a second click)
+  left two rows for one event and channel. The settings page could then show another answer
+  than the one a notification was delivered by, and a later save of that setting was refused
+  ("already exists") or changed nothing and said "saved". Every reader goes by the row
+  written last now, the admin's view of a person and the page behind the unsubscribe link of
+  a mail included, and a save keeps that row and removes the other. The button of that page
+  does so too; it ended in an error while two rows stood (#443).
+- The comment line of a ticket opened the editor without the cursor in it, so the first words
+  went nowhere, and at the foot of a long ticket "Send" stood out of sight. The cursor goes
+  into the field, and the field is shown whole. The same holds for "Add description" in the
+  form of a project (#447).
+- A summary of the assistant over recent activity ("Summarise my week.") links every ticket it
+  names. Only five were linked, and a number two projects share could lead to the wrong
+  ticket; such a number is not linked now (#423).
 - In the ticket form a member without a name stood as an empty line at the end of the
   assignee list and could not be found. People are named there like everywhere else (#341).
 - The cards of the overview named a ticket's status by its stored value (`in_progress`)
@@ -486,6 +457,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - commonmarker 3.0.0. It turned the GitHub extensions of Markdown off by default; strikethrough,
   links, task lists and line breaks are named again, so Markdown renders as before (#393),
   (#410).
+- Refactorings without a change for the reader, tests and the notes for contributors (#422),
+  (#426), (#433), (#439), (#441), (#442), (#445).
 
 ### Security
 
@@ -511,27 +484,54 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Upgrade notes
 
-- Fourteen migrations: the per-organisation switch of conversations, the wider e-mail log,
-  role and language of an invitation, the table `webhook_deliveries`, the kept translations
-  of messages, the conversations of an invitation with the guest role, the seats of the
-  mobile app and their organisation, the read marks of people who left a conversation, the
-  period of an invitation per conversation, what the mail about new messages has carried,
-  and two indexes for it (built concurrently). They run by themselves when the container
-  starts. A pending invitation linked to a conversation gets a new link; send it again by
-  e-mail (#374), (#388), (#395), (#396), (#397), (#409).
+- Seventeen migrations: the wider e-mail log, role and language of an invitation, the table
+  `webhook_deliveries`, the kept translations of messages, the conversations of an invitation
+  with the guest role, the seats of the mobile app and their organisation, the read marks of
+  people who left a conversation, the period of an invitation per conversation, what the mail
+  about new messages has carried, two indexes for it (built concurrently), the proposed
+  successors of a conversation, the table `push_subscriptions`, and a switch of conversations
+  per organisation that one migration adds and the last one removes again. They run by
+  themselves when the container starts (#374), (#388), (#395), (#396), (#397), (#409), (#420),
+  (#421), (#440).
+- Conversations are on in every organisation after the update, and nothing switches them off.
+  Members find "Nachrichten" / "Messages" in the sidebar. A member whose role takes a seat can
+  invite an address into a conversation as a guest (a new membership with the guest role, which
+  takes no seat), and a draft or a message can be translated by the organisation's AI where AI
+  is set up. `LALABASE_CONVERSATIONS`, which 2026.12.0 told you not to set, is no longer read;
+  remove it if it stands in your environment (#436).
+- The people in a conversation get a mail about new messages, by default only while they are
+  not in Lalabase. Each person can turn it off in the notification settings (#395).
 - New, optional: `MAILER_NOREPLY_ADDRESS`, the `Reply-To` of the mail about new messages.
   Give an address that reaches nobody. Unset, it is `noreply@` the host of the links in mails
   (#400).
-- Two new recurring jobs in `config/recurring.yml`, run by Solid Queue like the others:
-  `conversation_mail_sweep` (every ten minutes) and `conversation_alone_sweep` (hourly).
-  The first run of the second ends the participations that memberships ended before this
-  release left behind, with an entry in each conversation (#395), (#414), (#416).
-- Where conversations are on, participants get the mail about new messages from now on,
-  by default only while they are not in Lalabase. Each person can turn it off on the
-  notification settings page (#395).
-- Release 2026.12.0 told you not to set `LALABASE_CONVERSATIONS`. Conversations are now
-  supported: set it to `1` to switch them on for every organisation, or leave it unset and
-  switch them on per organisation in the admin list of organisations (#310).
+- Three new recurring jobs in `config/recurring.yml`, run by Solid Queue like the others:
+  `conversation_mail_sweep` (every ten minutes), `conversation_alone_sweep` (hourly) and
+  `push_subscription_purge` (daily). The last one removes the push subscriptions whose token
+  ended and those whose address failed for 14 days in a row (#395), (#414), (#416), (#420).
+- Push is **on** after the update. What leaves the server: for a new notification that
+  pushes, one `POST` without a body to the address a client named, with the headers
+  `TTL: 86400`, `Urgency: high` and `Topic:` the id of the notification without its dashes.
+  Nothing of the notification's text, its people or its subject goes along. It goes only to
+  the hosts of `LALABASE_PUSH_HOSTS`, by default `push.lalabase.com`, and only once a client
+  has signed up for push. To send nothing, switch "Push notifications" off in the admin
+  settings (`push_delivery_enabled`). To use another push relay, set the new, optional
+  `LALABASE_PUSH_HOSTS` to its host (a comma list, `host` or `host:port`); an address on a
+  host no longer listed gets nothing. An empty value means the default host, so it does not
+  switch push off (#420).
+- `push.lalabase.com` is the push relay of the Lalabase project. It passes the push on to
+  Apple's push service (APNs). The relay sees the IP address of the server, the device
+  address, the time and the id of the notification; Apple sees the device address, the time
+  and the id. Neither sees anything of its content.
+- Push connects directly to the relay host on port 443, never through an outgoing HTTP proxy.
+  On a server whose environment sets `https_proxy`, no push arrives; let the server reach the
+  relay host directly, or switch push off.
+- Pushes go out one at a time for the whole instance, in the worker threads of the other jobs
+  (`config/queue.yml`). A relay that does not answer holds one thread; the other pushes wait.
+- The OpenAI client no longer writes the error answers of a provider to standard output
+  (`log_errors` in `config/initializers/open_ai.rb`): the whole answer stood there, also
+  the characters of a key that a provider quotes when it refuses one. The application's
+  log names the provider, the HTTP status and the provider's sentence instead (for a
+  refused key and for an endpoint an organisation typed, the status alone) (#444).
 
 ## [2026.12.1] - 2026-11-30
 

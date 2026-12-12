@@ -6,6 +6,14 @@ module MeetingsHelper
   # lib/list_row/address.js): narrower, a lane would cover the list.
   LANE_FULL_PAGE_BELOW_PX = 1024
 
+  # Whether the two AI sections of a meeting say "enable the assistant": the person's gate in
+  # the meeting's organisation, never `assistant_available?`. That one is also false where a
+  # page has no assistant panel (the inbox above the organisations draws the meeting in its
+  # lane), and there the sentence told somebody whose assistant is on to switch it on.
+  def meeting_assistant_gate_shut?(organisation)
+    !ChatPolicy.assistant_gate_open?(current_user, organisation)
+  end
+
   # The choices of the inbox select in the organisation settings.
   def meeting_inbox_options(projects)
     projects.map do |project|

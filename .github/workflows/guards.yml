@@ -571,6 +571,7 @@ jobs:
           spec/requests/organisations/meeting_analyses_spec.rb
           spec/requests/organisations/meeting_assistant_draft_context_spec.rb
           spec/requests/organisations/meeting_assistant_seams_spec.rb
+          spec/requests/organisations/meeting_in_a_foreign_frame_spec.rb
           spec/requests/organisations/meetings_overview_create_spec.rb
           spec/models/person_spec.rb
           spec/models/glossary_term_spec.rb

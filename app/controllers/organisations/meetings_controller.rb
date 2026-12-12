@@ -13,6 +13,7 @@ module Organisations
     include Pageable
     include MeetingList
     include MeetingInProject
+    include AnsweringFrame
 
     # edit/update included so the detail-frame re-render after a save keeps the right
     # viewport: the edit link + form carry viewport so the round-trip preserves it.
@@ -611,7 +612,13 @@ module Organisations
     end
 
     def detail_frame_id
-      params[:frame_id].presence || DETAIL_FRAME_ID
+      answering_frame_id
+    end
+
+    # Home first; then the form of "Alle Meetings" ("+", MeetingsOverviewController) and the
+    # display frame of the activity page and of the inbox lane (Inbox::ObjectFrame).
+    def answering_frames
+      [DETAIL_FRAME_ID, MeetingsOverviewController::NEW_FORM_FRAME_ID, Inbox::ObjectFrame::FRAME_ID]
     end
 
     def meeting_params

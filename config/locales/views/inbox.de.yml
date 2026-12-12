@@ -133,15 +133,16 @@ de:
           open_full_view_of:
             note: Notiz öffnen
             document: Datei öffnen
+            meeting: Meeting öffnen
             conversation: Unterhaltung öffnen
           unauthorized_title_of:
             note: Kein Zugriff auf diese Notiz
             document: Kein Zugriff auf diese Datei
+            meeting: Kein Zugriff auf dieses Meeting
             conversation: Kein Zugriff auf diese Unterhaltung
           event_card:
             links:
               project: Zum Projekt
-              meeting: Meeting öffnen
             default:
               title: In %{project} ist etwas passiert
             gone:

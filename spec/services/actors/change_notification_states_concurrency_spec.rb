@@ -38,38 +38,15 @@ RSpec.describe Actors::ChangeNotificationStates, 'concurrent actions', type: :se
     end
   end
 
-  # Lets the thread marked :hold_after_lock stop right after its first lock,
-  # with the lock held, until `release` is fed.
+  # Lets the run :first stop right after its first lock, with the lock held,
+  # until `release` is fed.
   def hold_first_lock(held, release)
-    allow(Notifications::SubjectBundle).to receive(:lock).and_wrap_original do |original, **kwargs|
-      locked = original.call(**kwargs)
-      if Thread.current[:hold_after_lock]
-        Thread.current[:hold_after_lock] = false
-        held << true
-        release.pop
-      end
-      locked
-    end
+    hold(Notifications::SubjectBundle, :lock, :first, held, release)
   end
 
-  def in_thread(hold: false, pid: nil)
-    Thread.new do
-      Thread.current[:hold_after_lock] = hold
-      Prosopite.pause
-      ActiveRecord::Base.connection_pool.with_connection do
-        pid << ActiveRecord::Base.connection.select_value('SELECT pg_backend_pid()') if pid
-        yield
-      end
-    rescue ActiveRecord::Deadlocked => e
-      e
-    end
-  end
-
-  def wait_for_lock(pid)
-    sql = ActiveRecord::Base.sanitize_sql_array(["SELECT count(*) FROM pg_stat_activity WHERE pid = ? AND wait_event_type = 'Lock'", pid])
-    Timeout.timeout(10) do
-      sleep 0.01 until ActiveRecord::Base.connection.select_value(sql).to_i.positive?
-    end
+  # A deadlock is the answer of the thread, so the example names it (LockWaits#in_thread).
+  def in_thread(name, &)
+    super(name, answering: ActiveRecord::Deadlocked, &)
   end
 
   def states(rows)
@@ -82,19 +59,18 @@ RSpec.describe Actors::ChangeNotificationStates, 'concurrent actions', type: :se
     ActsAsTenant.current_tenant = nil
     held = Queue.new
     release = Queue.new
-    second_pid = Queue.new
     hold_first_lock(held, release)
 
-    first = in_thread(hold: true) do
+    first, first_pid = in_thread(:first) do
       described_class.call(ids_by_organisation: { first_org => [first_rows.first.id], second_org => [second_rows.first.id] },
                            change: 'archive', current_user: user)
     end
     Timeout.timeout(10) { held.pop }
-    second = in_thread(pid: second_pid) do
+    second, second_pid = in_thread(:second) do
       described_class.call(ids_by_organisation: { second_org => [second_rows.last.id], first_org => [first_rows.last.id] },
                            change: 'read', current_user: user)
     end
-    wait_for_lock(Timeout.timeout(10) { second_pid.pop })
+    expect(waiting_for_lock?(second_pid)).to be(true)
     release << true
     results = Timeout.timeout(10) { [first.value, second.value] }
 
@@ -103,8 +79,7 @@ RSpec.describe Actors::ChangeNotificationStates, 'concurrent actions', type: :se
     # The archive ran first and took both bundles whole; nothing was left to read.
     expect(states(first_rows + second_rows)).to all(eq('archived'))
   ensure
-    release&.push(true)
-    [first, second].compact.each { |thread| thread.join(2) || thread.kill }
+    stop([first, second], [first_pid, second_pid], release)
   end
 
   it 'waits for an action on a single row of a selected bundle, and the other way round' do
@@ -112,19 +87,18 @@ RSpec.describe Actors::ChangeNotificationStates, 'concurrent actions', type: :se
     ActsAsTenant.current_tenant = nil
     held = Queue.new
     release = Queue.new
-    second_pid = Queue.new
     hold_first_lock(held, release)
 
-    first = in_thread(hold: true) do
+    first, first_pid = in_thread(:first) do
       described_class.call(ids_by_organisation: { organisation => [rows.first.id] }, change: 'read', current_user: user)
     end
     Timeout.timeout(10) { held.pop }
-    second = in_thread(pid: second_pid) do
+    second, second_pid = in_thread(:second) do
       ActsAsTenant.with_tenant(organisation) do
         Actors::ChangeNotificationState.call(notification: rows.last, change: 'archive', current_user: user)
       end
     end
-    wait_for_lock(Timeout.timeout(10) { second_pid.pop })
+    expect(waiting_for_lock?(second_pid)).to be(true)
     release << true
     results = Timeout.timeout(10) { [first.value, second.value] }
 
@@ -132,7 +106,6 @@ RSpec.describe Actors::ChangeNotificationStates, 'concurrent actions', type: :se
     expect(results).to all(be_success)
     expect(states(rows)).to all(eq('archived'))
   ensure
-    release&.push(true)
-    [first, second].compact.each { |thread| thread.join(2) || thread.kill }
+    stop([first, second], [first_pid, second_pid], release)
   end
 end

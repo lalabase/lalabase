@@ -125,8 +125,8 @@ de:
           Tickets schreiben."
         empty: Es gibt noch niemanden, dem du einen Platz geben kannst.
         release_note: "Nach dem Freigeben kann diese Person in der App noch bis zu %{days} Tage aufnehmen und in Tickets schreiben."
-        apple_note: Wer ein eigenes Abo über Apple hat, sieht in der App, dass sein Konto die Aufnahme und
-          das Schreiben in Tickets einschließt, und kann sein Abo dort selbst kündigen.
+        apple_note: Wer ein eigenes Abo über Apple hat, sieht in der App, dass sein Lalabase-Tarif die
+          Aufnahme und das Schreiben in Tickets schon einschließt, und kann sein Abo dort selbst kündigen.
         row:
           seat: App-Platz
           seat_for: "App-Platz für %{name}"

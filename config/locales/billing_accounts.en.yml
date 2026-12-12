@@ -11,7 +11,7 @@ en:
         already_claimed: Someone else has taken over this billing account in the meantime.
       app_seats:
         assigned: "%{name} now has an app seat."
-        released: "The app seat of %{name} is free. This person can go on recording and writing in tickets in the app for up to %{days} more days."
+        released: "The app seat of %{name} is free. This person can go on writing in tickets and recording in the app for up to %{days} more days."
         released_without_contract: "The app seat of %{name} is free."
   views:
     billing_accounts:
@@ -84,19 +84,19 @@ en:
       app_seats:
         title: App seats
         back: Back to the billing account
-        intro: This account has booked seats for the mobile app. A seat unlocks recording and writing in tickets
+        intro: This account has booked seats for the mobile app. A seat unlocks writing in tickets and recording
           in the app. Notifications, messages and reading tickets work without a seat. Here you decide who
           gets a seat. A seat can go to anybody who is a paid user in an organisation of this account.
-        intro_admin: This account has booked seats for the mobile app. A seat unlocks recording and writing in
-          tickets in the app. Notifications, messages and reading tickets work without a seat. Here you
+        intro_admin: This account has booked seats for the mobile app. A seat unlocks writing in tickets and
+          recording in the app. Notifications, messages and reading tickets work without a seat. Here you
           decide who of your organisations gets a seat. A seat can go to anybody who is an active member
           there and a paid user of this account.
         count: "%{taken} of %{booked} assigned"
         taken_without_contract:
           one: 1 seat is still assigned.
           other: "%{count} seats are still assigned."
-        no_contract: This account has no app seats booked at the moment. The seats below do not unlock
-          recording and writing in tickets in the app. With a new contract they count again until you
+        no_contract: This account has no app seats booked at the moment. The seats below unlock neither
+          writing in tickets nor recording in the app. With a new contract they count again until you
           release them.
         period:
           open_end: until further notice
@@ -107,11 +107,12 @@ en:
           one: 1 seat is assigned outside your organisations.
           other: "%{count} seats are assigned outside your organisations."
         over_limit: "Assigned: %{taken}. Booked: %{booked}. You can give a new seat only once fewer
-          than %{booked} are assigned. Everybody who has a seat can still record and write in tickets."
+          than %{booked} are assigned. Everybody who has a seat can still write in tickets and record."
         empty: There is nobody yet you could give a seat.
-        release_note: "After a seat is released, that person can go on recording and writing in tickets in the app for up to %{days} more days."
+        release_note: "After a seat is released, that person can go on writing in tickets and recording in the app for up to %{days} more days."
         apple_note: Somebody who has a subscription of their own from Apple sees in the app that
-          their account includes recording and writing in tickets, and can cancel that subscription there.
+          their plan at Lalabase already covers writing in tickets and recording, and can cancel that
+          subscription there.
         row:
           seat: App seat
           seat_for: "App seat for %{name}"

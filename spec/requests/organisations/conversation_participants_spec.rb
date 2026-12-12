@@ -265,6 +265,23 @@ RSpec.describe 'The participants of a conversation', :ci_guard, type: :request d
 
   # BaseActor answers an unexpected error with :internal_error in production
   # instead of raising it: a 500, never its text at the panel.
+  # The two entries of "+ Person" name who did it and whom it was done to. A
+  # reader who came later reads there how the audience got to be what it is.
+  describe 'the history' do
+    it 'says who added whom, and who removed whom' do
+      sign_in gus
+      add(dora.id)
+      sign_in ben
+      remove(gus.id)
+
+      get organisation_conversation_path(organisation, conversation)
+
+      expect(response).to have_http_status(:ok)
+      entries = page.css('p.text-muted').map { |entry| entry.text.squish }
+      expect(entries).to include('Gus Kunde hat Dora Admin hinzugefügt.', 'Ben Leser hat Gus Kunde entfernt.')
+    end
+  end
+
   describe 'an unexpected failure of a writer' do
     let(:failure) do
       Actors::BaseActor::Result.new(success: false, errors: ['PG::ConnectionBad: geheim'], code: :internal_error)

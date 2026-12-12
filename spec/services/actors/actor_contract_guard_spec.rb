@@ -41,12 +41,14 @@ RSpec.describe 'Actor contract guard' do
   end
 
   # Not actors: modules the actors of one area include for the steps they share.
-  # The three source checks below still read their files. Such a module owns no
-  # #call, #perform or #record and adds no public method, so the template of
-  # BaseActor stays each actor's own. Every entry names its reason.
+  # The three source checks below still read their files. Such a module owns
+  # nothing BaseActor defines itself (#call, #perform, #record, and the private
+  # steps of the template: the error mapping, the jobs after the commit, the
+  # actor context) and adds no public method, so the template of BaseActor
+  # stays each actor's own. Every entry names its reason.
   let(:shared_modules) do
     # ConversationWrite: the lock of the conversation row, the question to
-    # ConversationPolicy under it, the refusal and the live signal, which eleven
+    # ConversationPolicy under it, the refusal and the live signal, which ten
     # actors each wrote out for themselves until 2026-12-12.
     %w[Actors::ConversationWrite]
   end
@@ -158,12 +160,15 @@ RSpec.describe 'Actor contract guard' do
   end
 
   it 'a shared module is a module some actor includes, and owns no step of the template' do
+    template = Actors::BaseActor.instance_methods(false) + Actors::BaseActor.private_instance_methods(false)
+
     shared_modules.each do |name|
       shared = name.constantize
       owned = shared.instance_methods(false) + shared.private_instance_methods(false)
 
       expect(shared).not_to be_a(Class), "#{name} is a class: an actor belongs to the checks above"
-      expect(owned & %i[call perform record]).to be_empty, "#{name} owns a step of the actor template"
+      expect(template).to include(:call, :perform, :record, :with_error_mapping, :enqueue_jobs)
+      expect(owned & template).to be_empty, "#{name} owns a step of the actor template: #{(owned & template).inspect}"
       expect(shared.public_instance_methods(false)).to be_empty, "#{name} adds a public method to its actors"
       expect(actor_classes.select { |actor| actor.include?(shared) }).not_to be_empty, "no actor includes #{name}"
     end

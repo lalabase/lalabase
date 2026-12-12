@@ -158,7 +158,7 @@ Directory overview (selection):
   conversation row lock first and asking `ConversationPolicy` again under it (order and rules: root
   `CLAUDE.md`, conversation section). Lock, question, live signal and the wording of a refusal
   are ONE module since 2026-12-12, `actors/conversation_write.rb` (`under_conversation_lock`,
-  `signal_open_pages`, `refuse!`), which every actor of a conversation includes; it is no actor
+  `signal_open_pages`, `refuse!`), which the ten actors that lock its row include; it is no actor
   and owns no step of the template (the contract guard names it in `shared_modules`). The step
   that makes somebody a participant is `conversations/begin_participation.rb` (the system entry,
   the row with the read mark at it, the kept inbox row read; nil for somebody who has a row),

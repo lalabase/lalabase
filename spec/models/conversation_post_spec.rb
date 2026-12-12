@@ -644,10 +644,13 @@ RSpec.describe ConversationPost, :ci_guard, type: :model do
       expect(events::ALL).to all(match(described_class::SYSTEM_EVENT_FORMAT))
     end
 
+    # Asked without the fallback: a sentence missing in English is answered in
+    # German otherwise (config/initializers/i18n.rb), and the example saw nothing.
     it 'have a sentence in both languages' do
       %i[de en].each do |locale|
         sentences = events::ALL.map do |key|
-          I18n.t("views.organisations.conversations.show.system_entries.#{key}", locale: locale, default: nil)
+          I18n.t("views.organisations.conversations.show.system_entries.#{key}", locale: locale, default: nil,
+                                                                                 fallback: false)
         end
 
         expect(sentences).to all(be_a(String).and(be_present)), "a sentence is missing in #{locale}"
@@ -656,7 +659,8 @@ RSpec.describe ConversationPost, :ci_guard, type: :model do
 
     it 'are grouped by what a reader asks: the entries of "+ Person", a changed audience, somebody leaving' do
       expect(events::PEOPLE).to contain_exactly('participant_added', 'participant_removed')
-      expect(events::AUDIENCE).to match_array(events::ALL)
+      expect(events::AUDIENCE).to contain_exactly('participant_added', 'participant_removed', 'invitation_accepted',
+                                                  'membership_ended', 'successor_joined')
       expect(events::LEAVING).to contain_exactly('participant_removed', 'membership_ended')
     end
   end

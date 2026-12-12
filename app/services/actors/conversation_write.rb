@@ -9,8 +9,9 @@
 #
 # No actor: a module the actors of a conversation include (listed in the
 # contract guard, spec/services/actors/actor_contract_guard_spec.rb, which holds
-# it to having no #call, #perform or #record of its own). It reads
-# `@conversation` and `current_user` of the actor it is included in.
+# it to owning nothing BaseActor defines: no #call, #perform or #record, and no
+# private step of the template). It reads `@conversation` and `current_user` of
+# the actor it is included in.
 #
 # What stays with each actor: which question it asks, what it writes under the
 # lock, and whether it signals. Not here on purpose: a write that locks an

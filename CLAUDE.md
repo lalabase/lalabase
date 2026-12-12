@@ -979,7 +979,7 @@ guard stood before the first reader did.
     signal after the commit, `refuse!(code)` words a refusal. A new actor that writes into a
     conversation includes it and writes neither step out. The names of the system entries are
     `ConversationPost::SystemEvents` (each key, and the groups `PEOPLE`, `AUDIENCE`, `LEAVING`);
-    no file spells a key as a string of its own.
+    no file holds a key as a value of its own.
   * **A guest's side** (since 2026-12-08): a member whose role is the guest role (`Role#guest?`)
     starts at the list of the conversations
     (`Organisations::BriefingsController#show`, carrying the assistant panel's parameters). A guest

@@ -24,22 +24,41 @@ class User < ApplicationRecord
       @user = user
     end
 
-    # All predicates default to true (via != false) so users without
-    # explicit settings get all notifications.
+    # The switches there are, in the order the settings show them. THE ONE LIST:
+    # the page of the settings, the admin's view of a person and the write of the
+    # form all read it here. Until 2026-12-12 the four names stood in this file,
+    # twice in the controller of the settings and once more in the admin's.
+    TICKET_SWITCHES = %w[on_status_change on_priority_change on_comment auto_follow_created].freeze
+
+    # What the box of a switch sends while it is ticked (NeoCheckboxComponent; a
+    # hidden "0" stands before it, so a box without a tick sends that).
+    FORM_ON = '1'
+
+    # Every switch and whether it is on, for a page that shows them.
+    def ticket_switches
+      TICKET_SWITCHES.to_h { |switch| [switch.to_sym, ticket_switch?(switch)] }
+    end
+
+    # A switch is on unless somebody switched it off: only a stored false is off,
+    # so a person who never opened the settings gets every notification.
+    def ticket_switch?(switch)
+      setting(switch) != false
+    end
+
     def ticket_notify_on_status_change?
-      setting('on_status_change') != false
+      ticket_switch?('on_status_change')
     end
 
     def ticket_notify_on_priority_change?
-      setting('on_priority_change') != false
+      ticket_switch?('on_priority_change')
     end
 
     def ticket_notify_on_comment?
-      setting('on_comment') != false
+      ticket_switch?('on_comment')
     end
 
     def ticket_auto_follow_created?
-      setting('auto_follow_created') != false
+      ticket_switch?('auto_follow_created')
     end
 
     # Maps a notification event type to its controlling toggle. Beware:
@@ -59,6 +78,14 @@ class User < ApplicationRecord
     def update(settings)
       current = user.preferences[PREF_KEY] || {}
       store.set!(PREF_KEY, current.merge(settings))
+    end
+
+    # The write of the settings form: every switch, on for the value of a ticked
+    # box and off for anything else, a switch the form left out included (the
+    # form sends all of them). `submitted` is the section of the form as it came,
+    # asked by the name of each switch; what else it holds is not read.
+    def update_ticket_switches(submitted)
+      update(TICKET_SWITCHES.index_with { |switch| submitted[switch] == FORM_ON })
     end
 
     # === Mail about new messages in a conversation ===

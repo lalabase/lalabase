@@ -450,14 +450,12 @@ class Organisations::NotificationsController < Organisations::BaseController
     messages = []
     errors = []
 
-    # 1. Handle ticket notification settings (new simple system)
-    if params[:ticket_notifications].present?
-      current_user.notification_settings.update(
-        'on_status_change' => params.dig(:ticket_notifications, :on_status_change) == '1',
-        'on_priority_change' => params.dig(:ticket_notifications, :on_priority_change) == '1',
-        'on_comment' => params.dig(:ticket_notifications, :on_comment) == '1',
-        'auto_follow_created' => params.dig(:ticket_notifications, :auto_follow_created) == '1'
-      )
+    # 1. The ticket switches of the person (User::NotificationSettings owns which
+    # there are and what a form value means). A section that is no hash is ignored,
+    # as below.
+    ticket_section = params[:ticket_notifications]
+    if ticket_section.is_a?(ActionController::Parameters) && ticket_section.present?
+      current_user.notification_settings.update_ticket_switches(ticket_section)
       messages << t('flash.notifications.ticket_settings_saved')
     end
 
@@ -560,14 +558,7 @@ class Organisations::NotificationsController < Organisations::BaseController
 
   # What the sections of the settings show (_settings), in the lane and on the page.
   def load_notification_settings
-    # Ticket notification settings (from user.preferences JSONB)
-    ticket_prefs = current_user.preferences['ticket_notifications'] || {}
-    @ticket_settings = {
-      on_status_change: ticket_prefs['on_status_change'] != false,
-      on_priority_change: ticket_prefs['on_priority_change'] != false,
-      on_comment: ticket_prefs['on_comment'] != false,
-      auto_follow_created: ticket_prefs['auto_follow_created'] != false
-    }
+    @ticket_settings = current_user.notification_settings.ticket_switches
 
     @available_event_types = NotificationPreference.event_types.keys -
                              Notifications::Constants::PREFERENCE_HIDDEN_EVENT_TYPES

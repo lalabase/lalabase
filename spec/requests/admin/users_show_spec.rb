@@ -43,6 +43,24 @@ RSpec.describe 'Admin::Users#show', type: :request do
     expect(links).to eq('nora?bcc=x@example.com' => 'mailto:nora%3Fbcc%3Dx@example.com')
   end
 
+  # The ticket switches of the person, as their own settings show them
+  # (User::NotificationSettings#ticket_switches): the four of the list, a switch
+  # nobody set is on. The page kept a list and a rule of its own until 2026-12-12.
+  it 'shows every ticket switch of the person with its state' do
+    user = create(:user, preferences: { 'ticket_notifications' => { 'on_comment' => false, 'on_status_change' => true } })
+    scope = 'views.admin.users.notification_settings'
+    on = I18n.t("#{scope}.on")
+    off = I18n.t("#{scope}.off")
+
+    get admin_user_path(user)
+
+    expect(response).to have_http_status(:ok)
+    heading = Nokogiri::HTML(response.body).css('h4').find { |h4| h4.text.strip == I18n.t("#{scope}.ticket_notifications") }
+    rows = heading.parent.css('.grid > div').map { |row| row.css('span').map { |span| span.text.strip } }
+    expect(rows).to eq([[I18n.t("#{scope}.on_status_change"), on], [I18n.t("#{scope}.on_priority_change"), on],
+                        [I18n.t("#{scope}.on_comment"), off], [I18n.t("#{scope}.auto_follow_created"), on]])
+  end
+
   # The core regression: before the fix this returned 404 (blank page) because
   # ::User.find applied the soft-delete default scope while Admin::User did not.
   it 'renders the detail page for a soft-deleted user instead of 404ing' do

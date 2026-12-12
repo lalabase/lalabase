@@ -173,6 +173,19 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
       sections = html.css('[data-settings-section]').map { |section| section['data-settings-section'] }
       expect(sections).to eq(%w[tickets conversations projects_documents system code_index])
     end
+
+    # The page and the write go by one list (User::NotificationSettings::TICKET_SWITCHES):
+    # what is drawn is what a save of the section writes.
+    it 'draws the four ticket switches in their order, each as stored' do
+      user.update!(preferences: { 'ticket_notifications' => { 'on_comment' => false, 'on_status_change' => true } })
+
+      inbox(settings: 1)
+
+      boxes = html.css('[data-settings-section="tickets"] input[type="checkbox"]')
+      expect(boxes.map { |box| [box['name'], box['checked'].present?] })
+        .to eq([['ticket_notifications[on_status_change]', true], ['ticket_notifications[on_priority_change]', true],
+                ['ticket_notifications[on_comment]', false], ['ticket_notifications[auto_follow_created]', true]])
+    end
   end
 
   # A box of the table of events shows the setting the delivery applies
@@ -263,6 +276,24 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to eq('success' => true, 'errors' => [])
       expect(user.reload.preferences.dig('ticket_notifications', 'on_priority_change')).to be(false)
+    end
+
+    it 'stores every ticket switch the section sent, and a switch it left out as off' do
+      json_patch(ticket_notifications: { on_comment: '1', auto_follow_created: '1' })
+
+      expect(response.parsed_body).to eq('success' => true, 'errors' => [])
+      expect(user.reload.preferences['ticket_notifications'])
+        .to eq('on_status_change' => false, 'on_priority_change' => false, 'on_comment' => true, 'auto_follow_created' => true)
+    end
+
+    # A word where the boxes of the section should be is no section. Until 2026-12-12
+    # it was asked for its boxes all the same, and the request ended in a 500.
+    it 'ignores a ticket section that is a word, and writes nothing' do
+      json_patch(ticket_notifications: 'on')
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq('success' => true, 'errors' => [])
+      expect(user.reload.preferences['ticket_notifications']).to be_nil
     end
 
     it 'stores a section of the table of events and leaves the others alone' do

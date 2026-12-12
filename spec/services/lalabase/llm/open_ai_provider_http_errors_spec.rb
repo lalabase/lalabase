@@ -41,7 +41,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider, 'the HTTP status of an answer', :c
 
           expect { call.call(provider) }.to raise_error(error_class) { |error|
             expect(error.class).to eq(error_class)
-            expect(error.message).to eq("openai HTTP #{status}: the words of #{status}")
+            expect(error.message).to eq(LlmHttpStatuses.message('openai', status, "the words of #{status}"))
           }
         end
       end
@@ -73,6 +73,19 @@ RSpec.describe Lalabase::Llm::OpenAiProvider, 'the HTTP status of an answer', :c
         Lalabase::Llm::Provider::RequestRefusedError,
         'openai HTTP 404: The model `gpt-9` does not exist or you do not have access to it.'
       )
+    end
+
+    # OpenAI's answer to a key it does not take, as it comes: the sentence holds the
+    # first and the last characters of the key. Every caller logs this error.
+    it 'says the status alone for a key that was not taken: the sentence quotes the key' do
+      open_ai_answers(:post, '/v1/chat/completions', status: 401, body: {
+                        error: { message: 'Incorrect API key provided: sk-test-********cret. ' \
+                                          'You can find your API key at the dashboard.',
+                                 type: 'invalid_request_error', param: nil, code: 'invalid_api_key' }
+                      })
+
+      expect { provider.chat(messages: messages) }
+        .to raise_error(Lalabase::Llm::Provider::AuthError, 'openai HTTP 401')
     end
 
     # The error of the HTTP client holds the whole request beside the answer, the

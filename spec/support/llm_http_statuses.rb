@@ -37,6 +37,13 @@ module LlmHttpStatuses
     }
   end
 
+  # What the error of a status says: who answered, the status, and the provider's own
+  # sentence. Not for a 401: what a provider writes about a key can quote the key
+  # (OpenAI names its first and last characters), and the message is logged.
+  def self.message(label, status, words)
+    status == 401 ? "#{label} HTTP 401" : "#{label} HTTP #{status}: #{words}"
+  end
+
   # The real OpenAI client with only its socket replaced: OpenAI::Client, the Faraday
   # connection it builds for every request and the middleware that raises are the
   # gem's own, so an example sees the error a server's answer really becomes (its

@@ -540,7 +540,7 @@ RSpec.describe Lalabase::Llm::GoogleVertexProvider do
           stub_post(status: status, body: '{"error":{"message":"nope"}}')
           expect { provider.chat(messages: messages) }.to raise_error(error_class) { |error|
             expect(error.class).to eq(error_class)
-            expect(error.message).to eq("Vertex AI HTTP #{status}: nope")
+            expect(error.message).to eq(LlmHttpStatuses.message('Vertex AI', status, 'nope'))
           }
         end
       end

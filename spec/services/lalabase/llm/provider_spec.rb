@@ -237,7 +237,7 @@ RSpec.describe Lalabase::Llm::Provider do
         error = error_for(status, { 'error' => { 'message' => 'the words' } })
 
         expect(error.class).to eq(error_class)
-        expect(error.message).to include("HTTP #{status}", 'the words')
+        expect(error.message).to eq(LlmHttpStatuses.message('base', status, 'the words'))
       end
     end
 
@@ -297,6 +297,17 @@ RSpec.describe Lalabase::Llm::Provider do
                   "\xFF\xFE".dup.force_encoding('UTF-8')]
 
         expect { bodies.each { |body| error_for(400, body).message } }.not_to raise_error
+      end
+
+      # OpenAI answers a key it does not take with the key's first and last characters
+      # in its sentence. The error of a 401 is logged by every caller, and what it
+      # means needs no sentence: the key was not taken.
+      it 'are left out for a 401: what a provider writes about a key can quote the key' do
+        sentence = 'Incorrect API key provided: sk-proj-********abcd. You can find your API key at the dashboard.'
+
+        expect(error_for(401, { 'error' => { 'message' => sentence } }).message).to eq('base HTTP 401')
+        expect(error_for(403, { 'error' => { 'message' => 'the key may not use this region' } }).message)
+          .to eq('base HTTP 403: the key may not use this region')
       end
 
       # Provider#customer_endpoint?: the words of an endpoint somebody typed are not

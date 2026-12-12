@@ -392,13 +392,21 @@ module Lalabase
       # HTTP_STATUS_ERRORS, the message "<provider> HTTP <status>: <its own words>".
       #
       # ⚠️ The message reaches pages (the flash of "ask the AI" prints it, the
-      # connection check quotes it), so it holds the answer and nothing of the
-      # request: no key, no address. And nothing an endpoint wrote that a customer
-      # typed (#customer_endpoint?): such an error says its status alone.
+      # connection check quotes it) and every caller logs it, so it holds the
+      # answer and nothing of the request: no key, no address. Two answers are not
+      # quoted either, and their error says its status alone (#http_error_quoted?).
       def http_status_error(status, body)
         status = status.to_i
-        words = http_error_words(body) unless customer_endpoint?
+        words = http_error_words(body) if http_error_quoted?(status)
         http_error_class(status).new(["#{http_error_label} HTTP #{status}", words.presence].compact.join(': '))
+      end
+
+      # Whose words an error carries. Not those of an endpoint a customer typed
+      # (#customer_endpoint?): what it writes is anybody's text. And not those of a
+      # 401: what a provider writes about a key can quote the key (OpenAI names its
+      # first and last characters), and what a 401 means needs no sentence.
+      def http_error_quoted?(status)
+        status != 401 && !customer_endpoint?
       end
 
       # A provider whose status means something else overrides this, and says why

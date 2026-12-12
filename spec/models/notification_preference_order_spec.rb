@@ -1,0 +1,287 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+# The order in which a row of NotificationPreference decides has ONE owner,
+# NotificationPreference.deciding_row: the item, its project, the organisation,
+# the person's row for every organisation, and the default when none is there.
+# Three readers go by it, each with rows it found its own way:
+#
+#   .resolve_for                  one event for one person (the suppressor, the
+#                                 index outcome, the fallback of the fanout)
+#   FanoutService#resolve_preference_from_batch
+#                                 the rows the fanout loaded for all recipients
+#   .delivered_without_scope      the table of the settings, where no item is named
+#
+# Until 2026-12-12 each of the three wrote the order out for itself. This file
+# asks all three the same questions.
+RSpec.describe NotificationPreference, 'the order in which a row decides', type: :model do
+  let(:organisation) { create(:organisation) }
+  let(:other_organisation) { create(:organisation) }
+  let(:user) { create(:user) }
+  let(:project) { ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation) } }
+  let(:document) { ActsAsTenant.with_tenant(organisation) { create(:document, project: project) } }
+  let(:event_type) { 'document_added' }
+  let(:channel) { 'email' }
+
+  before { ActsAsTenant.current_tenant = organisation }
+  after { ActsAsTenant.current_tenant = nil }
+
+  def row(**attributes)
+    described_class.create!({ user: user, event_type: event_type, channel: channel, enabled: true,
+                              frequency: 'immediate' }.merge(attributes))
+  end
+
+  # One row per level, written from the weakest to the strongest so that no
+  # reader can pass by taking the newest or the oldest row.
+  def rows_of(levels)
+    {
+      global: -> { row },
+      organisation: -> { row(organisation: organisation) },
+      project: -> { row(scope_type: 'Project', scope_id: project.id) },
+      item: -> { row(scope_type: 'Document', scope_id: document.id) }
+    }.slice(*levels).transform_values(&:call)
+  end
+
+  def fanout_for(trackable)
+    activity = instance_double(Activity, trackable: trackable, actor: user, key: 'document.created', action: 'created')
+    Notifications::FanoutService.new(instance_double(OutboxEvent, activity: activity, organisation: organisation))
+  end
+
+  # The three readers, asked for the row that decides for the document. A reader
+  # that found none answers a default: a new row, on, never saved.
+  def answers(trackable: document)
+    loaded = described_class.where(user: user, event_type: event_type).to_a
+    {
+      deciding_row: described_class.deciding_row(loaded.select { |one| one.channel == channel },
+                                                 scope: trackable, organisation: organisation),
+      resolve_for: described_class.resolve_for(user: user, event_type: event_type, channel: channel, scope: trackable),
+      fanout: fanout_for(trackable).send(:resolve_preference_from_batch, { preferences: { user.id => loaded } },
+                                         user.id, channel)
+    }
+  end
+
+  # Written out here, not read from the code: the strongest level first.
+  order = %i[item project organisation global]
+
+  (0..order.size).flat_map { |count| order.combination(count).to_a }.each do |levels|
+    winner = order.find { |level| levels.include?(level) }
+
+    it "lets #{winner || 'the default'} decide among #{levels.presence&.join(', ') || 'no rows'}" do
+      rows = rows_of(levels)
+      found = answers
+
+      if winner
+        expect(found.transform_values(&:id)).to eq(deciding_row: rows.fetch(winner).id, resolve_for: rows.fetch(winner).id,
+                                                   fanout: rows.fetch(winner).id)
+      else
+        expect(found[:deciding_row]).to be_nil
+        expect(found.values_at(:resolve_for, :fanout).map { |one| [one.persisted?, one.should_deliver_now?] })
+          .to eq([[false, true], [false, true]])
+      end
+    end
+  end
+
+  it 'saves nothing when the default decides' do
+    expect { answers }.not_to change(described_class, :count)
+  end
+
+  describe 'a row that is not in the way of the item' do
+    it 'does not decide: another item, another project, another organisation' do
+      other_project = ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation) }
+      other_document = ActsAsTenant.with_tenant(organisation) { create(:document, project: other_project) }
+      row(scope_type: 'Document', scope_id: other_document.id, enabled: false)
+      row(scope_type: 'Project', scope_id: other_project.id, enabled: false)
+      row(organisation: other_organisation, enabled: false)
+      global = row
+
+      expect(answers.transform_values(&:id).values.uniq).to eq([global.id])
+    end
+
+    # A row of an item carries the organisation of that item as well.
+    it 'does not take a row of another item for the row of the organisation it carries' do
+      other_document = ActsAsTenant.with_tenant(organisation) { create(:document, project: project) }
+      row(organisation: organisation, scope_type: 'Document', scope_id: other_document.id, enabled: false)
+      global = row
+
+      expect(answers.transform_values(&:id).values.uniq).to eq([global.id])
+    end
+
+    it 'does not take a row that names a kind without an id for a row without an item' do
+      row(scope_type: 'Project', scope_id: nil, enabled: false)
+      row(organisation: organisation, scope_type: 'Document', scope_id: nil, enabled: false)
+
+      expect(answers[:deciding_row]).to be_nil
+      expect(answers.values_at(:resolve_for, :fanout).map(&:persisted?)).to eq([false, false])
+    end
+
+    it 'does not decide by the id alone: a row of another kind that names the same id' do
+      row(scope_type: 'Ticket', scope_id: document.id, enabled: false)
+      row(scope_type: 'Document', scope_id: project.id, enabled: false)
+
+      expect(answers[:deciding_row]).to be_nil
+      expect(answers.values_at(:resolve_for, :fanout).map(&:persisted?)).to eq([false, false])
+    end
+  end
+
+  describe 'what does not belong to the question' do
+    # The fanout loads the rows of an event for every channel at once.
+    it 'leaves a row of another channel out, however closely it names the item' do
+      row(channel: 'in_app', scope_type: 'Document', scope_id: document.id, enabled: false)
+      row(channel: 'in_app', organisation: organisation, enabled: false)
+      global = row
+
+      expect(answers.transform_values(&:id).values.uniq).to eq([global.id])
+    end
+
+    # A job runs under the tenant of its own organisation, or under none.
+    it 'goes by the organisation of the item, whatever the organisation of the request is' do
+      organisation_row = row(organisation: organisation)
+      row(organisation: other_organisation, enabled: false)
+      document
+
+      ActsAsTenant.current_tenant = other_organisation
+      expect(described_class.resolve_for(user: user, event_type: event_type, channel: channel, scope: document))
+        .to eq(organisation_row)
+
+      ActsAsTenant.current_tenant = nil
+      expect(described_class.resolve_for(user: user, event_type: event_type, channel: channel, scope: document))
+        .to eq(organisation_row)
+    end
+  end
+
+  describe 'a project as the item' do
+    it 'is decided by its own row, then the organisation' do
+      organisation_row = row(organisation: organisation)
+      expect(answers(trackable: project).transform_values(&:id).values.uniq).to eq([organisation_row.id])
+
+      project_row = row(scope_type: 'Project', scope_id: project.id)
+      expect(answers(trackable: project).transform_values(&:id).values.uniq).to eq([project_row.id])
+    end
+  end
+
+  describe '.resolve_for without an item' do
+    def resolved = described_class.resolve_for(user: user, event_type: event_type, channel: channel)
+
+    it 'goes by the organisation of the request, then the row for every organisation' do
+      global = row
+      expect(resolved).to eq(global)
+
+      organisation_row = row(organisation: organisation)
+      expect(resolved).to eq(organisation_row)
+    end
+
+    it 'knows no organisation outside a request: the row for every organisation decides' do
+      row(organisation: organisation, enabled: false)
+      global = row
+
+      ActsAsTenant.current_tenant = nil
+
+      expect(resolved).to eq(global)
+    end
+
+    it 'never takes a row an item or a project has' do
+      row(scope_type: 'Project', scope_id: project.id, enabled: false)
+      row(scope_type: 'Document', scope_id: document.id, enabled: false)
+
+      expect(resolved).not_to be_persisted
+    end
+
+    it 'reads the rows of this person, event and channel only' do
+      row(user: create(:user), enabled: false)
+      row(event_type: 'system_message', enabled: false)
+      row(channel: 'in_app', enabled: false)
+
+      expect(resolved).not_to be_persisted
+    end
+
+    it 'takes the channel as a word or as a symbol' do
+      global = row
+
+      expect(described_class.resolve_for(user: user, event_type: event_type, channel: :email)).to eq(global)
+    end
+  end
+
+  describe '.delivered_without_scope, the table of the settings' do
+    def table(event_types: %w[document_added system_message], channels: %w[in_app email])
+      described_class.delivered_without_scope(user: user, organisation: organisation,
+                                              event_types: event_types, channels: channels)
+    end
+
+    it 'is on for every event and channel nobody set' do
+      expect(table).to eq('document_added' => { 'in_app' => true, 'email' => true },
+                          'system_message' => { 'in_app' => true, 'email' => true })
+    end
+
+    it 'goes by the row of the organisation, else the row for every organisation' do
+      row(organisation: organisation, enabled: false, frequency: 'never')
+      row(event_type: 'system_message', enabled: false, frequency: 'never')
+      row(event_type: 'system_message', channel: 'in_app', enabled: false, frequency: 'never')
+      row(event_type: 'system_message', channel: 'in_app', organisation: organisation)
+
+      expect(table).to eq('document_added' => { 'in_app' => true, 'email' => false },
+                          'system_message' => { 'in_app' => true, 'email' => false })
+    end
+
+    it 'says what the delivery decides: every cell is .resolve_for without an item' do
+      row(organisation: organisation, enabled: false)
+      row(event_type: 'system_message', organisation: other_organisation, enabled: false)
+      row(event_type: 'system_message', channel: 'in_app', enabled: true, frequency: 'never')
+
+      # Asked cell by cell on purpose, which is what an N+1 looks like.
+      expected = Prosopite.pause do
+        %w[document_added system_message].index_with do |event|
+          %w[in_app email].index_with do |one_channel|
+            described_class.resolve_for(user: user, event_type: event, channel: one_channel).should_deliver_now?
+          end
+        end
+      end
+
+      expect(table).to eq(expected)
+      expect(table).to eq('document_added' => { 'in_app' => true, 'email' => false },
+                          'system_message' => { 'in_app' => false, 'email' => true })
+    end
+
+    it 'is off for a row that is on and never delivered' do
+      row(organisation: organisation, enabled: true, frequency: 'never')
+
+      expect(table.dig('document_added', 'email')).to be(false)
+    end
+
+    it 'leaves out what an item, a project, another organisation or another person set' do
+      row(scope_type: 'Project', scope_id: project.id, enabled: false)
+      row(scope_type: 'Document', scope_id: document.id, enabled: false)
+      row(organisation: other_organisation, enabled: false)
+      row(user: create(:user), organisation: organisation, enabled: false)
+
+      expect(table.dig('document_added', 'email')).to be(true)
+    end
+
+    it 'answers the events and channels it was asked for, in their order' do
+      answer = table(event_types: %w[system_message document_added], channels: %w[email])
+
+      expect(answer.keys).to eq(%w[system_message document_added])
+      expect(answer.values.map(&:keys)).to eq([%w[email], %w[email]])
+    end
+
+    it 'reads the rows once, however many boxes the table has' do
+      row(organisation: organisation)
+      user
+      organisation
+      statements = []
+      counter = lambda do |_name, _start, _finish, _id, payload|
+        statements << payload[:sql] if payload[:sql].include?('notification_preferences') && payload[:name] != 'SCHEMA'
+      end
+
+      ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') do
+        table(event_types: described_class.event_types.keys, channels: described_class.channels.keys)
+      end
+
+      expect(statements.size).to eq(1)
+    end
+
+    it 'saves nothing' do
+      expect { table }.not_to change(described_class, :count)
+    end
+  end
+end

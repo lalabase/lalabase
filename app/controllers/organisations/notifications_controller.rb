@@ -581,23 +581,14 @@ class Organisations::NotificationsController < Organisations::BaseController
   end
 
   # The table of events, kept per organisation: whether each event and channel is
-  # delivered, as the delivery resolves it without a scope (NotificationPreference.resolve_for):
-  # the row of this organisation, else the person's row for every organisation (a bounce
-  # writes one), else the default, on; and a row on but never delivered (frequency 'never',
-  # held back by Notifications::Suppressor) is off. A section sends every box it draws, so
-  # a box drawn otherwise wrote a channel nobody touched with one change of its section.
+  # delivered where no item is named, as the delivery decides it
+  # (NotificationPreference.delivered_without_scope: the row of this organisation, else
+  # the person's row for every organisation, which a bounce writes, else on; a row that
+  # is on and never delivered is off). A section sends every box it draws, so a box drawn
+  # otherwise wrote a channel nobody touched with one change of its section.
   def event_settings_in_organisation
-    rows = current_user.notification_preferences
-                       .where(organisation_id: [current_organisation.id, nil], scope_type: nil, scope_id: nil)
-                       .index_by { |row| [row.event_type, row.channel, row.organisation_id] }
-
-    @available_event_types.index_with do |event_type|
-      @available_channels.index_with do |channel|
-        row = rows[[event_type, channel, current_organisation.id]] || rows[[event_type, channel, nil]] ||
-              NotificationPreference.create_default_for(user: current_user, event_type: event_type, channel: channel)
-        row.should_deliver_now?
-      end
-    end
+    NotificationPreference.delivered_without_scope(user: current_user, organisation: current_organisation,
+                                                   event_types: @available_event_types, channels: @available_channels)
   end
 
   # A section that saves itself (preferences-autosave) asks for JSON and says

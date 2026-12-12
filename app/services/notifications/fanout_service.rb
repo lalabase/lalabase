@@ -495,44 +495,24 @@ module Notifications
       end
     end
 
-    # In-memory hierarchical resolution from pre-loaded preferences:
-    # 1. Item-level → 2. Project-level → 3. Org-level → 4. Global → 5. Default
+    # The row that decides for one recipient and channel, from the rows this run
+    # loaded for all recipients (prefetch_data[:preferences]), or the default when
+    # none decides. The order is NotificationPreference.deciding_row, the one
+    # .resolve_for goes by; nil when nothing was loaded for the recipient, and the
+    # caller asks .resolve_for.
     def resolve_preference_from_batch(prefetch_data, user_id, channel)
       user_prefs = prefetch_data.dig(:preferences, user_id)
       return nil unless user_prefs
 
-      trackable = @activity.trackable
       channel_str = channel.to_s
+      rows = user_prefs.select { |p| p.channel == channel_str }
 
-      # Filter to matching channel
-      matching = user_prefs.select { |p| p.channel == channel_str }
-
-      # 1. Item-level
-      if trackable
-        found = matching.find { |p| p.scope_type == trackable.class.name && p.scope_id == trackable.id }
-        return found if found
-
-        # 2. Project-level
-        if trackable.respond_to?(:project) && trackable.project
-          found = matching.find { |p| p.scope_type == 'Project' && p.scope_id == trackable.project_id }
-          return found if found
-        end
-      end
-
-      # 3. Org-level
-      found = matching.find { |p| p.scope_type.nil? && p.scope_id.nil? && p.organisation_id == @organisation.id }
-      return found if found
-
-      # 4. Global
-      found = matching.find { |p| p.scope_type.nil? && p.scope_id.nil? && p.organisation_id.nil? }
-      return found if found
-
-      # 5. Default
-      NotificationPreference.create_default_for(
-        user: User.new(id: user_id),
-        event_type: derive_event_type,
-        channel: channel_str
-      )
+      NotificationPreference.deciding_row(rows, scope: @activity.trackable, organisation: @organisation) ||
+        NotificationPreference.create_default_for(
+          user: User.new(id: user_id),
+          event_type: derive_event_type,
+          channel: channel_str
+        )
     end
 
     # =========================================================================

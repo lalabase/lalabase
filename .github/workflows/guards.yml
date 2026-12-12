@@ -323,6 +323,7 @@ jobs:
           spec/models/user/name_display_spec.rb
           spec/models/user/preference_store_spec.rb
           spec/models/user/preferences_form_spec.rb
+          spec/models/user/notification_settings_spec.rb
           spec/models/user/sidebar_pins_spec.rb
           spec/models/token_reencryptable_guard_spec.rb
           spec/models/user/authenticatable_spec.rb
@@ -459,6 +460,7 @@ jobs:
           spec/requests/inbox_banner_and_state_change_spec.rb
           spec/requests/inbox_pane_flow_spec.rb
           spec/requests/inbox_lane_kinds_spec.rb
+          spec/requests/inbox_settings_lane_spec.rb
           spec/services/inbox/lane_kind_spec.rb
           spec/requests/inbox_url_redirect_spec.rb
           spec/requests/inbox_bulk_actions_spec.rb
@@ -679,6 +681,7 @@ jobs:
           spec/models/notification_bulk_transition_guard_spec.rb
           spec/models/notification_bulk_transition_spec.rb
           spec/models/notification_unread_signals_spec.rb
+          spec/models/notification_preference_order_spec.rb
           spec/jobs/notifications/unread_signals_job_spec.rb
           spec/models/user_activity_spec.rb
           spec/models/concerns/ticket_update_tracking_spec.rb

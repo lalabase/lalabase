@@ -422,15 +422,22 @@ Important:
    still lets a 409 pass. Until then the OpenAI family knew 400, 401 and 429, in six rescues
    with two lists, and a chat on a model the key may not use (404) read "an unexpected error".
    ⚠️ The message of such an error holds the provider's own sentence: "<provider> HTTP
-   <status>: <sentence>", one line without control characters, cut at 300, no key and no
+   <status>: <sentence>", one line without control characters and without characters that
+   only steer the display (a direction mark, a zero-width space), cut at 300, no key and no
    address. The status alone for an endpoint a customer typed (`Provider#customer_endpoint?`)
    and for a 401: what a provider writes about a key can quote the key (OpenAI names its
    first and last characters). Who may read the sentence: the log, the connection check
    (its reader configures the access), and "ask the AI" on the organisation's OWN access
    only (`Actors::CreateAiPost#refusal`; on an operator's access the code is
-   `:provider_refused` and the page says the fallback text). A column a page shows takes a
-   sentence of ours with the status (`EmbeddingProcessingService#stored_error_text`, a
-   tooltip for every reader of a note or a meeting). A caller that logs no words, because
+   `:provider_refused` and the page says the fallback text). A column or a text a page shows
+   takes a sentence of ours, with the status where there is one, from ONE owner,
+   `Provider.error_for_readers(error)`: the tooltip of a failed indexing at a note or a
+   meeting (`EmbeddingProcessingService#stored_error_text`), and the status of a repository
+   index with its history and its mail (`Indexer::JobSupport#index_error_message`). It goes
+   by the class, every `Provider::Error`, not by whose words a message holds: an error
+   without a status can carry the answer of a token endpoint, a response printed whole or
+   the id of a credential. A new column that a page shows asks it before it stores a
+   message. A caller that logs no words, because
    they can repeat the request, logs `Provider.error_kind(error)`: the class and the status
    the error carries (`Error#http_status`). The vendor client's own error log is off
    (`config/initializers/open_ai.rb`): it wrote every error answer to standard output, whole.

@@ -78,6 +78,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   fulfil the request, with the HTTP status, where the provider answered with an error. It
   quoted the error of the HTTP client before, with the address of the provider. The
   provider's own sentence is in the log.
+- The status of a repository index, the history of its runs and the mail about a failed
+  index say the same sentence where the AI provider failed. They quoted the error before,
+  for a Vertex access with Google's own answer. Where the failure came without an answer
+  of the provider (a rejected service account, a credential that is not set up), all of
+  these places say that the request to the AI failed and that the server's log says why.
 
 ### Upgrade notes
 

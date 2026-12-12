@@ -373,20 +373,55 @@ RSpec.describe EmbeddingProcessingService do
           described_class.new(note).process
 
           stored = note.reload.embedding_creation_error
-          expect(stored).to eq(I18n.t('services.embedding_processing.provider_error', status: 404))
+          expect(stored).to eq(I18n.t('services.llm.error_for_readers.answered', status: 404))
           expect(stored).to include('HTTP 404')
           expect(stored).not_to include('org-of-the-access')
           expect(note.read_attribute(:embeddings_creation_flag)).to be false
         end
 
-        # Without a status the error was not made from an answer: its message is a
-        # sentence of this code ("google provider requires additional_config[...]").
-        it 'keeps the message of a provider error that came without a status' do
-          provider_raises(Lalabase::Llm::Provider::Error.new("google provider requires additional_config['project_id']"))
+        # Without a status the error was not made from an answer of the API, and
+        # its message can still hold foreign words: the answer of Google's token
+        # endpoint, a response printed whole, the id of a credential. Whose words a
+        # message holds is not asked: the class decides.
+        it 'stores the sentence without a number for a provider error that came without a status' do
+          provider_raises(Lalabase::Llm::Provider::AuthError.new("google token mint failed: #{words}"))
 
           described_class.new(note).process
 
-          expect(note.reload.embedding_creation_error).to eq("google provider requires additional_config['project_id']")
+          stored = note.reload.embedding_creation_error
+          expect(stored).to eq(I18n.t('services.llm.error_for_readers.failed'))
+          expect(stored).not_to include('org-of-the-access')
+        end
+
+        it 'keeps the message of an error that is none of a provider' do
+          provider_raises(ArgumentError.new('text is empty'))
+
+          described_class.new(note).process
+
+          expect(note.reload.embedding_creation_error).to eq('text is empty')
+        end
+
+        # Not a double that raises: the real client gets the answer, so the error
+        # is the one a server's answer really becomes.
+        context 'through the real client' do
+          include LlmHttpStatuses::OpenAiSocket
+
+          before do
+            real = Lalabase::Llm::OpenAiProvider.new(api_key: 'sk-test-secret', organisation: organisation)
+            allow(Lalabase::Llm::Factory).to receive(:for_embeddings).and_return(real)
+            answer_open_ai_clients_from_the_socket
+            open_ai_answers(:post, '/v1/embeddings', status: 404, body: { error: { message: words } })
+          end
+
+          it 'stores the sentence with the status and logs the words' do
+            logged = []
+            allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block.call) }
+
+            described_class.new(note).process
+
+            expect(note.reload.embedding_creation_error).to eq(I18n.t('services.llm.error_for_readers.answered', status: 404))
+            expect(logged.join).to include('org-of-the-access')
+          end
         end
 
         it 'keeps the words of the provider in the log' do
@@ -397,13 +432,6 @@ RSpec.describe EmbeddingProcessingService do
           described_class.new(note).process
 
           expect(logged.join).to include('Error creating embeddings').and include(words)
-        end
-
-        it 'has the sentence in both languages' do
-          sentences = %i[de en].map { |locale| I18n.t('services.embedding_processing.provider_error', status: 404, locale: locale) }
-
-          expect(sentences).to all(include('HTTP 404'))
-          expect(sentences.uniq.size).to eq(2)
         end
       end
 

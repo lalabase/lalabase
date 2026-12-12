@@ -71,10 +71,14 @@ module Lalabase
       end
 
       # The string persisted to ProjectIndex#error_message / ProjectIndexRun#error_message
-      # (both rendered in the UI): the actionable message when we recognise the cause,
-      # else the token-redacted technical detail (truncated).
+      # (both rendered in the UI, the first also in a stream and in the mail about a
+      # failed index): the actionable message when we recognise the cause, a sentence
+      # of our own for an error of the AI provider (its message can name the account of
+      # the operator's access: Lalabase::Llm::Provider.error_for_readers; #fail_index!
+      # logs the words), else the token-redacted technical detail (truncated).
       def index_error_message(error, repo)
         friendly_index_error(error) ||
+          Lalabase::Llm::Provider.error_for_readers(error) ||
           Lalabase::Indexer::SecretRedaction
             .redact("#{error.class}: #{error.message}", repo.access_token)
             .truncate(2000)

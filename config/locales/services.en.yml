@@ -160,11 +160,14 @@ en:
     embedding_reprocessing:
       jobs_started: "%{count} embedding jobs successfully started"
       quota_exhausted: "AI quota exhausted — re-indexing is paused and resumes after a budget increase or the monthly reset."
-    # What the embedding_creation_error column says when a provider answered with an
-    # error status (EmbeddingProcessingService#stored_error_text): the column is a tooltip
-    # for every reader of a note or a meeting, the provider's own words stay in the log.
-    embedding_processing:
-      provider_error: "The AI provider did not fulfil the indexing request (HTTP %{status})."
+    # What a page that every member reads says about an error of an AI provider
+    # (Lalabase::Llm::Provider.error_for_readers): the tooltip of a failed indexing at a
+    # note or a meeting, the status of a repository index, its history and its mail. With
+    # the status where the provider answered; the provider's own words stay in the log.
+    llm:
+      error_for_readers:
+        answered: "The AI provider did not fulfil the request (HTTP %{status})."
+        failed: "The request to the AI failed. The log of the server says why."
     summary_processing:
       ai_unavailable: "AI service not available"
       summary_error: "Error creating the summary"

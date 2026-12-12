@@ -263,6 +263,50 @@ RSpec.describe ProjectIndexerJob, type: :job do
     end
   end
 
+  # The error of an index is shown: the status box of the repository (also drawn
+  # again over a stream), the history of its runs, and the mail to whoever
+  # connected it. An answer of the embedding provider names the account of the
+  # access, which can be the operator's. Through the real client: only its socket
+  # is replaced.
+  describe 'an answer of the AI provider that is an error' do
+    include LlmHttpStatuses::OpenAiSocket
+
+    let(:words) do
+      'Rate limit reached for text-embedding-3-small in organization org-OPERATOR123 on tokens per min (TPM): Limit 1000000'
+    end
+
+    before do
+      stub_external!
+      real = Lalabase::Llm::OpenAiProvider.new(api_key: 'sk-test-secret', organisation: organisation)
+      allow(Lalabase::Llm::Factory).to receive(:for_embeddings).and_return(real)
+      answer_open_ai_clients_from_the_socket
+      open_ai_answers(:post, '/v1/embeddings', status: 429, body: { error: { message: words } })
+    end
+
+    it 'stores a sentence of our own with the status at the index and in its history, and logs the words' do
+      logged = []
+      allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block&.call) }
+
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::Provider::RateLimitError)
+
+      shown = I18n.t('services.llm.error_for_readers.answered', status: 429)
+      expect(repository.reload.project_index).to have_attributes(status: 'failed', error_message: shown)
+      expect(ProjectIndexRun.where(project_repository: repository).pluck(:status, :error_message)).to eq([['failed', shown]])
+      expect(shown).to include('HTTP 429')
+      expect(logged.join("\n")).to include('org-OPERATOR123')
+    end
+
+    it 'draws the status box without a word of the provider' do
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::Provider::RateLimitError)
+
+      box = ApplicationController.render(
+        Neo::Repository::IndexStatusComponent.new(index: repository.reload.project_index), layout: false
+      )
+      expect(box).to include(ERB::Util.html_escape(I18n.t('services.llm.error_for_readers.answered', status: 429)))
+      expect(box).not_to match(/org-OPERATOR123|Rate limit reached|RateLimitError/)
+    end
+  end
+
   describe 'ensure_index' do
     it 'creates a fresh ProjectIndex when none exists' do
       repository.project_index&.destroy
@@ -325,8 +369,11 @@ RSpec.describe ProjectIndexerJob, type: :job do
       expect { described_class.new.perform(repository) }
         .to raise_error(Lalabase::Llm::Provider::Error)
 
-      expect(repository.reload.project_index.status).to eq('failed')
-      expect(repository.reload.project_index.error_message).to include('embed boom')
+      # The message of a provider's error is for the log: the column is shown and
+      # says a sentence of our own (Lalabase::Llm::Provider.error_for_readers).
+      expect(repository.reload.project_index).to have_attributes(
+        status: 'failed', error_message: I18n.t('services.llm.error_for_readers.failed')
+      )
     end
 
     it 'flips to failed when VisionGenerator raises (e.g. provider auth)' do
@@ -384,13 +431,15 @@ RSpec.describe ProjectIndexerJob, type: :job do
       stub_external!
     end
 
-    it 'redacts the access token if a provider error message happens to contain it' do
+    # An error that is none of a provider: its message is what the column stores,
+    # so the redaction is what keeps the token out. (The message of a provider's
+    # error never reaches the column at all.)
+    it 'redacts the access token if an error message happens to contain it' do
       allow(embed_provider).to receive(:embed)
-        .and_raise(Lalabase::Llm::Provider::Error,
-                   "auth failed using token #{token} (please rotate)")
-      expect { described_class.new.perform(repository) }
-        .to raise_error(Lalabase::Llm::Provider::Error)
+        .and_raise(RuntimeError, "auth failed using token #{token} (please rotate)")
+      expect { described_class.new.perform(repository) }.to raise_error(RuntimeError)
       saved = repository.reload.project_index.error_message.to_s
+      expect(saved).to include('auth failed using token').and include('please rotate')
       expect(saved).not_to include(token)
     end
 

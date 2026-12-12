@@ -462,15 +462,11 @@ class EmbeddingProcessingService
   end
 
   # ⚠️ The column is shown: a tooltip for every reader of a note or a meeting
-  # (notes/_note_show, meetings/_search_status). An error made from a provider's answer
-  # (Provider#http_status_error, it carries the status) holds the provider's own
-  # sentence, which can name the account of an access the reader knows nothing of. So
-  # the column takes a sentence of our own with the status, and the log line above keeps
-  # the words. Every other error says a sentence of this code and stays as it is.
+  # (notes/_note_show, meetings/_search_status). The message of a provider's error
+  # is not for them (Lalabase::Llm::Provider.error_for_readers says why and owns the
+  # sentence that stands there instead); the log line above keeps the words. An
+  # error that is none of a provider keeps its message.
   def stored_error_text(error)
-    status = error.http_status if error.respond_to?(:http_status)
-    return error.message unless status
-
-    I18n.t('services.embedding_processing.provider_error', status: status)
+    Lalabase::Llm::Provider.error_for_readers(error) || error.message
   end
 end

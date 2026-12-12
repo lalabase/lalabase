@@ -340,11 +340,21 @@ RSpec.describe Lalabase::Llm::Provider do
       # (embedding_creation_error): a line break in it writes a second log line in
       # the provider's words, and PostgreSQL refuses a NUL.
       it 'are one line without control characters, whatever the provider sent' do
-        sentence = "bad \u0000 input\r\nsecond line\twith\u0007a bell\u001b[31m"
+        sentence = "bad \u0000 input\r\nsecond line\twith\u0007a bell\u001b[31m and\u007Fa delete\u0085next"
 
         expect(error_for(400, { 'error' => { 'message' => sentence } }).message)
-          .to eq('base HTTP 400: bad input second line with a bell [31m')
+          .to eq('base HTTP 400: bad input second line with a bell [31m and a delete next')
         expect(error_for(502, "a page\nof two lines\u0000").message).to eq('base HTTP 502: a page of two lines')
+      end
+
+      # Characters that draw nothing and change how a line reads: an override of
+      # the writing direction turns the rest of a log line around, a zero-width
+      # character hides inside a word. They are left out, not turned into a space.
+      it 'carry no character that only steers the display' do
+        sentence = "no acc\u200Bess \u202Eto ledom\u202C for \u2066you\u2069\uFEFF \u200Eand a soft\u00ADhyphen"
+
+        expect(error_for(403, { 'error' => { 'message' => sentence } }).message)
+          .to eq('base HTTP 403: no access to ledom for you and a softhyphen')
       end
 
       # A stream hands the wrapper the first piece of an answer only.
@@ -473,6 +483,49 @@ RSpec.describe Lalabase::Llm::Provider do
       sys, conv = helper.send(:split_system, [])
       expect(sys).to be_nil
       expect(conv).to eq([])
+    end
+  end
+
+  # What a page that every member reads says about an error of a provider. The
+  # message of such an error is for the log: it holds the provider's own sentence
+  # (which can name the account of an access the reader knows nothing of), the
+  # answer of a token endpoint, or the id of a credential.
+  describe '.error_for_readers' do
+    let(:words) { 'Rate limit reached in organization org-OPERATOR123 on tokens per min' }
+
+    it 'is a sentence of our own with the status for an error made from an answer' do
+      error = described_class::RateLimitError.new("openai HTTP 429: #{words}", http_status: 429)
+
+      %i[de en].each do |locale|
+        sentence = I18n.with_locale(locale) { described_class.error_for_readers(error) }
+
+        expect(sentence).to eq(I18n.t('services.llm.error_for_readers.answered', status: 429, locale: locale))
+        expect(sentence).to include('HTTP 429')
+        expect(sentence).not_to include('org-OPERATOR123')
+      end
+      expect(%i[de en].map { |locale| I18n.t('services.llm.error_for_readers.answered', status: 429, locale: locale) }.uniq.size)
+        .to eq(2)
+    end
+
+    it 'is a sentence without a number for an error of a provider that came without a status' do
+      errors = [
+        described_class::AuthError.new("google token mint failed: #{words}"),
+        described_class::Error.new("OpenAI returned empty content: #{words}"),
+        Lalabase::Llm::Factory::MissingCredentialError.new('No active credential configured for provider "openai"')
+      ]
+
+      %i[de en].each do |locale|
+        sentences = I18n.with_locale(locale) { errors.map { |error| described_class.error_for_readers(error) } }
+
+        expect(sentences.uniq).to eq([I18n.t('services.llm.error_for_readers.failed', locale: locale)])
+        expect(sentences.join).not_to match(/org-OPERATOR123|credential|token mint|HTTP/)
+      end
+      expect(%i[de en].map { |locale| I18n.t('services.llm.error_for_readers.failed', locale: locale) }.uniq.size).to eq(2)
+    end
+
+    it 'is nil for an error that is none of a provider: the caller keeps its own text' do
+      expect([StandardError.new('boom'), Faraday::ConnectionFailed.new('refused'), ActiveRecord::RecordInvalid.new]
+        .map { |error| described_class.error_for_readers(error) }).to eq([nil, nil, nil])
     end
   end
 end

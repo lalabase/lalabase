@@ -253,6 +253,26 @@ RSpec.describe Actors::CreateAiPost, type: :service do
       end
     end
 
+    # A package of the operator governs the chat, and the organisation still holds
+    # a token of its own from before: the request took the operator's access. Whose
+    # access it was is the factory's answer, not whether a token is there.
+    context 'on a package of the operator, with a token of its own left over' do
+      before do
+        organisation.update!(ai_provider: AiCredential::PROVIDER_OPENAI, ai_access_token: "sk-#{'a' * 48}")
+        allow(Lalabase::Llm::Factory).to receive(:own_chat_access?).and_return(false)
+      end
+
+      it 'hands on none of the provider\'s words' do
+        refuse_with('openai HTTP 404: the account org-OPERATOR123 has no model gpt-x')
+
+        result = call
+
+        expect(result.code).to eq(:provider_refused)
+        expect(result.errors.join(' ')).not_to match(/org-OPERATOR123|gpt-x|404/)
+        expect(Lalabase::Llm::Factory).to have_received(:own_chat_access?).with(organisation, utility: false)
+      end
+    end
+
     context 'on the own access of the organisation' do
       before { organisation.update!(ai_provider: AiCredential::PROVIDER_OPENAI, ai_access_token: "sk-#{'a' * 48}") }
 

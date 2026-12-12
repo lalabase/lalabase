@@ -292,6 +292,27 @@ module Lalabase
         status ? "#{error.class.name} (HTTP #{status})" : error.class.name
       end
 
+      # What a page that every member reads says about an error of a provider: a
+      # sentence of our own, with the HTTP status where the error was made from an
+      # answer. THE ONE OWNER for a column or a text that is shown (the tooltip of a
+      # failed indexing, the status of a repository index with its history and its
+      # mail). Never the message: it holds the provider's own sentence, which can
+      # name the account of an access the reader knows nothing of, the answer of a
+      # token endpoint, a response printed whole, or the id of a credential. Whose
+      # words a message holds is not asked, the class decides: every Provider::Error,
+      # also one this code worded. The message is for the log.
+      #
+      # @return [String, nil] nil for an error that is none of a provider: the
+      #   caller keeps its own text for it
+      def self.error_for_readers(error)
+        return unless error.is_a?(Error)
+
+        status = error.http_status
+        return I18n.t('services.llm.error_for_readers.answered', status: status) if status
+
+        I18n.t('services.llm.error_for_readers.failed')
+      end
+
       # @return [String] the ROUTING key, e.g. "openai", "anthropic",
       #   "openai_compatible". This keys PROVIDER_CLASSES and AiCredential lookup
       #   and must never drift — do NOT overload it with a display name.
@@ -453,8 +474,11 @@ module Lalabase
         return unless words.is_a?(String)
 
         # One line without control characters: the message is a line of a log and
-        # the value of a column, and PostgreSQL refuses a NUL.
-        words.dup.force_encoding(Encoding::UTF_8).scrub.gsub(/[[:cntrl:]]/, ' ').squish[0, HTTP_ERROR_WORDS_LIMIT]
+        # the value of a column, and PostgreSQL refuses a NUL. Characters that only
+        # steer the display (an override of the writing direction, a zero-width
+        # space) are left out: they draw nothing and change how the line reads.
+        words.dup.force_encoding(Encoding::UTF_8).scrub
+             .gsub(/\p{Cf}/, '').gsub(/[[:cntrl:]]/, ' ').squish[0, HTTP_ERROR_WORDS_LIMIT]
       end
 
       # A body that came as text: the answer in it where it is JSON, else the text

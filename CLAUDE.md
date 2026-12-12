@@ -1327,6 +1327,69 @@ person may see it. Rights stay the membership and policy checks of every request
 * ⚠️ A `host:` key in a route helper is the URL's host, not a query parameter: the target
   host of the hand-off travels as `target`.
 
+### What a form uploads is bounded before it is stored
+
+**Binding** (guard specs, all `:ci_guard` with entries of their own in the CI guard list:
+`spec/requests/{upload_body_limit,upload_batch,upload_nested_doors}_spec.rb`,
+`spec/lib/lalabase/{upload_limits,upload_body_limit}_spec.rb`,
+`spec/services/file_uploads/batch_spec.rb`, `spec/models/concerns/attached_file_limit_spec.rb` and
+`spec/system/upload_refusal_spec.rb`; `upload_limits_single_owner_spec.rb` through the directory
+entry `spec/architecture/`):
+
+Three records carry files people choose in a form: a ticket (`TicketDocument`), a comment
+(`PostDocument`) and a document (`DocumentVersion`). Their files travel in the body of the form
+and are copied into the storage. `Lalabase::UploadLimits` (`lib/lalabase/upload_limits.rb`)
+owns every number: 50 MB per file, 20 files per save of a ticket or a comment, one per document
+version, 16 MB for the rest of a form, and from these 116 MB per request (two files at the limit
+and the rest). Three layers ask it, each at its own point:
+
+| Layer | When | What it does |
+|---|---|---|
+| `Lalabase::UploadBodyLimit`, a middleware in front of `Rack::MethodOverride` | before anything parses the body | refuses a body over the limit (413) or without a length (411) at the doors in `DOORS` |
+| `FileUploads::Batch.call(context:, files:)` | before anything is written | counts the files of one save and measures each; one too many or too large refuses all of them |
+| `AttachedFileLimit`, a concern of the three models | when a record attaches a file | the floor for every writer: a record with a larger file is not saved |
+
+* **The doors** are `create` and `update` of `organisations/tickets` and `organisations/posts`, and
+  `create`, `update` and `create_version` of `organisations/documents`. Their paths come from the
+  routes; a name in `DOORS` without a route raises. Every method counts, because a form that
+  updates sends POST with `_method=patch`.
+* **A refusal stores nothing and says which limit.** `Batch` raises `Refused`, an
+  `Actors::ActorError`, and the actor answers it as a failure. A Turbo form keeps its text. The
+  middleware runs before the session, so it answers in German and English: a Turbo form gets a
+  flash, everything else `public/413.html`.
+* **A comment and its files are one transaction** (`PostUpdateService`). A ticket stores its files
+  after its own commit (`TicketDocumentSync`, a transaction of its own), so they are checked before
+  the ticket is written. A file its model refuses after that answers `:files_not_saved`, "ticket
+  saved, but not its files", so nobody creates the ticket a second time. ⚠️ As before the limits,
+  Active Storage copies a file only after the commit. A storage that takes no bytes is an unexpected
+  error then: the ticket or the comment stays, with a file row that has no file, the ticket's form
+  comes back without a word and the comment is answered as not created.
+* **Files come in through one field per record**, the one `Batch` stands behind (a new document
+  sends its first version nested, and `Actors::SaveDocument` builds that one). The nested
+  attributes of a comment take `id` and `_destroy`, an update of a document takes no file. Do not
+  permit a file there again: it would slip past `Batch` and miss its processing job.
+* **Only the file attached in this save is measured.** A record that holds a larger file from before
+  the limits stays editable. Two writers say that their file is no upload of a person
+  (`file_origin=`): the codebase import (`:archive_import`) and the rewrite of stored BMP files
+  (`:stock`). No request sets it, and an unknown origin raises.
+* **A new carrier or a new door** needs each layer: its context in `MAX_FILES_PER_REQUEST`, its
+  actions in `DOORS`, `Batch` before the first write, `AttachedFileLimit` in its model, its field
+  names in `CARRIER_NAMES` of the single-owner guard. ⚠️ Nothing finds a forgotten door by itself:
+  the guard reads numbers and names, not routes.
+* **A second number is red**: `upload_limits_single_owner_spec.rb` refuses the byte numbers of the
+  owner anywhere else under `app/`, `lib/` and `config/`, and any byte size or limit constant in a
+  file there that names one of the three attachments. It has no exception list. After a changed
+  number run `script/error_pages` and correct this section; the guard does not read it.
+* **Every refusal is announced once**: the event `refusal.upload_limits` and one `[UploadLimits]`
+  warning line with the layer, the reason and the numbers. Never a file name.
+* ⚠️ **Not covered.** Puma has read the body once, into one temporary file, before the middleware
+  runs: the limit for that is the web server's (`client_max_body_size`). The count is per save: a
+  ticket may hold more files, and nothing bounds what an organisation stores in all. A file sent
+  through the direct upload endpoint (`DirectUploadsGuard`, up to the size of a codebase archive) is
+  measured when a form names it and stays stored until `UnattachedBlobPurgeJob` removes it.
+  Pictures inside a text (`RichTextEmbeds`), profile pictures, contract documents and the codebase
+  import have rules of their own; the public demo is stricter (`Lalabase::Demo`).
+
 ### An image is measured before it is decoded
 
 **Binding** (guard specs: `spec/config/active_storage_media_limits_spec.rb` and

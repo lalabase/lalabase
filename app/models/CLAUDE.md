@@ -443,6 +443,13 @@ inferred from the directory layout — this map groups them:
   `code_symbol`, `project_index{,_run}`, `project_repository`, `project_capability`,
   `project_layer4_vision`, `reference`, `fragment`, `imported_object`, `product_knowledge_entry`
   (Lalabase's own help text as a search table, tenant-free; see pitfall 3)
+  * `document_version`, `ticket_document` and `post_document` include
+    `concerns/attached_file_limit.rb` (`limits_attached_file :name`): a file over
+    `Lalabase::UploadLimits` is refused whoever writes it. Only the file attached in this save is
+    measured, so a record with an older, larger file stays editable. A writer whose file is no
+    upload of a person says so (`file_origin=`: `:archive_import`, `:stock`). ⚠️
+    `save(validate: false)` passes it. Rules and doors: root `CLAUDE.md`, "What a form uploads is
+    bounded before it is stored"
 * **Meetings**: `meeting`, `meeting_participant`, `meeting_participant_claim_rejection`,
   `meeting_analysis` (Post visibility pattern: `is_private`+`visible_to_user`), `analysis_prompt` (org-wide prompt library)
   ⚠️ A meeting can move to another project (`Actors::MoveMeeting`). Every write path authorized against

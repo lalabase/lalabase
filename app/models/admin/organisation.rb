@@ -41,7 +41,6 @@
 #  ai_provider               :string           default("openai")
 #  ai_quota_buffer_override  :integer
 #  ai_quota_credits_override :integer
-#  conversations_enabled     :boolean          default(FALSE), not null
 #  data_import_enabled       :boolean          default(FALSE), not null
 #  domain                    :string
 #  email_subject_prefix      :string
@@ -157,10 +156,6 @@ module Admin
     # dropped column answers 500 on every read -- so it stops being selected HERE, one
     # release earlier. Declared on both twins because both write this table.
     self.ignored_columns += %w[project_chat_enabled]
-    # `conversations_enabled` was the switch of the conversations of one organisation.
-    # Conversations are on in every organisation, so nothing reads it; a later migration
-    # drops it, and it stops being selected here first. Declared on both twins.
-    self.ignored_columns += %w[conversations_enabled]
 
     include CodeIndexingGated
 

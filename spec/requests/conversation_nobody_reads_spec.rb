@@ -294,8 +294,6 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, type: :request do
     get organisation_notifications_path(north, state_filters: every_state)
     surfaces['the inbox of the organisation'] = inbox_listing(row)
     surfaces['the number at "Nachrichten"'] = messages_number
-    get stats_organisation_notifications_path(north), headers: { 'Accept' => 'application/json' }
-    surfaces['the numbers of that inbox'] = response.ok? ? response.parsed_body['unread_count'] : :closed
     get all_inboxes_path(state_filters: every_state)
     surfaces['the inbox above the organisations'] = inbox_listing(row)
     get '/api/v1/notifications', params: { status: 'all' }, headers: bearer(pat)
@@ -441,8 +439,7 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, type: :request do
       it 'lists and counts no inbox row about it, over the web and over a token, beside the number at "Nachrichten" and the rows of the token inbox while they still read' do
         rows = { author => row_of(author), reader => row_of(reader) }
         tokens = rows.keys.index_with { |person| token_for(person) }
-        reading = { 'the inbox of the organisation' => [false, 0], 'the numbers of that inbox' => 0,
-                    'the number at "Nachrichten"' => 1,
+        reading = { 'the inbox of the organisation' => [false, 0], 'the number at "Nachrichten"' => 1,
                     'the inbox above the organisations' => [false, 0], 'the token inbox' => [true, 1] }
         rows.each do |person, row|
           expect(inbox_surfaces(person, row, tokens.fetch(person))).to eq(reading), "while #{person.first_name} reads"
@@ -451,16 +448,14 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, type: :request do
         remove_from_conversation!(reader)
         go!(way)
 
-        gone = { 'the inbox of the organisation' => [false, 0], 'the numbers of that inbox' => 0,
-                 'the number at "Nachrichten"' => 0,
+        gone = { 'the inbox of the organisation' => [false, 0], 'the number at "Nachrichten"' => 0,
                  'the inbox above the organisations' => [false, 0], 'the token inbox' => [false, 0] }
         expect(inbox_surfaces(reader, rows.fetch(reader), tokens.fetch(reader))).to eq(gone)
         next if way == :erasure
 
         # The organisation is closed to the last reader as a whole.
         expect(inbox_surfaces(author, rows.fetch(author), tokens.fetch(author)))
-          .to eq(gone.merge('the inbox of the organisation' => :closed, 'the numbers of that inbox' => :closed,
-                            'the number at "Nachrichten"' => :closed))
+          .to eq(gone.merge('the inbox of the organisation' => :closed, 'the number at "Nachrichten"' => :closed))
       end
     end
 

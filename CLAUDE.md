@@ -1151,7 +1151,7 @@ guard stood before the first reader did.
     with a count of its own, and its inbox row would be the same message twice. ONE owner says
     which rows those are, `Inbox::ListedElsewhere`; it decides where a row is LISTED, never who
     reads it. Both inbox lists (through `Inbox::MasterListPresenter.narrow`), their counts and
-    bundles, "mark all read" and "archive all" without ids, `stats`, the `/inbox` banner
+    bundles, "mark all read" and "archive all" without ids, the `/inbox` banner
     (`InboxQuery.stamp`), the banner of a new row (`BroadcastService#broadcast_creation`), the
     briefing and the overview widgets ask it. Unchanged on purpose: `Notification.readable`,
     `.inbox_unread`, `User#unread_notifications_count` (the switcher, the level rows, the cockpit

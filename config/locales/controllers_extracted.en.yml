@@ -34,7 +34,6 @@ en:
       conversation_settings_failed: The setting for messages could not be saved
       event_settings_saved: Settings for events saved
       event_settings_failed: The settings for events could not be saved
-      notifiable_deleted: "%{type} (deleted)"
     time_session_groups:
       customer_description_updated: Customer description updated
       customer_description_update_failed: Error while updating

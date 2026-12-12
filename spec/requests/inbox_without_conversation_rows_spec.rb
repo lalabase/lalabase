@@ -22,7 +22,6 @@ RSpec.describe 'The inbox lists without the rows of conversations', :ci_guard, :
   let(:reader) { create(:user) }
   let(:author) { create(:user, first_name: 'Wilhelmine', last_name: 'Zeisig') }
   let(:stream_headers) { { 'Accept' => 'text/vnd.turbo-stream.html' } }
-  let(:json_headers) { { 'Accept' => 'application/json' } }
   let(:event_title) { I18n.t('views.organisations.notifications.event_short.conversation_posted') }
   let(:every_state) { Inbox::MasterListPresenter::STATUS_VIEWS.fetch('all') }
 
@@ -149,32 +148,24 @@ RSpec.describe 'The inbox lists without the rows of conversations', :ci_guard, :
       expect(pill(doc)).to eq('')
     end
 
-    it 'counts at "Ungelesen" what the list shows, on the page and in stats' do
+    it 'counts at "Ungelesen" what the list shows' do
       mix_in(nord, tickets: 3)
 
       doc = inbox_of(nord)
-      get stats_organisation_notifications_path(nord), headers: json_headers
 
-      aggregate_failures do
-        expect(pill(doc)).to eq('3')
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to include('total_count' => 3, 'unread_count' => 3, 'read_count' => 0,
-                                                'archived_count' => 0, 'recent_count' => 3)
-      end
+      expect(pill(doc)).to eq('3')
     end
 
-    it 'leaves the row out of the period headings, the search and both numbers in an organisation that never had conversations switched on' do
+    it 'leaves the row out of the period headings, the search and the number in an organisation that never had conversations switched on' do
       mix_in(sued, tickets: 3)
 
       doc = inbox_of(sued)
       found = inbox_of(sued, search: 'Zeisig')
-      get stats_organisation_notifications_path(sued), headers: json_headers
 
       aggregate_failures do
         expect(headings(doc)).to eq(['today'])
         expect(pill(doc)).to eq('3')
         expect(listed_ids(found)).to eq([])
-        expect(response.parsed_body).to include('total_count' => 3, 'unread_count' => 3)
       end
     end
 
@@ -258,59 +249,6 @@ RSpec.describe 'The inbox lists without the rows of conversations', :ci_guard, :
         expect(state_of(read_conversation)).to eq('read')
         expect(state_of(mix[:conversation_row])).to eq('queued')
         expect(stream_pill(response.body)).to eq('1')
-      end
-    end
-
-    # A group is the rows of one group key. No fanout puts a ticket and a
-    # conversation into one group; the rows share a key here so that one
-    # request meets both.
-    def one_group(mix)
-      key = mix[:conversation_row].group_key
-      mix[:ticket].update_columns(group_key: key, group_count: 2)
-      mix[:conversation_row].update_columns(group_count: 2)
-    end
-
-    it 'mark group read reads the ticket of the group and leaves the conversation unread' do
-      mix = mix_in(nord)
-      one_group(mix)
-
-      patch mark_group_read_organisation_notification_path(nord, mix[:ticket]), headers: json_headers
-
-      aggregate_failures do
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to include('success' => true)
-        expect(state_of(mix[:ticket])).to eq('read')
-        expect(state_of(mix[:conversation_row])).to eq('queued')
-      end
-    end
-
-    it 'mark group read leaves the conversation of the group unread in an organisation that never had conversations switched on as well' do
-      mix = mix_in(sued)
-      one_group(mix)
-
-      patch mark_group_read_organisation_notification_path(sued, mix[:ticket]), headers: json_headers
-
-      aggregate_failures do
-        expect(response).to have_http_status(:ok)
-        expect(state_of(mix[:ticket])).to eq('read')
-        expect(state_of(mix[:conversation_row])).to eq('queued')
-      end
-    end
-
-    it 'mark group read asked of a single conversation row leaves it unread, in either organisation' do
-      nord_mix = mix_in(nord)
-      sued_mix = mix_in(sued)
-
-      patch mark_group_read_organisation_notification_path(nord, nord_mix[:conversation_row]), headers: json_headers
-      nord_answer = [response.status, response.parsed_body['marked_count']]
-      patch mark_group_read_organisation_notification_path(sued, sued_mix[:conversation_row]), headers: json_headers
-      sued_answer = [response.status, response.parsed_body['marked_count']]
-
-      aggregate_failures do
-        expect(nord_answer).to eq([200, 0])
-        expect(state_of(nord_mix[:conversation_row])).to eq('queued')
-        expect(sued_answer).to eq([200, 0])
-        expect(state_of(sued_mix[:conversation_row])).to eq('queued')
       end
     end
   end

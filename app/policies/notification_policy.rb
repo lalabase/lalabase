@@ -56,16 +56,6 @@ class NotificationPolicy < ApplicationPolicy
     show?
   end
 
-  # Mark grouped notifications as read
-  def mark_group_read?
-    authorized?
-  end
-
-  # Show the activities of a grouped notification
-  def activities?
-    authorized?
-  end
-
   # Scope for notification queries
   class Scope < Scope
     def resolve

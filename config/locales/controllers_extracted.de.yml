@@ -33,7 +33,6 @@ de:
       conversation_settings_failed: Die Einstellung zu Nachrichten konnte nicht gespeichert werden
       event_settings_saved: Einstellungen zu Ereignissen gespeichert
       event_settings_failed: Die Einstellungen zu Ereignissen konnten nicht gespeichert werden
-      notifiable_deleted: "%{type} (gelöscht)"
     time_session_groups:
       customer_description_updated: Kundenbeschreibung aktualisiert
       customer_description_update_failed: Fehler beim Aktualisieren

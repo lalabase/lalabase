@@ -5,8 +5,8 @@ require 'rails_helper'
 # The addresses a notification row leads to. A row about a conversation leads
 # to the notification's own address or to the start page of its organisation,
 # never to the conversation: there is no page for it, and the row carries no
-# address of one. Asked of this module's methods by name: ApplicationHelper
-# defines a notification_target_path of its own.
+# address of one. Asked of this module's methods by name, so the answer is this
+# module's whatever else a helper spec mixes in.
 RSpec.describe NotificationsHelper, type: :helper do
   let(:organisation) { create(:organisation) }
   let(:recipient) { create(:user, organisation: organisation) }

@@ -50,9 +50,4 @@ class NotificationsPolicy < Struct.new(:user, :notifications)
   def remove_ticket_exception?
     true
   end
-
-  # Show notification statistics
-  def stats?
-    true
-  end
 end

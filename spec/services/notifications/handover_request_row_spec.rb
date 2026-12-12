@@ -243,6 +243,30 @@ RSpec.describe 'The inbox row of a request to hand over', :ci_guard, type: :requ
     expect(row.association(:organisation)).not_to be_loaded
   end
 
+  # The answer decides the words of the row and where it leads, on every surface. Each
+  # term of the row counts by itself: a row that differs in one of them is some other
+  # row, whatever else it shares with a request.
+  describe 'what is no request' do
+    let(:row) { ActsAsTenant.without_tenant { Notification.find(request_handover(ben).id) } }
+
+    {
+      'another event about the organisation' => { event_type: 'mention' },
+      'a system message about something else' => { notifiable_type: 'Project' },
+      'a system message that names another action' => { payload: { 'action' => 'maintenance' } },
+      'a system message that names no action' => { payload: {} },
+      'a system message without a payload' => { payload: nil },
+      'a payload that is a list' => { payload: [Conversations::HandoverRequest::ACTION] }
+    }.each do |label, change|
+      it label do
+        expect(Conversations::HandoverRequest.row?(row)).to be(true)
+
+        row.assign_attributes(change)
+
+        expect(Conversations::HandoverRequest.row?(row)).to be(false)
+      end
+    end
+  end
+
   it 'sends no mail' do
     expect(EmailDeliveryJob).not_to receive(:perform_later)
 

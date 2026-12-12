@@ -34,4 +34,19 @@ module RepositoriesHelper
   def can_view_repositories?(project)
     ProjectRepositoryPolicy.new(current_user, project).index?
   end
+
+  # A technical text opens with the class of its error, "Git::Error: ..."
+  # (Lalabase::Indexer::JobSupport#index_error_message). A sentence of our own does not.
+  TECHNICAL_INDEX_ERROR = /\A[A-Z]\w*(::[A-Z]\w*)*: /
+
+  # What the history of the index runs says about a failed run. A sentence of our own
+  # ends with what the reader can do, so it stands whole (the longest has about 200
+  # characters). A technical text is cut shorter, and the page holds the rest nowhere,
+  # not in a title either: a row written before 2026-12-12 can hold the words of an AI
+  # provider about the account of the operator's access, and every reader of the
+  # repository opens this page.
+  def index_run_error_text(run)
+    text = run.error_message.to_s
+    text.truncate(text.match?(TECHNICAL_INDEX_ERROR) ? 120 : 240)
+  end
 end

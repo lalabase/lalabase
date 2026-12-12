@@ -10,14 +10,14 @@
 #   (#successor_proposal_for), locked. A proposal that was
 #   replaced, decided or is gone refuses; so does one that does not stand any
 #   more.
-# * Accept: the candidate has no participant row, else refused. Then what
-#   "+ Person" does (Actors::AddConversationParticipant): the entry
-#   SYSTEM_EVENT (user: who agreed, subject_user: the candidate, second_user:
-#   who proposed), the participant row with added_by who agreed and the read
-#   mark at the entry, Conversations::ReadLeftRow, and the live signal after the
-#   commit. The proposal is accepted first: the new participant row ends the
-#   open proposals of its conversation (ConversationParticipant), and this one
-#   is decided by then.
+# * Accept: the step every way in takes (Conversations::BeginParticipation),
+#   as "+ Person" takes it: the entry `successor_joined` (user: who agreed,
+#   subject_user: the candidate, second_user: who proposed), the participant
+#   row with added_by who agreed and the read mark at the entry, and the live
+#   signal after the commit. A candidate who has a participant row is refused,
+#   and nothing of this write stays. The proposal is accepted first: the new
+#   participant row ends the open proposals of its conversation
+#   (ConversationParticipant), and this one is decided by then.
 # * Decline: the proposal is declined. No entry, no signal, nobody is told. The
 #   row stays, so the same candidate is not proposed here again.
 #
@@ -25,7 +25,8 @@
 # then the newcomer's notification row.
 module Actors
   class DecideConversationSuccessor < BaseActor
-    SYSTEM_EVENT = 'successor_joined'
+    include ConversationWrite
+
     DECISIONS = %i[accept decline].freeze
 
     def initialize(conversation:, proposal_id:, decision:, current_user:)
@@ -43,9 +44,7 @@ module Actors
     def perform
       raise ArgumentError, "unknown decision: #{@decision}" unless DECISIONS.include?(@decision)
 
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless @conversation.visible_to?(current_user)
+      under_conversation_lock(:read?) do
         refuse!(:not_alone) unless ConversationPolicy.new(current_user, @conversation).decide_successor?
 
         proposal = locked_proposal || refuse!(:proposal_gone)
@@ -65,16 +64,11 @@ module Actors
     end
 
     def accept(proposal)
-      candidate = proposal.candidate
-      refuse!(:already_participant) if @conversation.conversation_participants.exists?(user_id: candidate.id)
-
       decide!(proposal, ConversationSuccessorProposal::ACCEPTED)
-      @entry = write_entry(candidate, proposal.proposed_by_id)
-      @conversation.conversation_participants.create!(
-        organisation: @conversation.organisation, user: candidate, added_by: current_user,
-        last_read_position: @entry.position
-      )
-      Conversations::ReadLeftRow.call(conversation: @conversation, user: candidate)
+      @entry = Conversations::BeginParticipation.call(
+        conversation: @conversation, user: proposal.candidate, author: current_user, added_by_id: current_user.id,
+        second_user_id: proposal.proposed_by_id, system_event: ConversationPost::SystemEvents::SUCCESSOR_JOINED
+      ) || refuse!(:already_participant)
     end
 
     def decline(proposal)
@@ -85,27 +79,8 @@ module Actors
       proposal.update!(decision: decision, decided_by: current_user, decided_at: Time.current)
     end
 
-    def write_entry(candidate, proposer_id)
-      entry = @conversation.conversation_posts.create!(
-        organisation: @conversation.organisation, user: current_user, subject_user: candidate,
-        second_user_id: proposer_id, kind: 'system', system_event: SYSTEM_EVENT, origin: 'web'
-      )
-      @conversation.advance_last_post_at!(entry)
-      entry
-    end
-
     def enqueue_jobs
-      return unless @entry
-
-      conversation_id = @conversation.id
-      position = @entry.position
-      enqueue_after_commit do
-        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position)
-      end
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
+      signal_open_pages(@entry.position) if @entry
     end
   end
 end

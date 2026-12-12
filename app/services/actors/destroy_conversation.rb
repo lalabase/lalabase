@@ -22,6 +22,8 @@
 # participant rows, the proposals, the notification rows).
 module Actors
   class DestroyConversation < BaseActor
+    include ConversationWrite
+
     def initialize(conversation:, current_user:)
       super()
       @conversation = conversation
@@ -34,24 +36,17 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        lock_row
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).destroy?
-
-        @conversation.destroy!
-      end
+      under_conversation_lock(:destroy?) { @conversation.destroy! }
     end
 
     private
 
-    def lock_row
-      @conversation.lock!('FOR NO KEY UPDATE')
+    # A second delete that waited for the first finds no row to lock: the
+    # refusal of somebody who may not delete, not an error of its own.
+    def lock_conversation!
+      super
     rescue ActiveRecord::RecordNotFound
       refuse!(:forbidden)
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
     end
   end
 end

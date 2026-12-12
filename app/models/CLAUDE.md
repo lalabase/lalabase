@@ -1,4 +1,4 @@
-# Map: app/models (as of 2026-12-11)
+# Map: app/models (as of 2026-12-12)
 
 ~80 models sit directly in this directory; namespaces exist only for `admin/`,
 `knowledge/`, `overview/`, `smart_folders/`, `time_sessions/`, `user/`. Domain membership cannot be
@@ -29,7 +29,10 @@ inferred from the directory layout — this map groups them:
   `invitation_spec.rb`.
   ⚠️ **The guest role** (`Role::GUEST_TITLE`, `Role.guest_for(organisation)`, since 2026-12-07,
   P8a of the conversations plan): one per organisation, made on first use, not billable (a guest
-  takes no seat), no right when made, shown as "Gast". `Role#guest_role_fixed` keeps its name and
+  takes no seat), no right when made, shown as "Gast". Whether a membership's role takes a seat is
+  asked of `Membership.in_seat_role` / `.in_seatless_role` (who may invite a guest, who can be
+  proposed as a successor, who is named "(Gast)"; a membership without a role is in neither); the
+  billing counts by the same flag in `Subscriptions::SeatCounter`. `Role#guest_role_fixed` keeps its name and
   its billable flag and never lets it become the default role (a default role without a seat
   would make every member free; `RolesController#set_default` refuses it first). Custom roles
   cannot take the reserved name on creation or rename. A legacy role with this title remains editable. The
@@ -295,7 +298,9 @@ inferred from the directory layout — this map groups them:
   `spec/services/rich_text_sgid_resign_spec.rb`.
 * **Conversations** (as of 30 November 2026: tables, models, the read rule, the writers in
   `app/services/actors/` and a first screen; on in every organisation since 2026-12-11):
-  `conversation`, `conversation_participant`, `conversation_post`, and `conversation_invitation`
+  `conversation`, `conversation_participant`, `conversation_post` (the keys of its system
+  entries and their groups have one owner since 2026-12-12, `ConversationPost::SystemEvents`),
+  and `conversation_invitation`
   (since 2026-12-07: the conversations an invitation was sent for; accepting it makes the person
   a participant, `Conversations::JoinByInvitation`; the row names no person and opens nothing by
   itself; `#waiting_invitations` and `#awaiting_invitation?` are what the conversation waits for,

@@ -98,11 +98,31 @@ module Actors
       # Provider maps the vendor 401 to AuthError.
       Rails.logger.error "AI API key invalid: #{e.message}"
       raise ActorError.new(e.message, code: :invalid_key)
-    rescue Lalabase::Llm::Provider::RequestRefusedError, Faraday::ClientError => e
-      # The providers map a vendor 400 to RequestRefusedError (a Provider::Error,
-      # no longer a Faraday::ClientError); it stays the handled provider error.
+    rescue Lalabase::Llm::Provider::RequestRefusedError => e
+      # The provider refused the request (a model the key does not reach, a used-up
+      # balance, a prompt beyond the model's context). Every provider raises this
+      # class for it, by the status of the answer (Provider::HTTP_STATUS_ERRORS):
+      # until 2026-12-12 the OpenAI family let most of them pass as errors of its
+      # HTTP client, and this rescue named that client beside the class.
       Rails.logger.error "AI API error: #{e.message}"
-      raise ActorError.new(e.message, code: :provider_error)
+      raise refusal(e)
+    end
+
+    # What a refusal hands to the page. The controller prints the message of
+    # :provider_error (flash.posts.ai_error), so it is the provider's sentence only
+    # where the organisation runs on its own access: the sentence is about their
+    # account then. On an access of the operator it would tell a member of any
+    # organisation about the operator's (Vertex repeats the path of the request,
+    # with the project and the region; OpenAI names the account and its limits), so
+    # the code is another one and carries no word of it. Whose access it was is asked
+    # of the factory that resolved it, for the rung this feature routes on.
+    def refusal(error)
+      utility = Lalabase::Llm::FeatureRegistry.fetch(:ask_ai_post).utility?
+      if Lalabase::Llm::Factory.own_chat_access?(@organisation, utility: utility)
+        ActorError.new(error.message, code: :provider_error)
+      else
+        ActorError.new('AI provider refused the request', code: :provider_refused)
+      end
     end
 
     def create_ai_post(content)

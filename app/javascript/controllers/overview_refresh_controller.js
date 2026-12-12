@@ -1,5 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 import { drawnAt, due, verdict } from "overview_refresh"
+import { Unreachable, asPage, overTheNetwork } from "page_request"
 
 // Draws the widgets of the open overview again when the person comes back to
 // it (organisations/briefings/show). The rules, when and what an answer means,
@@ -40,19 +41,6 @@ import { drawnAt, due, verdict } from "overview_refresh"
 const ACTS = ["pointerdown", "keydown"]
 const SUBMIT_START = "turbo:submit-start"
 const BODY = '[data-overview-refresh-target~="body"]'
-
-// A request that failed on the network (fetch, or reading the body), as
-// opposed to an error of this controller's own code.
-class Unreachable extends Error {}
-
-async function overTheNetwork(step) {
-  try {
-    return await step()
-  } catch (error) {
-    if (error?.name === "AbortError") throw error
-    throw new Unreachable(String(error?.message || error), { cause: error })
-  }
-}
 
 export default class extends Controller {
   static targets = ["body"]
@@ -129,10 +117,9 @@ export default class extends Controller {
     // Whether it found no network: back online then asks again.
     let missed = false
     try {
-      const response = await overTheNetwork(() => fetch(request.page, {
-        signal: request.abort.signal, credentials: "same-origin", redirect: "manual",
-        headers: { Accept: "text/html", "X-Requested-With": "XMLHttpRequest", "Turbo-Frame": this.element.id }
-      }))
+      const response = await overTheNetwork(() => fetch(request.page, asPage({
+        accept: "text/html", signal: request.abort.signal, headers: { "Turbo-Frame": this.element.id }
+      })))
       outcome = verdict({ type: response.type, status: response.status, contentType: response.headers.get("Content-Type") })
       if (outcome !== "draw") return
 

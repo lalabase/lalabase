@@ -95,96 +95,88 @@ class NotificationPreference < ApplicationRecord
 
   # Class methods
   class << self
-    # Main method for resolving NotificationPreferences with a hierarchical fallback system
+    # The order in which a row decides whether and how an event reaches a person
+    # on a channel. The more closely a row names the thing, the stronger it is:
     #
-    # This method implements the hierarchical preference system:
-    # 1. Item-specific (e.g. for a particular ticket)
-    # 2. Project-specific (e.g. for a project)
-    # 3. Organisation-specific (e.g. for an organisation)
-    # 4. User-global (e.g. for all organisations)
-    # 5. System default (if nothing is found)
-    def resolve_for(user:, event_type:, channel:, scope: nil)
-      # Build hierarchy of preference lookups
-      preferences = []
-
-      # Most specific: item-level preference
+    #   1. the item itself        (a row with the item as its scope)
+    #   2. the project of the item (a row with that project as its scope)
+    #   3. the organisation       (a row of the organisation without a scope)
+    #   4. every organisation     (a row without an organisation and a scope;
+    #                              a bounce or an unsubscribe writes one)
+    #
+    # THE ONE OWNER OF THAT ORDER. `rows` are the rows of ONE person, event and
+    # channel, found by the caller its own way; the answer is the first of them
+    # in the order, or nil when none stands in the way of the item (the caller
+    # then takes .create_default_for). Several rows on one level: .written_last.
+    # Three readers go by it:
+    #
+    #   .resolve_for                   one event for one person, one query
+    #   FanoutService#resolve_preference_from_batch
+    #                                  the rows a fanout loaded for all recipients
+    #   .delivered_without_scope       the table of the settings
+    #
+    # Until 2026-12-12 each of them wrote the order out for itself. Guard:
+    # spec/models/notification_preference_order_spec.rb asks all three the same
+    # questions.
+    def deciding_row(rows, scope: nil, organisation: nil)
+      rows = rows.to_a
+      levels = []
       if scope
-        preferences << find_by(
-          user: user,
-          scope_type: scope.class.name,
-          scope_id: scope.id,
-          event_type: event_type,
-          channel: channel
-        )
-
-        # Project-level preference (if scope is not already a project)
-        if scope.respond_to?(:project) && scope.project
-          preferences << find_by(
-            user: user,
-            scope_type: 'Project',
-            scope_id: scope.project_id,
-            event_type: event_type,
-            channel: channel
-          )
-        end
-
-        # Organisation-level preference
-        if scope.respond_to?(:organisation)
-          preferences << find_by(
-            user: user,
-            organisation: scope.organisation,
-            scope_type: nil,
-            scope_id: nil,
-            event_type: event_type,
-            channel: channel
-          )
-        end
+        levels << ->(row) { row.scope_type == scope.class.name && row.scope_id == scope.id }
+        project_id = scope.project_id if scope.respond_to?(:project) && scope.project
+        levels << ->(row) { row.scope_type == 'Project' && row.scope_id == project_id } if project_id
       end
+      levels << ->(row) { row.without_scope? && row.organisation_id == organisation.id } if organisation
+      levels << ->(row) { row.global_preference? }
 
-      # Organisation-level preference even when scope: nil
-      current_organisation = if scope.respond_to?(:organisation)
-                               scope.organisation
-                             else
-                               ActsAsTenant.current_tenant
-                             end
-
-      if current_organisation
-        preferences << find_by(
-          user: user,
-          organisation: current_organisation,
-          scope_type: nil,
-          scope_id: nil,
-          event_type: event_type,
-          channel: channel
-        )
+      levels.each do |level|
+        found = written_last(rows.select(&level))
+        return found if found
       end
+      nil
+    end
 
-      # Global user preference
-      preferences << find_by(
-        user: user,
-        organisation_id: nil,
-        scope_type: nil,
-        scope_id: nil,
-        event_type: event_type,
-        channel: channel
-      )
+    # Which of several rows on ONE level counts: the one written last. The
+    # unique index takes a NULL for distinct, so two rows without an item can
+    # stand for one person, event and channel (two saves in the same moment each
+    # insert one). The readers decide by this row and the write of the settings
+    # changes this row (Notifications::UpdatePreferencesService), so the page
+    # shows what is delivered and a save changes what the page shows. Until
+    # 2026-12-12 the readers took whichever row the database handed out first
+    # and the write the last. The id only settles two rows of one instant.
+    def written_last(rows)
+      rows.max_by { |row| [row.updated_at.to_f, row.id.to_s] }
+    end
 
-      # Return the first preference found or create a default preference
-      existing = preferences.compact.first
+    # The row that decides one event for one person on one channel, or a default
+    # that is not saved (on, at once) when no row stands in its way. The order is
+    # .deciding_row. The organisation is the item's; without an item, the one of
+    # the request (the tenant), and outside a request none: then only the
+    # person's row for every organisation can decide.
+    def resolve_for(user:, event_type:, channel:, scope: nil)
+      organisation = scope.respond_to?(:organisation) ? scope.organisation : ActsAsTenant.current_tenant
+      rows = where(user: user, event_type: event_type, channel: channel)
 
-      if existing
-        existing
-      else
-        Rails.logger.debug 'NotificationPreference default created: ' \
-                          "user_id=#{user.id}, event_type=#{event_type}, channel=#{channel}, " \
-                          "scope_type=#{scope&.class&.name}, scope_id=#{scope&.id}, " \
-                          "organisation_id=#{scope.respond_to?(:organisation) ? scope.organisation&.id : nil}"
+      deciding_row(rows, scope: scope, organisation: organisation) ||
+        create_default_for(user: user, event_type: event_type, channel: channel)
+    end
 
-        create_default_for(
-          user: user,
-          event_type: event_type,
-          channel: channel
-        )
+    # Whether each event reaches a person on each channel where no item is named:
+    # what the table of the settings shows for an organisation. One read of the
+    # rows, the order of .deciding_row, and a row that is on but never delivered
+    # (frequency 'never', held back by Notifications::Suppressor) counts as off.
+    # Answers { event_type => { channel => true or false } } for what was asked,
+    # in the order it was asked. Saves nothing.
+    def delivered_without_scope(user:, organisation:, event_types:, channels:)
+      rows = global.where(user: user, organisation_id: [organisation.id, nil])
+                   .group_by { |row| [row.event_type, row.channel] }
+
+      event_types.index_with do |event_type|
+        channels.index_with do |channel|
+          row = deciding_row(rows.fetch([event_type, channel], []), organisation: organisation) ||
+                create_default_for(user: user, event_type: event_type, channel: channel)
+          row.should_deliver_now?
+        end
       end
     end
 
@@ -208,8 +200,14 @@ class NotificationPreference < ApplicationRecord
     enabled? && !frequency_never?
   end
 
+  # A row that names no item and no project: it stands for an organisation, or
+  # (without one) for every organisation of the person.
+  def without_scope?
+    scope_type.nil? && scope_id.nil?
+  end
+
   def global_preference?
-    scope_type.nil? && scope_id.nil? && organisation_id.nil?
+    without_scope? && organisation_id.nil?
   end
 
   private

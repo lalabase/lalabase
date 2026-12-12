@@ -202,6 +202,7 @@ jobs:
           spec/components/neo/column_picker_component_spec.rb
           spec/components/neo/buttons/button_component_spec.rb
           spec/components/neo_info_tag_component_spec.rb
+          spec/components/neo_checkbox_component_spec.rb
           spec/components/neo/users/avatar_component_spec.rb
           spec/components/neo/users/name_component_spec.rb
           spec/components/neo_activity_timeline_component_spec.rb
@@ -323,6 +324,7 @@ jobs:
           spec/models/user/name_display_spec.rb
           spec/models/user/preference_store_spec.rb
           spec/models/user/preferences_form_spec.rb
+          spec/models/user/notification_settings_spec.rb
           spec/models/user/sidebar_pins_spec.rb
           spec/models/token_reencryptable_guard_spec.rb
           spec/models/user/authenticatable_spec.rb
@@ -459,6 +461,7 @@ jobs:
           spec/requests/inbox_banner_and_state_change_spec.rb
           spec/requests/inbox_pane_flow_spec.rb
           spec/requests/inbox_lane_kinds_spec.rb
+          spec/requests/inbox_settings_lane_spec.rb
           spec/services/inbox/lane_kind_spec.rb
           spec/requests/inbox_url_redirect_spec.rb
           spec/requests/inbox_bulk_actions_spec.rb
@@ -678,6 +681,8 @@ jobs:
           spec/models/notification_bulk_transition_guard_spec.rb
           spec/models/notification_bulk_transition_spec.rb
           spec/models/notification_unread_signals_spec.rb
+          spec/models/notification_preference_order_spec.rb
+          spec/services/notifications/update_preferences_service_spec.rb
           spec/jobs/notifications/unread_signals_job_spec.rb
           spec/models/user_activity_spec.rb
           spec/models/concerns/ticket_update_tracking_spec.rb
@@ -929,6 +934,7 @@ jobs:
           spec/services/notifications/conversation_notifier_spec.rb
           spec/services/notifications/announce_rows_spec.rb
           spec/services/conversations/timeline_spec.rb
+          spec/services/conversations/begin_participation_spec.rb
           spec/services/conversations/recipients_spec.rb
           spec/services/conversations/recipients_search_spec.rb
           spec/services/conversations/live_signal_spec.rb
@@ -972,6 +978,7 @@ jobs:
           spec/requests/organisations/conversation_post_translations_spec.rb
           spec/system/conversation_message_translate_spec.rb
           spec/jobs/conversations/mail_job_spec.rb
+          spec/services/conversations/mail_gate_spec.rb
           spec/jobs/conversations/mail_sweep_job_spec.rb
           spec/jobs/conversations/alone_sweep_job_spec.rb
           spec/jobs/conversations/alone_sweep_job_concurrency_spec.rb
@@ -1025,6 +1032,8 @@ jobs:
           spec/services/lalabase/tools/help_contents_spec.rb
           spec/services/docs/help_link_rewriter_spec.rb
           spec/services/lalabase/llm/google_vertex_provider_spec.rb
+          spec/services/lalabase/llm/provider_spec.rb
+          spec/services/lalabase/llm/open_ai_provider_http_errors_spec.rb
           spec/services/signups/handoff_spec.rb
           spec/services/signups/taken_address_brake_spec.rb
           spec/services/subscriptions/public_price_list_payload_spec.rb

@@ -76,11 +76,51 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   (`/org/:id/inbox/:id/activities`). Each answers 404 now. The token API and MCP never
   had them.
 
+- The app seats page of a billing account says what a seat unlocks in the mobile app:
+  recording, and writing in tickets. Notifications, messages and reading tickets work
+  without a seat.
+
 ### Fixed
 
+- A notification setting that was saved twice in the same moment (two tabs, a second click)
+  left two rows for one event and channel. The settings page could then show another answer
+  than the one a notification was delivered by, and a later save of that setting was refused
+  ("already exists") or changed nothing and said "saved". Every reader goes by the row
+  written last now, the admin's view of a person and the page behind the unsubscribe link of
+  a mail included, and a save keeps that row and removes the other. The button of that page
+  does so too; it ended in an error while two rows stood.
 - The editor of the overview opened an empty settings section for "Today". It offers the
   length of the list now, named "Entries per group": the number cuts each group of the
   widget.
+- An OpenAI or OpenAI-compatible access said "an unexpected error" for every request the
+  provider refused with another status than 400, 401 or 429: a chat on a model the key does
+  not reach (404), a used-up balance (402), a region or project the key may not use (403).
+  Such an answer now reads as refused, as an Anthropic access already said it: the chat
+  names the access to check, and the connection test quotes the provider's status and its
+  own sentence. "Ask the AI" quotes them where the access is the organisation's own, the
+  log has them in every case. An endpoint an organisation typed itself is named with the
+  status alone. A Vertex access says the same for a 404 and a 422, which read as a failed
+  call before.
+- The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
+  fulfil the request, with the HTTP status, where the provider answered with an error. It
+  quoted the error of the HTTP client before, with the address of the provider. The
+  provider's own sentence is in the log.
+- The status of a repository index, the history of its runs and the mail about a failed
+  index say the same sentence where the AI provider failed. They quoted the error before,
+  for a Vertex access with Google's own answer. Where the failure came without an answer
+  of the provider (a rejected service account, at a note or a meeting also a credential
+  that is not set up), these places say that the request to the AI failed and that the
+  server's log says why. The status of a repository index names three states of the
+  organisation itself, where it showed the name of an error class before: a used-up AI
+  quota in the words of the chat, an AI access that is not set up with whom to ask, and
+  AI that was switched off while the index ran with the text an index gets when AI is off
+  at its start, so the index runs again once the AI is switched on. The history of the
+  runs shows such a sentence whole; it cuts a technical text after 120 characters, as it
+  cut every text before.
+- An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
+  the provider, and the status of a repository index quoted Anthropic's answer for them.
+  A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried
+  again, and the index says the sentence above.
 
 ### Upgrade notes
 
@@ -103,6 +143,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - New: the setting `push_delivery_enabled` (on unless switched off in the admin settings)
   and the optional environment variable `LALABASE_PUSH_HOSTS`.
 - One migration, the table `push_subscriptions`. It runs by itself when the container starts.
+- The OpenAI client no longer writes the error answers of a provider to standard output
+  (`log_errors` in `config/initializers/open_ai.rb`): the whole answer stood there, also
+  the characters of a key that a provider quotes when it refuses one. The application's
+  log names the provider, the HTTP status and the provider's sentence instead (for a
+  refused key and for an endpoint an organisation typed, the status alone).
 - A new recurring job in `config/recurring.yml`, run by Solid Queue like the others:
   `push_subscription_purge` (daily). It removes the subscriptions whose token ended and those
   whose address failed for 14 days in a row.
@@ -118,6 +163,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   draft or a message can be translated by the organisation's AI where AI is set up. The column
   `organisations.conversations_enabled` is no longer read and stays in the database until a
   later release removes it.
+- One migration removes the column `organisations.conversations_enabled`, which nothing reads
+  since the release before. It runs by itself when the container starts. Coming from 2026.12.2,
+  update to the release before first: the code of 2026.12.2 still reads the column and fails
+  between the migration and the restart (#440).
 
 ## [2026.12.2] - 2026-12-09
 

@@ -55,6 +55,28 @@ class Membership < ApplicationRecord
   scope :active, -> { where(active: true) }
   scope :inactive, -> { where(active: false) }
 
+  # Whether the role of a membership takes a seat (Role#billable, the flag
+  # Subscriptions::SeatCounter counts by), for the memberships of the
+  # organisations that are named: one id, several, or a subquery of ids. The one
+  # statement of this rule outside the billing: who may invite a guest
+  # (ConversationPolicy#invite_guest?), who can be proposed as a successor
+  # (ConversationSuccessions.candidates_in) and who is named "(Gast)"
+  # (ConversationGuestsHelper) ask it here. Whether the membership is active is
+  # another question: chain .active where it matters.
+  #
+  # ⚠️ A membership without a role is in neither: it takes no seat, and it is
+  # not named a guest.
+  scope :in_seat_role, ->(organisation_ids) { in_role_by_seat(organisation_ids, billable: true) }
+  scope :in_seatless_role, ->(organisation_ids) { in_role_by_seat(organisation_ids, billable: false) }
+
+  # Membership carries no tenant and Role does: the roles are named by their
+  # organisation, never through the tenant of the request, which may be another
+  # organisation's (above the organisations there is none).
+  scope :in_role_by_seat, lambda { |organisation_ids, billable:|
+    roles = ActsAsTenant.without_tenant { Role.where(organisation_id: organisation_ids, billable: billable).select(:id) }
+    where(organisation_id: organisation_ids, role_id: roles)
+  }
+
   # Set by a caller that decided the role itself, "no role" included
   # (Actors::AcceptInvitation): the default role is then not filled in.
   attr_accessor :role_decided

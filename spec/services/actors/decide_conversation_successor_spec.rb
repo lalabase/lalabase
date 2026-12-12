@@ -59,7 +59,7 @@ RSpec.describe Actors::DecideConversationSuccessor, type: :service do
       expect(result).to be_success
       entry = result.resource
       expect(entry.attributes.slice('kind', 'system_event', 'user_id', 'subject_user_id', 'second_user_id', 'origin'))
-        .to eq('kind' => 'system', 'system_event' => described_class::SYSTEM_EVENT, 'user_id' => ada.id,
+        .to eq('kind' => 'system', 'system_event' => ConversationPost::SystemEvents::SUCCESSOR_JOINED, 'user_id' => ada.id,
                'subject_user_id' => cleo.id, 'second_user_id' => paula.id, 'origin' => 'web')
       row = ConversationParticipant.find_by!(conversation_id: conversation.id, user_id: cleo.id)
       expect([row.added_by_id, row.last_read_position]).to eq([ada.id, entry.position])
@@ -145,6 +145,25 @@ RSpec.describe Actors::DecideConversationSuccessor, type: :service do
 
       membership_of(ben).update_columns(active: false)
       expect(decide(proposal, :accept)).to be_success
+    end
+
+    # Both refusals apply once somebody was added: the new participant row ends
+    # the open proposal, and the person is alone no more. The answer is the one
+    # the person can see on the page, that somebody reads again.
+    it 'says that somebody reads again, not that the proposal is gone, once somebody was added' do
+      proposal = propose
+      newcomer = member_of(role: admin_role)
+      added = Actors::AddConversationParticipant.call(conversation: Conversation.find(conversation.id), person: newcomer,
+                                                      current_user: User.find(ada.id))
+      expect(added).to be_success
+      expect(ConversationSuccessorProposal.exists?(id: proposal.id)).to be(false)
+
+      expect(decide(proposal, :accept).code).to eq(:not_alone)
+
+      removed = Actors::RemoveConversationParticipant.call(conversation: Conversation.find(conversation.id),
+                                                           person: newcomer, current_user: User.find(ada.id))
+      expect(removed).to be_success
+      expect(decide(propose, :accept)).to be_success
     end
 
     it 'refuses somebody who does not read the conversation, the proposer and an account admin among them' do

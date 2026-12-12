@@ -561,6 +561,7 @@ en:
           auth_failed: GitHub authentication failed — the access token has expired or is invalid. Please update the token.
           insufficient_scope: 'The access token lacks the required permission (Contents: Read). Please update the token.'
           repo_not_found: Repository not found — it was renamed, deleted, or the token no longer has access.
+          ai_access_missing: No usable AI access is configured for indexing. An administrator can add it in the AI settings.
         reindex:
           button: Reindex
           confirm: Reindex repository %{name} now? Only the changes since the last index will be processed.

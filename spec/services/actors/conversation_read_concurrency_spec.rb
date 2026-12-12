@@ -12,7 +12,7 @@ require 'rails_helper'
 # * the read first, then the post: the post brings the read row back.
 #
 # The first of the two is held inside its transaction until the example releases it;
-# the second is watched in pg_stat_activity, never timed with a sleep.
+# the second is watched by the pid of its backend (LockWaits), never timed with a sleep.
 RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
   include ActiveSupport::Testing::TimeHelpers
 
@@ -59,17 +59,14 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
     end
   end
 
+  # A run under the tenant (LockWaits#in_thread) that has to succeed; its value
+  # is the id of what it wrote.
   def in_thread(name)
-    Thread.new do
-      Thread.current[:conversation_run] = name
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          result = yield
-          raise "#{name} failed: #{result.errors.inspect}" unless result.success?
+    super(name, tenant: organisation) do
+      result = yield
+      raise "#{name} failed: #{result.errors.inspect}" unless result.success?
 
-          result.resource.id
-        end
-      end
+      result.resource.id
     end
   end
 
@@ -86,41 +83,6 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
     end
   end
 
-  # Holds the run named `name` after `method` of `target` returned, inside its
-  # transaction, until `release` is fed.
-  def hold(target, method, name, ready, release)
-    allow(target).to receive(method).and_wrap_original do |original, **arguments, &block|
-      answer = original.call(**arguments, &block)
-      if Thread.current[:conversation_run] == name
-        ready << true
-        release.pop
-      end
-      answer
-    end
-  end
-
-  def waiting_query(timeout: 10)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      query = ActiveRecord::Base.connection.select_value(<<~SQL.squish)
-        SELECT query FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-        LIMIT 1
-      SQL
-      return query if query
-      return nil if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
-  def cancel_lock_waits
-    ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-      SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-    SQL
-  end
-
   def reader_row
     Notification.find_by!(notifiable: conversation, recipient_id: reader.id)
   end
@@ -132,14 +94,14 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
     release = Queue.new
     hold(Notifications::ConversationNotifier, :call, :post, ready, release)
 
-    poster = post_in_thread(:post)
+    poster, poster_pid = post_in_thread(:post)
     Timeout.timeout(10) { ready.pop }
-    reading = read_in_thread(:read, shown)
+    reading, reading_pid = read_in_thread(:read, shown)
 
-    expect(waiting_query).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
+    expect(waiting_statement(reading_pid)).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
 
     release << true
-    [poster, reading].each { |thread| raise 'a run did not end' unless thread.join(20) }
+    finish(poster, reading)
     new_post_id = poster.value
     reading.value
 
@@ -149,9 +111,7 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
     expect(conversation.conversation_participants.find_by!(user_id: reader.id).last_read_position)
       .to eq(shown.position)
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [poster, reading].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([poster, reading], [poster_pid, reading_pid], release)
   end
 
   it 'brings the row back when the post comes after the read' do
@@ -161,15 +121,15 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
     release = Queue.new
     hold(Notifications::RowEvents, :read_up_to!, :read, ready, release)
 
-    reading = read_in_thread(:read, shown)
+    reading, reading_pid = read_in_thread(:read, shown)
     Timeout.timeout(10) { ready.pop }
-    poster = post_in_thread(:post)
+    poster, poster_pid = post_in_thread(:post)
 
-    expect(waiting_query).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
+    expect(waiting_statement(poster_pid)).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
     expect(reader_row.state).to eq('queued')
 
     release << true
-    [reading, poster].each { |thread| raise 'a run did not end' unless thread.join(20) }
+    finish(reading, poster)
     reading.value
     new_post_id = poster.value
 
@@ -179,9 +139,7 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
                               'post_ids' => [new_post_id],
                               'actor_ids' => [author.id])
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [reading, poster].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([reading, poster], [reading_pid, poster_pid], release)
   end
 
   # The same two races with a clock that cannot order the two posts: the new
@@ -218,13 +176,13 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
         release = Queue.new
         hold(Notifications::ConversationNotifier, :call, :post, ready, release)
 
-        poster = post_in_thread(:post)
+        poster, poster_pid = post_in_thread(:post)
         Timeout.timeout(10) { ready.pop }
-        reading = read_in_thread(:read, shown)
-        expect(waiting_query).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
+        reading, reading_pid = read_in_thread(:read, shown)
+        expect(waiting_statement(reading_pid)).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
 
         release << true
-        [poster, reading].each { |thread| raise 'a run did not end' unless thread.join(20) }
+        finish(poster, reading)
         new_post = new_post_of(poster.value)
         reading.value
 
@@ -237,9 +195,7 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
         expect(conversation.conversation_participants.find_by!(user_id: reader.id).last_read_position)
           .to eq(shown.position)
       ensure
-        cancel_lock_waits
-        release&.<< true
-        [poster, reading].compact.each { |thread| thread.join(5) || thread.kill }
+        stop([poster, reading], [poster_pid, reading_pid], release)
       end
 
       it 'brings the row back when the new post comes after the read of the shown post' do
@@ -249,13 +205,13 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
         release = Queue.new
         hold(Notifications::RowEvents, :read_up_to!, :read, ready, release)
 
-        reading = read_in_thread(:read, shown)
+        reading, reading_pid = read_in_thread(:read, shown)
         Timeout.timeout(10) { ready.pop }
-        poster = post_in_thread(:post)
-        expect(waiting_query).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
+        poster, poster_pid = post_in_thread(:post)
+        expect(waiting_statement(poster_pid)).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
 
         release << true
-        [reading, poster].each { |thread| raise 'a run did not end' unless thread.join(20) }
+        finish(reading, poster)
         reading.value
         new_post = new_post_of(poster.value)
 
@@ -270,9 +226,7 @@ RSpec.describe Actors::MarkConversationRead, 'against a post', :ci_guard do
         expect(reader_row).to have_attributes(state: 'queued', group_count: 1)
         expect(reader_row.payload).to include('post_ids' => [new_post.id])
       ensure
-        cancel_lock_waits
-        release&.<< true
-        [reading, poster].compact.each { |thread| thread.join(5) || thread.kill }
+        stop([reading, poster], [reading_pid, poster_pid], release)
       end
     end
   end

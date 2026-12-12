@@ -178,7 +178,7 @@
   line-height: 1;
 }
 
-/* The tick: the time list's box (TimeSessionsHelper::TIME_LIST_CHECKBOX_CLASSES,
+/* The tick: the box of the lists (NeoCheckboxComponent::TICK_CLASSES,
    forms plugin); only its place in the row is set here. */
 .column-picker__check {
   flex: none;

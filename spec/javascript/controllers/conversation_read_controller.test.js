@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { setImmediate } from "node:timers/promises"
 import * as rules from "../../../app/javascript/lib/conversation_live.js"
+import * as pageRequest from "../../../app/javascript/lib/page_request.js"
 
 const source = readFileSync(new URL("../../../app/javascript/controllers/conversation_read_controller.js", import.meta.url), "utf8")
   .replace(/^import .*\n/gm, "")
@@ -73,7 +74,7 @@ function fixture({ posts = [post(1)], read = "", answer = respond(), list = null
     Turbo: { renderStreamMessage: (stream) => rendered.push(stream) }
   }
   const Controller = runInNewContext(`${source}\nReadController`, {
-    Controller: class {}, ...rules, URL, URLSearchParams, Number, document, window,
+    Controller: class {}, ...rules, ...pageRequest, URL, URLSearchParams, Number, document, window,
     setTimeout(callback, delay) {
       const timer = { delay, callback() { timer.fired = true; return callback() } }
       timers.push(timer)

@@ -11,8 +11,8 @@ require 'rails_helper'
 # the address got two invitations and two mails, one of which only one conversation knew.
 #
 # The first start is held inside its transaction, right after its invitation was made,
-# until the example releases it. The second start is watched in pg_stat_activity, never
-# timed with a sleep.
+# until the example releases it. The second start is watched by the pid of its backend
+# (LockWaits), never timed with a sleep.
 #
 # Likewise "Erneut einladen" while the person accepts: the acceptance holds the invitation
 # and joins the conversation, the resend waits on the invitation and then reads the row of
@@ -51,57 +51,19 @@ RSpec.describe Conversations::GuestInvitation, 'two writes of one address at onc
   end
 
   def start_in_thread(writer, name)
-    Thread.new do
-      Thread.current[:invitation_run] = name
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          result = Actors::StartConversation.call(organisation: organisation, current_user: writer,
-                                                  params: { invite_emails: [address], body: "Von #{name}." })
-          raise "start #{name} failed: #{result.errors.inspect}" unless result.success?
+    in_thread(name, tenant: organisation) do
+      result = Actors::StartConversation.call(organisation: organisation, current_user: writer,
+                                              params: { invite_emails: [address], body: "Von #{name}." })
+      raise "start #{name} failed: #{result.errors.inspect}" unless result.success?
 
-          result.resource.id
-        end
-      end
+      result.resource.id
     end
   end
 
   # Holds run :a right after it made its invitation, inside the transaction of the
   # start, until `release` is fed.
   def hold_run_a(ready, release)
-    allow(Invitation).to receive(:create!).and_wrap_original do |original, *arguments, **options|
-      answer = original.call(*arguments, **options)
-      if Thread.current[:invitation_run] == :a
-        ready << true
-        release.pop
-      end
-      answer
-    end
-  end
-
-  # The query of the first other backend of this database that waits for a lock, or
-  # nil when none waits before the deadline.
-  def waiting_query(timeout: 5)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      query = ActiveRecord::Base.connection.select_value(<<~SQL.squish)
-        SELECT query FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-        LIMIT 1
-      SQL
-      return query if query
-      return nil if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
-  # Ends the statement of every other backend of this database that waits for a lock,
-  # so a wait that never ends fails its example instead of hanging the file.
-  def cancel_lock_waits
-    ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-      SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-    SQL
+    hold(Invitation, :create!, :a, ready, release)
   end
 
   def invitation_mails
@@ -118,24 +80,22 @@ RSpec.describe Conversations::GuestInvitation, 'two writes of one address at onc
     release = Queue.new
     hold_run_a(ready, release)
 
-    first = start_in_thread(first_writer, :a)
+    first, first_pid = start_in_thread(first_writer, :a)
     Timeout.timeout(10) { ready.pop }
-    second = start_in_thread(second_writer, :b)
+    second, second_pid = start_in_thread(second_writer, :b)
 
-    expect(waiting_query).to match(/pg_advisory_xact_lock/)
+    expect(waiting_statement(second_pid)).to match(/pg_advisory_xact_lock/)
 
     release << true
-    [first, second].each { |thread| raise 'a start did not end' unless thread.join(20) }
+    first_id, second_id = values_of(first, second)
 
     invitations = Invitation.where(email: address).to_a
     expect(invitations.size).to eq(1)
     expect(ConversationInvitation.where(invitation_id: invitations.first.id).pluck(:conversation_id))
-      .to contain_exactly(first.value, second.value)
+      .to contain_exactly(first_id, second_id)
     expect(invitation_mails).to eq(1)
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [first, second].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([first, second], [first_pid, second_pid], release)
   end
 
   # A write takes its moment once it holds the address: one that waited there behind
@@ -149,16 +109,16 @@ RSpec.describe Conversations::GuestInvitation, 'two writes of one address at onc
     arrived = Queue.new
     go_on = Queue.new
     allow_any_instance_of(described_class).to receive(:hold_addresses).and_wrap_original do |original, *arguments|
-      if Thread.current[:invitation_run] == :b
+      if current_run == :b
         arrived << true
         go_on.pop
       end
       original.call(*arguments)
     end
 
-    second = start_in_thread(second_writer, :b)
+    second, second_pid = start_in_thread(second_writer, :b)
     Timeout.timeout(10) { arrived.pop }
-    first = start_in_thread(first_writer, :a)
+    first, first_pid = start_in_thread(first_writer, :a)
     raise 'the first start did not end' unless first.join(20)
 
     go_on << true
@@ -167,8 +127,7 @@ RSpec.describe Conversations::GuestInvitation, 'two writes of one address at onc
     invitation = Invitation.find_by!(email: address)
     expect(invitation.sent_at).to eq(ConversationInvitation.where(invitation_id: invitation.id).maximum(:sent_at))
   ensure
-    go_on&.<< true
-    [first, second].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([first, second], [first_pid, second_pid], go_on)
   end
 
   # A conversation of `writer` that waits for `address`, invited an hour ago.
@@ -184,32 +143,19 @@ RSpec.describe Conversations::GuestInvitation, 'two writes of one address at onc
   # The acceptance of `invitation` by a new account, held inside its transaction right
   # after it joined the conversations, until `release` is fed.
   def accept_in_thread(invitation, ready, release)
-    allow(Conversations::JoinByInvitation).to receive(:call).and_wrap_original do |original, **options|
-      answer = original.call(**options)
-      ready << true
-      release.pop
-      answer
-    end
-    Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          result = Actors::AcceptInvitation.new(invitation: Invitation.find(invitation.id), current_user: nil,
-                                                password: 'securePassword1!', password_confirmation: 'securePassword1!',
-                                                first_name: 'Klara', last_name: 'Kundin').call
-          raise "the acceptance failed: #{result.errors.inspect}" unless result.success?
-        end
-      end
+    hold(Conversations::JoinByInvitation, :call, :accept, ready, release)
+    in_thread(:accept, tenant: organisation) do
+      result = Actors::AcceptInvitation.new(invitation: Invitation.find(invitation.id), current_user: nil,
+                                            password: 'securePassword1!', password_confirmation: 'securePassword1!',
+                                            first_name: 'Klara', last_name: 'Kundin').call
+      raise "the acceptance failed: #{result.errors.inspect}" unless result.success?
     end
   end
 
   def resend_in_thread(conversation, invitation, writer)
-    Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          Actors::ResendConversationInvitation.call(conversation: Conversation.find(conversation.id),
-                                                    invitation_id: invitation.id, current_user: writer)
-        end
-      end
+    in_thread(:resend, tenant: organisation) do
+      Actors::ResendConversationInvitation.call(conversation: Conversation.find(conversation.id),
+                                                invitation_id: invitation.id, current_user: writer)
     end
   end
 
@@ -218,22 +164,20 @@ RSpec.describe Conversations::GuestInvitation, 'two writes of one address at onc
     ready = Queue.new
     release = Queue.new
 
-    accepting = accept_in_thread(invitation, ready, release)
+    accepting, accepting_pid = accept_in_thread(invitation, ready, release)
     Timeout.timeout(10) { ready.pop }
-    resending = resend_in_thread(conversation, invitation, first_writer)
+    resending, resending_pid = resend_in_thread(conversation, invitation, first_writer)
 
-    expect(waiting_query).to match(/FROM "invitations"/)
+    expect(waiting_statement(resending_pid)).to match(/FROM "invitations"/)
 
     release << true
-    [accepting, resending].each { |thread| raise 'a write did not end' unless thread.join(20) }
+    values_of(accepting, resending)
 
     expect(Invitation.where(email: address).pluck(:id)).to eq([invitation.id])
     expect(ConversationInvitation.where(conversation_id: conversation.id).pluck(:invitation_id)).to eq([invitation.id])
     expect(Conversation.find(conversation.id).waiting_invitations).to be_empty
     expect(invitation_mails).to eq(0)
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [accepting, resending].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([accepting, resending], [accepting_pid, resending_pid], release)
   end
 end

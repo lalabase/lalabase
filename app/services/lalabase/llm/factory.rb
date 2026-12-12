@@ -1098,18 +1098,15 @@ module Lalabase
       # else's. Each branch now names its own model inline, which is three lines and
       # removes the place where the two could be confused again.
       #
-      # ⚠️ OPEN, and deliberately not fixed here — the rule above holds for what the
-      # Factory RESOLVES, not for what a caller does with the provider afterwards.
-      # ChatResponseJob#generate_answer hands the Runner
-      # `model: chat.organisation.preferred_chat_model.presence`, the Runner forwards it
-      # as `model:` into provider#chat, and every provider does `model ||=
-      # default_chat_model` — so a non-nil value WINS over whatever was resolved here.
-      # Measured: the same customer-editable column therefore still names the model on
-      # the operator's system key, and it also overrides a package rung's
-      # effective_chat_model, which §6.1 Detailkonflikt 1 forbids. The fix is to drop the
-      # override (nil lets the provider use its resolved chat_model, which is identical
-      # for BYOK and correct everywhere else); it is a live-traffic change on the main
-      # chat surface and belongs to its own decision, not to this review.
+      # ⚠️ The rule above holds for what the Factory RESOLVES, not for what a caller
+      # does with the provider afterwards: every provider does `model ||=
+      # default_chat_model`, so a non-nil `model:` handed to provider#chat WINS over
+      # whatever was resolved here. ChatResponseJob once handed the Runner the
+      # customer-editable column that way, which named the model on the operator's
+      # system key and overrode a package rung's effective_chat_model. It hands nil
+      # now (pinned by spec/jobs/chat_response_job_spec.rb). A new caller of
+      # provider#chat hands none either, unless its feature pins one model on one
+      # provider (CustomerDescriptionGenerator).
 
       # GDPR org-level opt-in gate (audit 2026-07-03, item 1.2): no tenant content
       # may leave towards an LLM provider unless an org admin explicitly enabled

@@ -327,8 +327,8 @@ class Conversation < ApplicationRecord
 
   # Whose leaving left `user` alone, for the notice above the reply field (_alone)
   # and its mail: the newest entry after which the people of this conversation
-  # were not the ones they were (Conversations::Timeline::AUDIENCE_EVENTS), when
-  # that entry is somebody leaving (LEAVING_EVENTS) and nothing that writes no
+  # were not the ones they were (ConversationPost::SystemEvents::AUDIENCE), when
+  # that entry is somebody leaving (LEAVING) and nothing that writes no
   # entry can have kept `user` company after it: no other participant row
   # stands (a deactivated member keeps theirs, and when the deactivation came is
   # not known), and no invitation into it ran after that moment that somebody
@@ -343,9 +343,9 @@ class Conversation < ApplicationRecord
   # the participation of an erased account that Conversations::AloneSweepJob
   # ends without an entry. The entry then names somebody who did leave, earlier.
   def departure_that_left_alone(user)
-    entry = conversation_posts.where(kind: 'system', system_event: Conversations::Timeline::AUDIENCE_EVENTS)
+    entry = conversation_posts.where(kind: 'system', system_event: ConversationPost::SystemEvents::AUDIENCE)
                               .in_order.last
-    return nil unless entry && Conversations::Timeline::LEAVING_EVENTS.include?(entry.system_event)
+    return nil unless entry && ConversationPost::SystemEvents::LEAVING.include?(entry.system_event)
     return nil if conversation_participants.where.not(user_id: user.id).exists?
     return nil if invitation_after?(entry.created_at, user)
 

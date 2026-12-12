@@ -9,6 +9,15 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
 
   before { allow(OpenAI::Client).to receive(:new).and_return(fake_client) }
 
+  # An error of the HTTP client as its middleware raises it for an answer with this
+  # status: with the answer, which is what the provider reads (the status, never the
+  # class). Every call with every status through the real client:
+  # open_ai_provider_http_errors_spec.rb.
+  def http_client_error(status)
+    Faraday::Response::RaiseError::ClientErrorStatusesWithCustomExceptions
+      .fetch(status).new({ status: status, headers: {}, body: nil })
+  end
+
   describe '#default_chat_model' do
     it { expect(provider.default_chat_model).to eq('gpt-4o-mini') }
     it 'matches the constant (so renaming the constant only is caught)' do
@@ -47,7 +56,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
 
     it 'maps an auth failure so the caller can surface it (not a bare Faraday error)' do
       allow(fake_client).to receive(:models).and_return(double('models').tap do |m|
-        allow(m).to receive(:list).and_raise(Faraday::UnauthorizedError.new('401'))
+        allow(m).to receive(:list).and_raise(http_client_error(401))
       end)
       expect { provider.connectivity_check }.to raise_error(Lalabase::Llm::Provider::AuthError)
     end
@@ -114,7 +123,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
 
     it 'maps a rejected key to AuthError' do
       allow(fake_client).to receive(:models).and_return(double('models').tap do |m|
-        allow(m).to receive(:list).and_raise(Faraday::UnauthorizedError.new('401'))
+        allow(m).to receive(:list).and_raise(http_client_error(401))
       end)
 
       expect { provider.chat_models }.to raise_error(Lalabase::Llm::Provider::AuthError)
@@ -285,12 +294,12 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
     end
 
     it 'maps Faraday::UnauthorizedError → AuthError' do
-      allow(fake_client).to receive(:chat).and_raise(Faraday::UnauthorizedError.new('401'))
+      allow(fake_client).to receive(:chat).and_raise(http_client_error(401))
       expect { provider.chat(messages: messages) }.to raise_error(Lalabase::Llm::Provider::AuthError)
     end
 
     it 'maps Faraday::TooManyRequestsError → RateLimitError' do
-      allow(fake_client).to receive(:chat).and_raise(Faraday::TooManyRequestsError.new('429'))
+      allow(fake_client).to receive(:chat).and_raise(http_client_error(429))
       expect { provider.chat(messages: messages) }.to raise_error(Lalabase::Llm::Provider::RateLimitError)
     end
 
@@ -298,7 +307,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
     # model's output limit, prompt + max_tokens beyond its context): retrying
     # cannot help. It used to escape as a raw Faraday error.
     it 'maps Faraday::BadRequestError → RequestRefusedError' do
-      allow(fake_client).to receive(:chat).and_raise(Faraday::BadRequestError.new('400'))
+      allow(fake_client).to receive(:chat).and_raise(http_client_error(400))
       expect { provider.chat(messages: messages) }.to raise_error(Lalabase::Llm::Provider::RequestRefusedError)
     end
   end
@@ -398,12 +407,12 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
     end
 
     it 'maps Faraday::UnauthorizedError → AuthError' do
-      allow(fake_client).to receive(:chat).and_raise(Faraday::UnauthorizedError.new('401'))
+      allow(fake_client).to receive(:chat).and_raise(http_client_error(401))
       expect { provider.stream_chat(messages: messages) { |_| } }.to raise_error(Lalabase::Llm::Provider::AuthError)
     end
 
     it 'maps Faraday::BadRequestError → RequestRefusedError' do
-      allow(fake_client).to receive(:chat).and_raise(Faraday::BadRequestError.new('400'))
+      allow(fake_client).to receive(:chat).and_raise(http_client_error(400))
       expect { provider.stream_chat(messages: messages) { |_| } }
         .to raise_error(Lalabase::Llm::Provider::RequestRefusedError)
     end
@@ -492,7 +501,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
     end
 
     it 'maps Faraday::UnauthorizedError → AuthError' do
-      allow(fake_client).to receive(:embeddings).and_raise(Faraday::UnauthorizedError.new('401'))
+      allow(fake_client).to receive(:embeddings).and_raise(http_client_error(401))
       expect { provider.embed_batch(texts: ['x']) }.to raise_error(Lalabase::Llm::Provider::AuthError)
     end
 
@@ -500,7 +509,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
     # RateLimitError (retry path) instead of crashing the job on a raw
     # Faraday::TooManyRequestsError. #embed has the matching guard + test.
     it 'maps Faraday::TooManyRequestsError → RateLimitError' do
-      allow(fake_client).to receive(:embeddings).and_raise(Faraday::TooManyRequestsError.new('429'))
+      allow(fake_client).to receive(:embeddings).and_raise(http_client_error(429))
       expect { provider.embed_batch(texts: ['x']) }.to raise_error(Lalabase::Llm::Provider::RateLimitError)
     end
 
@@ -560,7 +569,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
     end
 
     it 'maps Faraday::UnauthorizedError → AuthError' do
-      allow(fake_client).to receive(:embeddings).and_raise(Faraday::UnauthorizedError.new('401'))
+      allow(fake_client).to receive(:embeddings).and_raise(http_client_error(401))
       expect { provider.embed(text: 'x') }.to raise_error(Lalabase::Llm::Provider::AuthError)
     end
 
@@ -568,7 +577,7 @@ RSpec.describe Lalabase::Llm::OpenAiProvider do
     # embed (RAG query embedding, SearchCodeSymbols) must surface as the typed
     # RateLimitError, not a raw Faraday::TooManyRequestsError.
     it 'maps Faraday::TooManyRequestsError → RateLimitError' do
-      allow(fake_client).to receive(:embeddings).and_raise(Faraday::TooManyRequestsError.new('429'))
+      allow(fake_client).to receive(:embeddings).and_raise(http_client_error(429))
       expect { provider.embed(text: 'x') }.to raise_error(Lalabase::Llm::Provider::RateLimitError)
     end
   end

@@ -1,5 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 import { asking, current, due, heard, leaves, lookedAt, readBooked, settled, verdict, watch, wrote } from "conversation_list_live"
+import { Unreachable, asPage, overTheNetwork } from "page_request"
 
 // Keeps the open list of the conversations current without a conversation
 // ever travelling on a stream. The count at "Nachrichten" follows a new
@@ -80,19 +81,6 @@ const READ = "conversation-read:read"
 const LIST = '[data-conversation-list-live-target~="list"]'
 const ROW = "[data-conversation-row]"
 
-// A request that failed on the network (fetch, or reading the body), as
-// opposed to an error of this controller's own code.
-class Unreachable extends Error {}
-
-async function overTheNetwork(step) {
-  try {
-    return await step()
-  } catch (error) {
-    if (error?.name === "AbortError") throw error
-    throw new Unreachable(String(error?.message || error), { cause: error })
-  }
-}
-
 export default class extends Controller {
   static targets = ["list"]
   static values = { url: String, messages: Number }
@@ -171,10 +159,7 @@ export default class extends Controller {
     // How the request ended (lib: settled), null for one that was aborted.
     let outcome = "broken"
     try {
-      const response = await overTheNetwork(() => fetch(this.urlValue, {
-        signal: request.abort.signal, credentials: "same-origin", redirect: "manual",
-        headers: { Accept: "text/html", "X-Requested-With": "XMLHttpRequest" }
-      }))
+      const response = await overTheNetwork(() => fetch(this.urlValue, asPage({ accept: "text/html", signal: request.abort.signal })))
       const what = verdict({ type: response.type, status: response.status, contentType: response.headers.get("Content-Type") })
       if (what !== "draw") {
         outcome = what

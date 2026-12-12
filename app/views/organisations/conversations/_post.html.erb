@@ -54,13 +54,13 @@
   <% if post.system? %>
     <%# A system entry holds a key and ids, never a sentence: the name is read
         now, so an erased account reads as unknown (ConversationPost). %>
-    <% if post.system_event == Conversations::JoinByInvitation::SYSTEM_EVENT %>
+    <% if post.system_event == ConversationPost::SystemEvents::INVITATION_ACCEPTED %>
       <p class="text-xs text-muted"><%= t('views.organisations.conversations.show.system_entries.invitation_accepted',
                                           name: viewer_display_name(post.subject_user)) %></p>
-    <% elsif post.system_event == ConversationParticipationRelease::SYSTEM_EVENT %>
+    <% elsif post.system_event == ConversationPost::SystemEvents::MEMBERSHIP_ENDED %>
       <p class="text-xs text-muted"><%= t('views.organisations.conversations.show.system_entries.membership_ended',
                                           name: viewer_display_name(post.subject_user)) %></p>
-    <% elsif post.system_event == Actors::DecideConversationSuccessor::SYSTEM_EVENT %>
+    <% elsif post.system_event == ConversationPost::SystemEvents::SUCCESSOR_JOINED %>
       <p class="text-xs text-muted"><%= t('views.organisations.conversations.show.system_entries.successor_joined',
                                           name: viewer_display_name(post.subject_user), proposer: viewer_display_name(post.second_user),
                                           actor: viewer_display_name(post.user)) %></p>

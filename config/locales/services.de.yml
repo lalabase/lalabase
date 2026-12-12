@@ -160,6 +160,14 @@ de:
     embedding_reprocessing:
       jobs_started: "%{count} Embedding-Jobs erfolgreich gestartet"
       quota_exhausted: "KI-Kontingent aufgebraucht — die Neuindexierung pausiert und wird nach Budget-Erhöhung oder Monatsreset fortgesetzt."
+    # What a page that every member reads says about an error of an AI provider
+    # (Lalabase::Llm::Provider.error_for_readers): the tooltip of a failed indexing at a
+    # note or a meeting, the status of a repository index, its history and its mail. With
+    # the status where the provider answered; the provider's own words stay in the log.
+    llm:
+      error_for_readers:
+        answered: "Der KI-Anbieter hat die Anfrage nicht erfüllt (HTTP %{status})."
+        failed: "Die Anfrage an die KI ist fehlgeschlagen. Der Grund steht im Protokoll des Servers."
     summary_processing:
       ai_unavailable: "AI-Service nicht verfügbar"
       summary_error: "Fehler beim Erstellen der Zusammenfassung"

@@ -340,11 +340,20 @@ module Lalabase
 
       # Vendor SDK error → our canonical provider error. One place so a new SDK
       # call only needs `rescue ... => e; raise mapped_error(e)` and can't
-      # silently diverge the mapping. Unrecognised errors propagate unchanged.
+      # silently diverge the mapping. The error carries the status of the answer
+      # it was made from (#answered_status) and the SDK's message, which names the
+      # status, the sentence and the id of the request, as the one line every provider
+      # hands on (Provider#one_line): the SDK puts a body that is no JSON into it
+      # whole, and a page of a gateway is larger than the cookie a flash lives in.
       def mapped_error(error)
+        mapped = mapped_error_class(error)
+        mapped ? mapped.new(one_line(error.message), http_status: answered_status(error)) : error
+      end
+
+      def mapped_error_class(error)
         case error
-        when Anthropic::Errors::AuthenticationError then AuthError.new(error.message)
-        when Anthropic::Errors::RateLimitError      then RateLimitError.new(error.message)
+        when Anthropic::Errors::AuthenticationError then AuthError
+        when Anthropic::Errors::RateLimitError      then RateLimitError
         # 400/403/404/422: the request arrived and was refused. Measured on prod
         # 2026-08-06 with an exhausted prepaid balance — Anthropic answers 400 with a
         # message naming exactly what to do, and every one of these classes used to
@@ -353,14 +362,28 @@ module Lalabase
         when Anthropic::Errors::BadRequestError,
              Anthropic::Errors::PermissionDeniedError,
              Anthropic::Errors::NotFoundError,
-             Anthropic::Errors::UnprocessableEntityError then RequestRefusedError.new(error.message)
+             Anthropic::Errors::UnprocessableEntityError then RequestRefusedError
         # Transport and 5xx: genuinely transient, and the caller's copy for them
         # ("try again later") is honest. Mapped for the same reason as the group
         # above — unmapped they are indistinguishable from a bug in our own code.
         when Anthropic::Errors::APIConnectionError,
-             Anthropic::Errors::InternalServerError then Error.new(error.message)
-        else error
+             Anthropic::Errors::InternalServerError then Error
+        # Every other answer (402, 408, 409, 413 and the like, an error event inside
+        # a stream): by the table of all providers (Provider#http_error_class).
+        # Until 2026-12-12 these left as the SDK's error. That is no Provider::Error,
+        # so whatever stores or shows an error took its message, Anthropic's own
+        # words about the account of the access, for an error of our code
+        # (Provider.error_for_readers goes by the class). What is neither an answer
+        # nor a failed connection still passes as it came.
+        when Anthropic::Errors::APIStatusError then http_error_class(error.status.to_i)
         end
+      end
+
+      # The status a reader may be told: an error status. An error event inside a
+      # stream comes with the status of the stream, a 200, which says nothing.
+      def answered_status(error)
+        status = error.status if error.is_a?(Anthropic::Errors::APIStatusError)
+        status if status.to_i >= 400
       end
 
       # H2: normalise to canonical vocabulary so the Runner doesn't need to

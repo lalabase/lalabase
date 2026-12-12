@@ -452,6 +452,36 @@ Important:
    (since 2026-12-04): a row with `source` instead of a notification, never a body.
 3. User preference checks go through the User facades (`app/models/user/notification_settings.rb`,
    via `delegate` in `user.rb`) — hot path; do not change signatures without checking fanout.
+   **Two rules of the settings have one owner each** (since 2026-12-12):
+   * The ticket switches are ONE list, `User::NotificationSettings::TICKET_SWITCHES`. The
+     settings page shows them through `#ticket_switches`, its form is written through
+     `#update_ticket_switches` (on for the value of a ticked box, a switch left out is off),
+     and the admin's view of a person reads `#ticket_switches` too. A fifth switch is one
+     entry there, its predicate and its words in both languages: a label and a description
+     (`<switch>_desc`) for the settings page (`views/inbox.*.yml`), a label for the admin's
+     view (`views_extracted.*.yml`). Until then the four names stood in four places, and the
+     write asked a section that was no hash for its boxes (a 500). A slot that is no hash
+     (the column is free JSON) reads as no setting and is written over by the next save;
+     that holds for the slot of the conversations' mail as well (one reader, `#slot`).
+   * The order in which a row of `NotificationPreference` decides is
+     `NotificationPreference.deciding_row`: the item, its project, the organisation, the
+     person's row for every organisation (a bounce writes one), else the default, which is on
+     and never saved. Three readers hand it the rows they found: `.resolve_for` (one query
+     per person, event and channel), `FanoutService#resolve_preference_from_batch` (the rows
+     a run loaded for all recipients) and `.delivered_without_scope`, the table of the
+     settings. A new reader of preferences calls it and writes no order of its own; until
+     then each of the three wrote it out. Several rows on ONE level are possible (the
+     unique index takes a NULL for distinct, so two saves of one moment each insert a row
+     without an item): `NotificationPreference.written_last` picks the one, for the readers,
+     for the admin's view of a person, for the page behind the unsubscribe link and for the
+     write of the settings (`UpdatePreferencesService`, which the button of that page calls
+     for its one box), so a save changes the row the page shows. ⚠️ The schema still lets
+     such twins stand; an index that takes NULL for equal, with a cleanup of the rows there
+     are, is open. One writer does not go by it yet: the stop after a bounce (`EmailLog`)
+     switches off one row of the level and leaves its time. Guards:
+     `spec/models/notification_preference_order_spec.rb` (the three readers, the same
+     questions), `spec/models/user/notification_settings_spec.rb`,
+     `spec/requests/notification_unsubscribes_spec.rb`.
 4. Testing pitfall: `after_create_commit` fanout fires unreliably in request specs —
    test fanout behavior directly through the service, not indirectly through the callback.
 5. **Bulk state changes only through `Notification.bulk_transition!`**, never through a

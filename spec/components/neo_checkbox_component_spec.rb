@@ -25,8 +25,20 @@ RSpec.describe NeoCheckboxComponent, type: :component do
   it 'draws the box of the lists, visible on the page' do
     render_inline(described_class.new(name: name, label: label))
 
-    expect(box[:class].split).to include(*TimeSessionsHelper::TIME_LIST_CHECKBOX_CLASSES.split)
+    expect(box[:class].split).to include(*NeoCheckboxComponent::TICK_CLASSES.split)
     expect(box[:class].split).not_to include('sr-only')
+  end
+
+  # The box drawn by hand (inside a button, where no checkbox can stand) is the
+  # tick's twin: a change of the tick's size, corner or edge has to be made in
+  # both, and this example is what says so.
+  it 'draws the box by hand in the size, corner and edge of the tick' do
+    shared = %w[h-4 w-4 rounded border-2]
+    tick = described_class::TICK_CLASSES.split
+
+    expect(tick).to include(*shared, 'border-cream-400', 'text-ink')
+    expect(described_class::DRAWN_EMPTY_CLASSES.split).to include(*shared, 'border-cream-400')
+    expect(described_class::DRAWN_TICKED_CLASSES.split).to include(*shared, 'border-ink', 'bg-ink')
   end
 
   it 'sends 0 when it is off, through a hidden field of the same name before it' do

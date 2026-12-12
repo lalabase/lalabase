@@ -125,6 +125,38 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
       expect(named(mails.sole)).to contain_exactly(alone.id, marked.id)
     end
 
+    it 'stays in the organisation it was started for, also for a person who is alone in two' do
+      south = create(:organisation, name: 'Sued AG')
+      here = alone_in(ada, title: 'Hier')
+      in_org(south) { create(:membership, user: ada, organisation: south, role: create(:role, organisation: south)) }
+      there = conversation_with(ada, title: 'Dort', org: south)
+
+      mails = run_job
+
+      expect(named(mails.sole)).to eq([here.id])
+      expect(proposals(here).size).to eq(1)
+      expect(proposals(there)).to be_empty
+    end
+
+    # The read names its organisation by itself: the tenant the job sets around it is
+    # the second guard, not the only one.
+    it 'asks for the rows of one organisation, each person\'s together in the order of their conversations' do
+      dora = member('Dora', 'Dritte')
+      south = create(:organisation, name: 'Sued AG')
+      in_org(south) { create(:membership, user: ada, organisation: south, role: create(:role, organisation: south)) }
+      conversation_with(ada, title: 'Dort', org: south)
+      four = Array.new(4) { |i| conversation_with(ben, title: "Nr. #{i}") }.sort_by(&:id).reverse
+      in_org do
+        four.zip([ada, dora, ada, dora]).each { |each, user| create(:conversation_participant, conversation: each, user: user) }
+      end
+      set_active(ben, false)
+
+      rows = ActsAsTenant.without_tenant { ConversationAloneSpells.alone(organisation_id: organisation.id) }
+
+      expected = four.zip([ada, dora, ada, dora]).map { |each, user| [user.id, each.id] }.sort
+      expect(rows.map { |row| [row.user_id, row.conversation_id] }).to eq(expected)
+    end
+
     it 'leaves out a conversation in which the candidate has a participant row' do
       own = alone_in(cleo, title: 'Selbst allein')
       other = alone_in(ada, title: 'Andere')

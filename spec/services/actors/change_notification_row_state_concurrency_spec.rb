@@ -59,24 +59,6 @@ RSpec.describe Actors::ChangeNotificationRowState, 'concurrent actions on one ro
     updates.size
   end
 
-  def in_thread(pid: nil)
-    Thread.new do
-      Thread.current.report_on_exception = false # The example receives the worker's exception through Thread#value.
-      Prosopite.pause
-      ActiveRecord::Base.connection_pool.with_connection do
-        pid << ActiveRecord::Base.connection.select_value('SELECT pg_backend_pid()') if pid
-        yield
-      end
-    end
-  end
-
-  def wait_for_lock(pid)
-    sql = ActiveRecord::Base.sanitize_sql_array(
-      ["SELECT count(*) FROM pg_stat_activity WHERE pid = ? AND wait_event_type = 'Lock'", pid]
-    )
-    Timeout.timeout(10) { sleep 0.01 until ActiveRecord::Base.connection.select_value(sql).to_i.positive? }
-  end
-
   def state_of(notification)
     ActsAsTenant.without_tenant { Notification.where(id: notification.id).pick(:state) }
   end
@@ -85,8 +67,7 @@ RSpec.describe Actors::ChangeNotificationRowState, 'concurrent actions on one ro
   def race(notification, second:, bundle: false, &first)
     held = Queue.new
     release = Queue.new
-    pid = Queue.new
-    holder = in_thread do
+    holder, holder_pid = in_thread do
       Notification.transaction do
         first.call
         held << true
@@ -94,13 +75,12 @@ RSpec.describe Actors::ChangeNotificationRowState, 'concurrent actions on one ro
       end
     end
     Timeout.timeout(10) { held.pop }
-    waiter = in_thread(pid: pid) { change(notification, second, bundle: bundle) }
-    wait_for_lock(Timeout.timeout(10) { pid.pop })
+    waiter, waiter_pid = in_thread { change(notification, second, bundle: bundle) }
+    expect(waiting_for_lock?(waiter_pid)).to be(true)
     release << true
     Timeout.timeout(10) { [holder.value, waiter.value] }
   ensure
-    release&.push(true)
-    [holder, waiter].compact.each { |thread| thread.kill.join if thread.alive? }
+    stop([holder, waiter], [holder_pid, waiter_pid], release)
   end
 
   it 'keeps a row archived when mark_as_unread waited for an archive' do

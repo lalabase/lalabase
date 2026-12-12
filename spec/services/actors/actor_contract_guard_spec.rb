@@ -17,6 +17,10 @@ require 'rails_helper'
 #      BaseActor#with_error_mapping (Tier-1 template + Tier-2 #call route
 #      through it), or the tiers drift apart.
 #
+# A module that several actors include for the steps they share is no actor: it
+# stands in shared_modules with its reason, is read by the source checks (3 to 5)
+# like every file here, and owns no step of the template.
+#
 # A new actor that violates any of these turns this spec red. The three
 # source-pattern checks (3 + 4 + 5) are extracted into predicates and unit-tested
 # against synthetic input below, so a bypass (e.g. Current.user ||= ...) cannot
@@ -36,6 +40,19 @@ RSpec.describe 'Actor contract guard' do
        Actors::GenerateGroupCustomerDescriptions Actors::CreateSignup]
   end
 
+  # Not actors: modules the actors of one area include for the steps they share.
+  # The three source checks below still read their files. Such a module owns
+  # nothing BaseActor defines itself (#call, #perform, #record, and the private
+  # steps of the template: the error mapping, the jobs after the commit, the
+  # actor context) and adds no public method, so the template of BaseActor
+  # stays each actor's own. Every entry names its reason.
+  let(:shared_modules) do
+    # ConversationWrite: the lock of the conversation row, the question to
+    # ConversationPolicy under it, the refusal and the live signal, which ten
+    # actors each wrote out for themselves until 2026-12-12.
+    %w[Actors::ConversationWrite]
+  end
+
   def actor_files
     Dir[Rails.root.join('app/services/actors/*.rb')]
       .reject { |f| File.basename(f) == 'base_actor.rb' }
@@ -43,7 +60,9 @@ RSpec.describe 'Actor contract guard' do
   end
 
   def actor_classes
-    actor_files.map { |f| "Actors::#{File.basename(f, '.rb').camelize}".constantize }
+    actor_files.map { |f| "Actors::#{File.basename(f, '.rb').camelize}" }
+               .reject { |name| shared_modules.include?(name) }
+               .map(&:constantize)
   end
 
   # --- Source-pattern detectors (unit-tested in "detection logic" below) ------
@@ -137,6 +156,21 @@ RSpec.describe 'Actor contract guard' do
 
       expect(klass < Actors::BaseActor).to be(true), "#{name} is not an Actors::BaseActor subclass"
       expect(owner).to eq(Actors::BaseActor), "#{name} implements #perform — it is Tier-1, remove it"
+    end
+  end
+
+  it 'a shared module is a module some actor includes, and owns no step of the template' do
+    template = Actors::BaseActor.instance_methods(false) + Actors::BaseActor.private_instance_methods(false)
+
+    shared_modules.each do |name|
+      shared = name.constantize
+      owned = shared.instance_methods(false) + shared.private_instance_methods(false)
+
+      expect(shared).not_to be_a(Class), "#{name} is a class: an actor belongs to the checks above"
+      expect(template).to include(:call, :perform, :record, :with_error_mapping, :enqueue_jobs)
+      expect(owned & template).to be_empty, "#{name} owns a step of the actor template: #{(owned & template).inspect}"
+      expect(shared.public_instance_methods(false)).to be_empty, "#{name} adds a public method to its actors"
+      expect(actor_classes.select { |actor| actor.include?(shared) }).not_to be_empty, "no actor includes #{name}"
     end
   end
 

@@ -455,9 +455,18 @@ class EmbeddingProcessingService
     if record.respond_to?(:embedding_creation_error) && record.respond_to?(:embeddings_creation_flag)
       record.update_columns(
         embeddings_creation_flag: false,
-        embedding_creation_error: error.message
+        embedding_creation_error: stored_error_text(error)
       )
     end
     Rails.logger.error "Error creating embeddings for #{record.class.name} with ID #{record.id}: #{error.message}"
+  end
+
+  # ⚠️ The column is shown: a tooltip for every reader of a note or a meeting
+  # (notes/_note_show, meetings/_search_status). The message of a provider's error
+  # is not for them (Lalabase::Llm::Provider.error_for_readers says why and owns the
+  # sentence that stands there instead); the log line above keeps the words. An
+  # error that is none of a provider keeps its message.
+  def stored_error_text(error)
+    Lalabase::Llm::Provider.error_for_readers(error) || error.message
   end
 end

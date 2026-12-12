@@ -20,7 +20,7 @@ require 'rails_helper'
 #   links. Neither waits for what the other holds, so both commit.
 #
 # A run is held inside its transaction until the example releases it; the
-# other is watched in pg_stat_activity, never timed with a sleep.
+# other is watched by the pid of its backend (LockWaits), never timed with a sleep.
 RSpec.describe 'The end of a membership beside a write of a conversation', :ci_guard do
   self.use_transactional_tests = false
 
@@ -61,51 +61,12 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
                                 admin: User.find(admin.id))
   end
 
+  # A run under the tenant (LockWaits#in_thread) that has to succeed.
   def in_thread(name)
-    Thread.new do
-      Thread.current[:conversation_run] = name
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          result = yield
-          raise "#{name} failed: #{result.inspect}" unless result == true || result.try(:success?)
-        end
-      end
+    super(name, tenant: organisation) do
+      result = yield
+      raise "#{name} failed: #{result.inspect}" unless result == true || result.try(:success?)
     end
-  end
-
-  # Holds the run named `name` after `method` of `target` returned, inside its
-  # transaction, until `release` is fed.
-  def hold(target, method, name, ready, release)
-    allow(target).to receive(method).and_wrap_original do |original, **arguments, &block|
-      answer = original.call(**arguments, &block)
-      if Thread.current[:conversation_run] == name
-        ready << true
-        release.pop
-      end
-      answer
-    end
-  end
-
-  def waiting_query(timeout: 10)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      query = ActiveRecord::Base.connection.select_value(<<~SQL.squish)
-        SELECT query FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-        LIMIT 1
-      SQL
-      return query if query
-      return nil if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
-  def cancel_lock_waits
-    ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-      SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-    SQL
   end
 
   it 'waits for a reply that holds the conversation, and writes its entry behind the message' do
@@ -114,18 +75,17 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
     release = Queue.new
     hold(Notifications::ConversationNotifier, :call, :reply, ready, release)
 
-    reply = in_thread(:reply) do
+    reply, reply_pid = in_thread(:reply) do
       Actors::PostToConversation.call(conversation: Conversation.find(conversation.id), params: { body: 'Gleich fertig.' },
                                       current_user: creator)
     end
     Timeout.timeout(10) { ready.pop }
-    removal = in_thread(:remove) { removal_of(leaver).call }
+    removal, removal_pid = in_thread(:remove) { removal_of(leaver).call }
 
-    expect(waiting_query).to match(/\ASELECT "conversations"\.\S.* FROM "conversations" WHERE /)
+    expect(waiting_statement(removal_pid)).to match(/\ASELECT "conversations"\.\S.* FROM "conversations" WHERE /)
 
     release << true
-    [reply, removal].each { |thread| raise 'a run did not end' unless thread.join(20) }
-    [reply, removal].each(&:value)
+    values_of(reply, removal)
 
     posts = ConversationPost.where(conversation_id: conversation.id).in_order.pluck(:kind, :system_event)
     expect(posts).to eq([['message', nil], %w[system membership_ended]])
@@ -133,9 +93,7 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
       .to contain_exactly(creator.id, colleague.id)
     expect(Membership.where(user_id: leaver.id, organisation_id: organisation.id)).not_to exist
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [reply, removal].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([reply, removal], [reply_pid, removal_pid], release)
   end
 
   it 'lets "+ Person" remove the person while the removal holds their invitations, and both commit' do
@@ -146,22 +104,16 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
     ready = Queue.new
     release = Queue.new
     # The removal is held where it turns from the invitations to the conversations.
-    allow(ConversationParticipationRelease).to receive(:release).and_wrap_original do |original, **arguments|
-      if Thread.current[:conversation_run] == :remove
-        ready << true
-        release.pop
-      end
-      original.call(**arguments)
-    end
+    hold(ConversationParticipationRelease, :release, :remove, ready, release, before: true)
 
-    removal = in_thread(:remove) { removal_of(leaver).call }
+    removal, removal_pid = in_thread(:remove) { removal_of(leaver).call }
     Timeout.timeout(10) { ready.pop }
-    removing = in_thread(:participant) do
+    removing, removing_pid = in_thread(:participant) do
       Actors::RemoveConversationParticipant.call(conversation: Conversation.find(conversation.id),
                                                  person: User.find(leaver.id), current_user: User.find(creator.id))
     end
 
-    expect(removing.join(10)).to be_truthy, "\"+ Person\" waits on: #{waiting_query(timeout: 0).inspect}"
+    expect(removing.join(10)).to be_truthy, "\"+ Person\" waits on: #{waiting_statement(removing_pid, within: 0).inspect}"
     removing.value
     release << true
     raise 'the removal did not end' unless removal.join(20)
@@ -170,13 +122,11 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
     expect(ConversationParticipant.where(conversation_id: conversation.id).pluck(:user_id))
       .to contain_exactly(creator.id, admin.id)
     expect(ConversationPost.where(conversation_id: conversation.id, kind: 'system').pluck(:system_event))
-      .to eq([Actors::RemoveConversationParticipant::SYSTEM_EVENT])
+      .to eq([ConversationPost::SystemEvents::PARTICIPANT_REMOVED])
     expect(Invitation.where(id: invitation.id)).not_to exist
     expect(Membership.where(user_id: leaver.id, organisation_id: organisation.id)).not_to exist
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [removal, removing].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([removal, removing], [removal_pid, removing_pid], release)
   end
 
   # The admin adds: an account admin is offered every member (Conversations::Recipients).
@@ -186,12 +136,12 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
     release = Queue.new
     hold(Conversations::ReadLeftRow, :call, :add, ready, release)
 
-    add = in_thread(:add) do
+    add, add_pid = in_thread(:add) do
       Actors::AddConversationParticipant.call(conversation: Conversation.find(conversation.id), person: leaver.id,
                                               current_user: admin)
     end
     Timeout.timeout(10) { ready.pop }
-    removal = in_thread(:remove) { removal_of(leaver).call }
+    removal, removal_pid = in_thread(:remove) { removal_of(leaver).call }
     raise 'the removal did not end beside the add' unless removal.join(20)
 
     removal.value
@@ -211,8 +161,6 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
     expect(ConversationPost.where(conversation_id: conversation.id, system_event: 'membership_ended')
                            .pluck(:user_id, :subject_user_id)).to eq([[leaver.id, leaver.id]])
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [add, removal].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([add, removal], [add_pid, removal_pid], release)
   end
 end

@@ -113,12 +113,16 @@ RSpec.describe Actors::RemoveConversationParticipant, :ci_guard, type: :service 
     expect(NotificationSubscription.where(subscribable: conversation, user_id: leaver.id)).to be_empty
   end
 
+  # Behind an earlier message: a signal that named the position a page shows already
+  # would make no page ask, and the removed one would stay open.
   it 'signals the open pages after the commit, so a removed page leaves and the others redraw the people' do
+    message(by: colleague, at: start)
     allow(Conversations::LiveSignal).to receive(:call)
 
     remove(leaver)
 
-    entry = ConversationPost.where(conversation_id: conversation.id).sole
+    entry = ConversationPost.where(conversation_id: conversation.id, kind: 'system').sole
+    expect(entry.position).to eq(2)
     expect(Conversations::LiveSignal).to have_received(:call)
       .with(conversation_id: conversation.id, position: entry.position)
   end

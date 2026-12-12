@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { setImmediate } from "node:timers/promises"
 import * as rules from "../../../app/javascript/lib/conversation_list_live.js"
+import * as pageRequest from "../../../app/javascript/lib/page_request.js"
 
 const source = readFileSync(new URL("../../../app/javascript/controllers/conversation_list_live_controller.js", import.meta.url), "utf8")
   .replace(/^import .*\n/gm, "")
@@ -94,7 +95,7 @@ async function fixture({ messages = 0, rows = ["a"], told = true } = {}) {
     Turbo: { visit: (url, options) => visits.push({ url, options }) }
   })
   const Controller = runInNewContext(`${source}\nListLiveController`, {
-    Controller: class {}, ...rules, AbortController, Number, Boolean, String, Error, document, window, console,
+    Controller: class {}, ...rules, ...pageRequest, AbortController, Number, Boolean, String, Error, document, window, console,
     reportError: (error) => reported.push(error),
     setTimeout(callback, delay) { const timer = { callback, delay }; timers.push(timer); return timer },
     clearTimeout(timer) { if (timer) timer.cancelled = true },

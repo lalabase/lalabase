@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { setImmediate } from "node:timers/promises"
 import * as rules from "../../../app/javascript/lib/overview_refresh.js"
+import * as pageRequest from "../../../app/javascript/lib/page_request.js"
 
 const source = readFileSync(new URL("../../../app/javascript/controllers/overview_refresh_controller.js", import.meta.url), "utf8")
   .replace(/^import .*\n/gm, "")
@@ -95,7 +96,7 @@ function fixture({ stamp = OLD } = {}) {
     Turbo: { visit: (url, options) => visits.push({ url, options }) }
   })
   const Controller = runInNewContext(`${source}\nOverviewRefreshController`, {
-    Controller: class {}, ...rules, AbortController, Number, Boolean, String, Error, document, window, console,
+    Controller: class {}, ...rules, ...pageRequest, AbortController, Number, Boolean, String, Error, document, window, console,
     Date: { now: () => clock.now },
     CSS: { escape: (value) => value },
     reportError: (error) => reported.push(error),

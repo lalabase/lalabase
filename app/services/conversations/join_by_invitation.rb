@@ -12,9 +12,9 @@
 #
 # The person sees the whole history from here on (K13): reading is the
 # participant row and the membership, nothing counts from the moment of joining.
-# They start with nothing unread, as somebody added does
-# (Actors::AddConversationParticipant): their read mark stands at the entry
-# that says they joined.
+# They start with nothing unread, as somebody added does: the row, its read
+# mark at the entry that says they joined, and the entry are written by the one
+# step every way in takes (Conversations::BeginParticipation).
 #
 # Lock order: the actor holds the invitation row; this takes each conversation
 # row (FOR NO KEY UPDATE, in id order) before its participants, its post and
@@ -36,8 +36,6 @@
 # Entry point: call
 module Conversations
   class JoinByInvitation
-    SYSTEM_EVENT = 'invitation_accepted'
-
     def self.call(invitation:, user:)
       new(invitation: invitation, user: user).call
     end
@@ -66,19 +64,12 @@ module Conversations
     def join_invited_conversation(link)
       conversation = link.conversation
       return unless still_sent?(link)
-      return if conversation.conversation_participants.exists?(user_id: @user.id)
 
-      entry = conversation.conversation_posts.create!(
-        organisation: @invitation.organisation, user: @user, subject_user: @user, invitation: @invitation,
-        kind: 'system', system_event: SYSTEM_EVENT, origin: 'web'
+      entry = Conversations::BeginParticipation.call(
+        conversation: conversation, user: @user, author: @user, added_by_id: link.added_by_id,
+        invitation: @invitation, system_event: ConversationPost::SystemEvents::INVITATION_ACCEPTED
       )
-      conversation.advance_last_post_at!(entry)
-      conversation.conversation_participants.create!(
-        organisation: @invitation.organisation, user: @user, added_by_id: link.added_by_id,
-        last_read_position: entry.position
-      )
-      Conversations::ReadLeftRow.call(conversation: conversation, user: @user)
-      [conversation, entry.position]
+      [conversation, entry.position] if entry
     end
 
     # Whether the link still stands, asked after the lock of its conversation

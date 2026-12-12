@@ -9,8 +9,8 @@ require 'rails_helper'
 #
 # Two real database connections and committed data: a spy would only prove that the lock is
 # called. The first writer is held right after its cycle check, inside its transaction; the
-# second must then be seen WAITING on an advisory lock. Without the lock it would not wait,
-# and both writes would go through.
+# second must then be seen WAITING on an advisory lock, asked by the pid of its backend
+# (LockWaits). Without the lock it would not wait, and both writes would go through.
 RSpec.describe 'Concurrent ticket relations' do
   self.use_transactional_tests = false
 
@@ -36,57 +36,25 @@ RSpec.describe 'Concurrent ticket relations' do
     end
   end
 
-  def link_in_thread(source, target)
-    Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          Actors::CreateTicketRelation.call(ticket: source, other_ticket: target, kind: 'blocks', current_user: user)
-        end
-      end
+  def link_in_thread(name, source, target)
+    in_thread(name, tenant: organisation) do
+      Actors::CreateTicketRelation.call(ticket: source, other_ticket: target, kind: 'blocks', current_user: user)
     end
   end
 
-  # Holds the first caller of the cycle check after its answer, until `release` is fed.
-  def hold_first_cycle_check(ready, release)
-    calls = 0
-    mutex = Mutex.new
-    allow(Tickets::CycleCheck).to receive(:call).and_wrap_original do |original, **arguments|
-      answer = original.call(**arguments)
-      if mutex.synchronize { (calls += 1) == 1 }
-        ready << true
-        release.pop
-      end
-      answer
-    end
-  end
-
-  def waits_on_advisory_lock?(timeout: 3)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      waiting = ActiveRecord::Base.connection.select_value(<<~SQL.squish).to_i
-        SELECT count(*) FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND datname = current_database()
-      SQL
-      return true if waiting.positive?
-      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
+  # The first writer is held after the answer of its cycle check, until `release` is fed.
   def race(first_edge, second_edge)
     ready = Queue.new
     release = Queue.new
-    hold_first_cycle_check(ready, release)
-    first = link_in_thread(*first_edge)
+    hold(Tickets::CycleCheck, :call, :first, ready, release)
+    first, first_pid = link_in_thread(:first, *first_edge)
     Timeout.timeout(10) { ready.pop }
-    second = link_in_thread(*second_edge)
-    waited = waits_on_advisory_lock?
+    second, second_pid = link_in_thread(:second, *second_edge)
+    waited = waiting_lock_kind(second_pid) == 'advisory'
     release << true
     [waited, [first, second].map { |thread| thread.join(10)&.value }]
   ensure
-    release << true
-    [first, second].compact.each { |thread| thread.join(2) || thread.kill }
+    stop([first, second], [first_pid, second_pid], release)
   end
 
   def relation_pairs

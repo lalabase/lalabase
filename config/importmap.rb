@@ -64,6 +64,10 @@ pin 'conversation_list_live', to: 'lib/conversation_list_live.js'
 # When the open overview draws its widgets again (overview_refresh_controller): on a return after
 # a while, which answer to draw. Pure, node:test.
 pin 'overview_refresh', to: 'lib/overview_refresh.js'
+# A request an open page sends by itself (conversation_live_controller, conversation_list_live_controller,
+# overview_refresh_controller, conversation_read_controller): as a script, without following a
+# redirect, a failure on the way told apart from a bug of the page. Pure, node:test.
+pin 'page_request', to: 'lib/page_request.js'
 pin 'ticket_selection', to: 'lib/ticket_selection.js'
 pin 'ticket_bulk_draft', to: 'lib/ticket_bulk_draft.js'
 pin 'new_tag_name', to: 'lib/new_tag_name.js'

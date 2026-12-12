@@ -864,6 +864,8 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       get all_conversations_path, params: { locale: 'de' }
 
       expect(level_rows).to eq(['Übersicht', 'Alle Mitteilungen', 'Alle Nachrichten', 'Personen'])
+      # Drawn for the eye as well as said to a screen reader (below), at this one row.
+      expect(page.css('#all_inboxes_nav a.sidebar-row--active').pluck('href')).to eq([all_conversations_path])
       current = page.at_css('#all_inboxes_nav a[aria-current="page"]')
       expect(current.text.strip).to eq('Alle Nachrichten')
       expect(current['href']).to eq(all_conversations_path)

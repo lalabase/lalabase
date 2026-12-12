@@ -220,6 +220,222 @@ RSpec.describe Lalabase::Llm::Provider do
     end
   end
 
+  # The one table every provider that reads an HTTP status itself goes by (the
+  # OpenAI family, Vertex). One example per status, against the classes written out
+  # in spec/support/llm_http_statuses.rb: each copy a caller shows hangs on one of
+  # them (key rejected, later, refused), so a status that moves turns a line red.
+  describe 'the error of an HTTP status (#http_status_error)', :ci_guard do
+    # A provider with a name: the base class itself has none.
+    let(:named_provider) { stub_const('Lalabase::Llm::BaseProvider', Class.new(described_class)) }
+
+    def error_for(status, body = nil, **options)
+      named_provider.new(api_key: 'k', **options).send(:http_status_error, status, body)
+    end
+
+    LlmHttpStatuses.table.each do |status, error_class|
+      it "reads HTTP #{status} as #{error_class.name.demodulize}" do
+        error = error_for(status, { 'error' => { 'message' => 'the words' } })
+
+        expect(error.class).to eq(error_class)
+        expect(error.message).to eq(LlmHttpStatuses.message('base', status, 'the words'))
+      end
+    end
+
+    it 'reads a 4xx nobody listed as refused, up to the last one: the request arrived and was not taken' do
+      expect([error_for(418), error_for(451), error_for(499)].map(&:class).uniq)
+        .to eq([described_class::RequestRefusedError])
+    end
+
+    it 'reads everything that is no 4xx as the provider failing, also a status outside the error range' do
+      expect([error_for(302), error_for(399), error_for(599), error_for(0), error_for(nil)].map(&:class).uniq)
+        .to eq([described_class::Error])
+    end
+
+    it 'takes the status as a number or as text' do
+      expect(error_for('401').class).to eq(described_class::AuthError)
+    end
+
+    it 'names the provider, by the name it is shown under' do
+      expect(error_for(404, nil, provider_name: 'Mistral EU').message).to start_with('Mistral EU HTTP 404')
+    end
+
+    # A caller that must not log the provider's words (the request it answers
+    # carries somebody's text) logs the class and this.
+    it 'keeps the status at the error' do
+      statuses = LlmHttpStatuses.table.keys
+
+      expect(statuses.map { |status| error_for(status).http_status }).to eq(statuses)
+      expect(error_for('404').http_status).to eq(404)
+      expect(described_class::Error.new('made by hand').http_status).to be_nil
+      expect(described_class::TruncatedError.new('cut short', result: {}).http_status).to be_nil
+    end
+
+    describe '.error_kind' do
+      it 'names the class and the status of an error made from an answer, and none of its words' do
+        error = error_for(404, { 'error' => { 'message' => 'the words' } })
+
+        expect(described_class.error_kind(error)).to eq('Lalabase::Llm::Provider::RequestRefusedError (HTTP 404)')
+      end
+
+      it 'names the class alone of every other error' do
+        expect(described_class.error_kind(described_class::Error.new('the words'))).to eq('Lalabase::Llm::Provider::Error')
+        expect(described_class.error_kind(Faraday::TimeoutError.new('the words'))).to eq('Faraday::TimeoutError')
+      end
+    end
+
+    describe 'the words of the provider' do
+      {
+        'an error object with a message (OpenAI, Google)' => { 'error' => { 'message' => 'no such model' } },
+        'an error that is the sentence itself' => { 'error' => 'no such model' },
+        'a message at the top (Mistral, vLLM)' => { 'message' => 'no such model' },
+        'a detail at the top (FastAPI)' => { 'detail' => 'no such model' },
+        'a message at the top beside an error that holds no sentence' =>
+          { 'error' => { 'code' => 5 }, 'message' => 'no such model' },
+        'the same as text that was not parsed yet' => '{"error":{"message":"no such model"}}',
+        'a list that holds the error (a stream of Google)' => [{ 'error' => { 'message' => 'no such model' } }]
+      }.each do |shape, body|
+        it "are read from #{shape}" do
+          expect(error_for(404, body).message).to end_with('HTTP 404: no such model')
+        end
+      end
+
+      # A refused parameter comes as a list: FastAPI answers with it as the `detail`,
+      # Mistral with the same one level down, in its `message`. An entry names the field
+      # (`loc`) and what is wrong with it (`msg`), and repeats the value that was sent
+      # (`input`): that is the request, and it stays out of a message that is logged.
+      describe 'from the list of a validation' do
+        entries = [
+          { 'type' => 'less_than_equal', 'loc' => %w[body max_tokens], 'msg' => 'Input should be at most 4096',
+            'input' => 8000 },
+          { 'type' => 'string_type', 'loc' => ['body', 'messages', 0, 'content'], 'msg' => 'Input should be a string',
+            'input' => 'what somebody wrote' }
+        ]
+
+        {
+          'a detail at the top (FastAPI)' => { 'detail' => entries },
+          'a detail in the message (Mistral)' => { 'object' => 'error', 'message' => { 'detail' => entries } },
+          'a detail in the error' => { 'error' => { 'detail' => entries } }
+        }.each do |shape, body|
+          it "name the fields and what is wrong with them, never the value: #{shape}" do
+            expect(error_for(422, body).message)
+              .to eq('base HTTP 422: body.max_tokens: Input should be at most 4096; ' \
+                     'body.messages.0.content: Input should be a string')
+          end
+        end
+
+        it 'are the sentence alone where an entry names no field, and nothing where it holds no sentence' do
+          expect(error_for(422, { 'detail' => [{ 'msg' => 'Extra inputs' }, { 'loc' => ['body'] }, 'text', nil] }).message)
+            .to eq('base HTTP 422: Extra inputs')
+          expect(error_for(422, { 'detail' => [{ 'loc' => ['body'], 'input' => 'what somebody wrote' }] }).message)
+            .to eq('base HTTP 422')
+        end
+
+        it 'are never taken from an endpoint a customer typed' do
+          expect(error_for(422, { 'detail' => entries }, uri_base: 'https://llm.example.com/v1').message)
+            .to eq('base HTTP 422')
+        end
+      end
+
+      it 'are the body itself when it is no JSON, cut' do
+        message = error_for(502, "<html>#{'x' * 500}</html>").message
+
+        expect(message).to start_with('base HTTP 502: <html>xxx')
+        expect(message.length).to be <= 'base HTTP 502: '.length + described_class::HTTP_ERROR_WORDS_LIMIT
+      end
+
+      it 'are cut when the provider writes a page of them: a sentence fits, a page does not' do
+        message = error_for(400, { 'error' => { 'message' => 'y' * 5000 } }).message
+
+        expect(message.length).to eq('base HTTP 400: '.length + described_class::HTTP_ERROR_WORDS_LIMIT)
+        expect(described_class::HTTP_ERROR_WORDS_LIMIT).to be_between(100, 300)
+      end
+
+      it 'are left out when there are none: no colon without a sentence' do
+        expect([nil, '', '   ', {}, { 'error' => {} }, { 'error' => { 'message' => nil } }, []]
+                 .map { |body| error_for(503, body).message }.uniq).to eq(['base HTTP 503'])
+      end
+
+      it 'are read without raising from a body of any shape' do
+        bodies = [42, true, [1, 2], [[]], { 'error' => 7 }, { 'error' => ['a'] }, { 'error' => { 'message' => { 'a' => 1 } } },
+                  "\xFF\xFE".dup.force_encoding('UTF-8')]
+
+        expect { bodies.each { |body| error_for(400, body).message } }.not_to raise_error
+      end
+
+      # The parser raises an encoding error, not a parse error, for text in an
+      # encoding it cannot convert (a gateway page that names UTF-7, UTF-16 cut in
+      # the middle of a character).
+      it 'are read without raising from text in an encoding the parser cannot convert' do
+        bodies = ['+AHs-'.dup.force_encoding('UTF-7'), "\xFF\xFE{".dup.force_encoding('UTF-16LE')]
+        bodies.each { |body| expect { JSON.parse(body) }.to raise_error(EncodingError) }
+
+        expect(bodies.map { |body| error_for(502, body).class }.uniq).to eq([described_class::Error])
+        expect(bodies.map { |body| error_for(502, body).message }).to all(start_with('base HTTP 502'))
+      end
+
+      # The message is a line of a log and the value of a column
+      # (embedding_creation_error): a line break in it writes a second log line in
+      # the provider's words, and PostgreSQL refuses a NUL.
+      it 'are one line without control characters, whatever the provider sent' do
+        # U+009B and U+0090 are C1 controls that no squish takes: only the class does.
+        sentence = "bad \u0000 input\r\nsecond line\twith\u0007a bell\u001b[31m and\u007Fa delete\u0085next" \
+                   "\u009B31mline\u0090end"
+
+        expect(error_for(400, { 'error' => { 'message' => sentence } }).message)
+          .to eq('base HTTP 400: bad input second line with a bell [31m and a delete next 31mline end')
+        expect(error_for(502, "a page\nof two lines\u0000").message).to eq('base HTTP 502: a page of two lines')
+      end
+
+      # Characters that draw nothing and change how a line reads: an override of
+      # the writing direction turns the rest of a log line around, a zero-width
+      # character hides inside a word. They are left out, not turned into a space.
+      it 'carry no character that only steers the display' do
+        sentence = "no acc\u200Bess \u202Eto ledom\u202C for \u2066you\u2069\uFEFF \u200Eand a soft\u00ADhyphen"
+
+        expect(error_for(403, { 'error' => { 'message' => sentence } }).message)
+          .to eq('base HTTP 403: no access to ledom for you and a softhyphen')
+      end
+
+      # A stream hands the wrapper the first piece of an answer only.
+      it 'are left out when the body is a piece of JSON that does not parse' do
+        pieces = ['{"error":{"message":', '[{"error"', '  {"error": {"mess']
+
+        expect(pieces.map { |body| error_for(404, body).message }.uniq).to eq(['base HTTP 404'])
+        expect(error_for(404, 'no JSON at all {').message).to eq('base HTTP 404: no JSON at all {')
+        expect(error_for(404, { 'error' => { 'message' => '[gpt-x] is no model of this account' } }).message)
+          .to eq('base HTTP 404: [gpt-x] is no model of this account')
+      end
+
+      # OpenAI answers a key it does not take with the key's first and last characters
+      # in its sentence. The error of a 401 is logged by every caller, and what it
+      # means needs no sentence: the key was not taken.
+      it 'are left out for a 401: what a provider writes about a key can quote the key' do
+        sentence = 'Incorrect API key provided: sk-proj-********abcd. You can find your API key at the dashboard.'
+
+        expect(error_for(401, { 'error' => { 'message' => sentence } }).message).to eq('base HTTP 401')
+        expect(error_for(403, { 'error' => { 'message' => 'the key may not use this region' } }).message)
+          .to eq('base HTTP 403: the key may not use this region')
+      end
+
+      # Provider#customer_endpoint?: the words of an endpoint somebody typed are not
+      # shown, and a message reaches pages (the flash of "ask the AI" prints it). So
+      # the error of such an endpoint carries the status and nothing the endpoint wrote.
+      it 'are never taken from an endpoint a customer typed' do
+        typed = error_for(404, { 'error' => { 'message' => 'what the endpoint wrote' } },
+                          uri_base: 'https://llm.example.com/v1')
+
+        expect(typed.message).to eq('base HTTP 404')
+      end
+
+      it "are taken from an operator's endpoint" do
+        operators = error_for(404, { 'error' => { 'message' => 'no such model' } },
+                              uri_base: 'https://llm.example.com/v1', operator_endpoint: true)
+
+        expect(operators.message).to eq('base HTTP 404: no such model')
+      end
+    end
+  end
+
   describe '#provider_name (instance delegation)' do
     # Catches the mutation: someone removes `delegate :provider_name, to: :class`
     # and the instance method silently returns nil or raises.
@@ -306,6 +522,49 @@ RSpec.describe Lalabase::Llm::Provider do
       sys, conv = helper.send(:split_system, [])
       expect(sys).to be_nil
       expect(conv).to eq([])
+    end
+  end
+
+  # What a page that every member reads says about an error of a provider. The
+  # message of such an error is for the log: it holds the provider's own sentence
+  # (which can name the account of an access the reader knows nothing of), the
+  # answer of a token endpoint, or the id of a credential.
+  describe '.error_for_readers' do
+    let(:words) { 'Rate limit reached in organization org-OPERATOR123 on tokens per min' }
+
+    it 'is a sentence of our own with the status for an error made from an answer' do
+      error = described_class::RateLimitError.new("openai HTTP 429: #{words}", http_status: 429)
+
+      %i[de en].each do |locale|
+        sentence = I18n.with_locale(locale) { described_class.error_for_readers(error) }
+
+        expect(sentence).to eq(I18n.t('services.llm.error_for_readers.answered', status: 429, locale: locale))
+        expect(sentence).to include('HTTP 429')
+        expect(sentence).not_to include('org-OPERATOR123')
+      end
+      expect(%i[de en].map { |locale| I18n.t('services.llm.error_for_readers.answered', status: 429, locale: locale) }.uniq.size)
+        .to eq(2)
+    end
+
+    it 'is a sentence without a number for an error of a provider that came without a status' do
+      errors = [
+        described_class::AuthError.new("google token mint failed: #{words}"),
+        described_class::Error.new("OpenAI returned empty content: #{words}"),
+        Lalabase::Llm::Factory::MissingCredentialError.new('No active credential configured for provider "openai"')
+      ]
+
+      %i[de en].each do |locale|
+        sentences = I18n.with_locale(locale) { errors.map { |error| described_class.error_for_readers(error) } }
+
+        expect(sentences.uniq).to eq([I18n.t('services.llm.error_for_readers.failed', locale: locale)])
+        expect(sentences.join).not_to match(/org-OPERATOR123|credential|token mint|HTTP/)
+      end
+      expect(%i[de en].map { |locale| I18n.t('services.llm.error_for_readers.failed', locale: locale) }.uniq.size).to eq(2)
+    end
+
+    it 'is nil for an error that is none of a provider: the caller keeps its own text' do
+      expect([StandardError.new('boom'), Faraday::ConnectionFailed.new('refused'), ActiveRecord::RecordInvalid.new]
+        .map { |error| described_class.error_for_readers(error) }).to eq([nil, nil, nil])
     end
   end
 end

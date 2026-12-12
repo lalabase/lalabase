@@ -147,21 +147,6 @@ module TimeSessionsHelper
     "#{date} #{subject || t('views.time_sessions.billing_status.without_subject')}"
   end
 
-  # The tick a reader puts on a booking, a row, or all of them. ONE string,
-  # because it sat byte-identical in five partials and drifted from the panel
-  # beside it: the list ticked in cobalt while the panel ticked in ink, so one
-  # screen showed two kinds of tick for one kind of act (user, 31.08.2026).
-  #
-  # The panel's own box is drawn by hand from two spans, because a radio styled
-  # as a box needs peer-checked siblings; it uses the same colours on purpose.
-  # F11, the multi-select box. The ring is focus-VISIBLE, not focus: a click
-  # gives a checkbox the focus too, and a black ring around the box somebody
-  # just clicked reads as an error, not as a position. Keyboard readers still
-  # get it, which is who it was ever for.
-  TIME_LIST_CHECKBOX_CLASSES =
-    'h-4 w-4 rounded border-2 border-cream-400 text-ink focus:outline-none ' \
-    'focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-0'
-
   # The route a booking answers under: the project-scoped one on a project's
   # list, the organisation-wide one on "Zeiten". One owner for a choice
   # that two desktop and two mobile call sites used to make by hand each.

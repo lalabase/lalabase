@@ -9,7 +9,7 @@ require 'rails_helper'
 # A run is held right after its first call of find_or_create_group has returned, inside the
 # transaction of OutboxEvent#process!, until the example releases it. Holding it inside the
 # call would measure a lock that is given back at the end of the call as if it were held. A
-# second run is then watched in pg_stat_activity, never timed with a sleep.
+# second run is then watched by the pid of its backend (LockWaits), never timed with a sleep.
 RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
   self.use_transactional_tests = false
 
@@ -57,12 +57,7 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
   end
 
   def run_in_thread(event, name)
-    Thread.new do
-      Thread.current[:group_lock_run] = name
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) { OutboxEvent.find(event.id).process! }
-      end
-    end
+    in_thread(name, tenant: organisation) { OutboxEvent.find(event.id).process! }
   end
 
   def advisory_locks_of_this_backend
@@ -82,7 +77,7 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
     calls = Hash.new(0)
     mutex = Mutex.new
     allow_any_instance_of(described_class).to receive(:find_or_create_group).and_wrap_original do |original, *args|
-      run = Thread.current[:group_lock_run]
+      run = current_run
       first = mutex.synchronize { (calls[run] += 1) == 1 }
       seen[:lock_timeout_before] = current_lock_timeout if run == :b && first
       answer = original.call(*args)
@@ -95,33 +90,6 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
     end
   end
 
-  # The wait event of the first other backend of this database seen waiting for a lock, or
-  # nil when none waits before the deadline.
-  def lock_wait_of_other_backends(timeout: 5)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      event = ActiveRecord::Base.connection.select_value(<<~SQL.squish)
-        SELECT wait_event FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-        LIMIT 1
-      SQL
-      return event if event
-      return nil if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
-  # Ends the statement of every other backend of this database that waits for a lock. Called
-  # in ensure, so a wait that never ends (a broken limit) fails its example instead of hanging
-  # the file and every truncate after it. A no-op when nothing waits.
-  def cancel_lock_waits
-    ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-      SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-    SQL
-  end
-
   def builder_params(activity, reader, ticket)
     { organisation: organisation, recipient: reader, actor: actor, notifiable: ticket,
       event_type: comment_event_type, channel: :in_app, priority: :normal, state: :queued, score: 50,
@@ -129,29 +97,26 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
   end
 
   # The builder called inside a transaction of its own connection, the way a caller other than
-  # the fanout would. `before` runs first in that transaction. Answers the thread; its value is
+  # the fanout would. `before` runs first in that transaction. Answers the thread and the pid of
+  # its backend; the value of the thread is
   # what the call raised (nil when it returned), lock_timeout before and after the call inside
   # the transaction, and the connection's own lock_timeout before the transaction and after its
   # commit (a pooled connection that kept the wait's limit would carry it to every later job).
   def builder_in_thread(activity, reader, ticket, before: nil)
-    Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          session_before = current_lock_timeout
-          result = Notification.transaction do
-            before&.call
-            before_call = current_lock_timeout
-            raised = begin
-              described_class.new(activity, reader).find_or_create_group(builder_params(activity, reader, ticket))
-              nil
-            rescue Notifications::LockFailedError => e
-              e.message
-            end
-            { raised: raised, before: before_call, after: current_lock_timeout }
-          end
-          result.merge(session_before: session_before, session_after: current_lock_timeout)
+    in_thread(tenant: organisation) do
+      session_before = current_lock_timeout
+      result = Notification.transaction do
+        before&.call
+        before_call = current_lock_timeout
+        raised = begin
+          described_class.new(activity, reader).find_or_create_group(builder_params(activity, reader, ticket))
+          nil
+        rescue Notifications::LockFailedError => e
+          e.message
         end
+        { raised: raised, before: before_call, after: current_lock_timeout }
       end
+      result.merge(session_before: session_before, session_after: current_lock_timeout)
     end
   end
 
@@ -161,18 +126,15 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
     ready = Queue.new
     release = Queue.new
     hold_first_write_of_a(ready, release, seen)
-    first = run_in_thread(first_event, :a)
+    first, first_pid = run_in_thread(first_event, :a)
     Timeout.timeout(10) { ready.pop }
-    second = run_in_thread(second_event, :b)
-    waited = lock_wait_of_other_backends
+    second, second_pid = run_in_thread(second_event, :b)
+    waited = waiting_lock_kind(second_pid)
     release << true
-    [first, second].each { |thread| raise 'a run did not end' unless thread.join(20) }
-    [first, second].each(&:value)
+    values_of(first, second)
     waited
   ensure
-    cancel_lock_waits
-    release&.push(true)
-    [first, second].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([first, second], [first_pid, second_pid], release)
   end
 
   # retry! clears error_message as it plans the next try, so the examples read the error a
@@ -251,7 +213,7 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       ready = Queue.new
       release = Queue.new
       hold_first_write_of_a(ready, release)
-      first = run_in_thread(first_event, :a)
+      first, first_pid = run_in_thread(first_event, :a)
       Timeout.timeout(10) { ready.pop }
 
       OutboxEvent.find(second_event.id).process!
@@ -266,9 +228,7 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       expect(first_event.reload).to have_attributes(retry_count: 0, error_message: nil)
       expect(first_event.processed_at).to be_present
     ensure
-      release << true if release
-      first&.join(2)
-      first&.kill if first&.alive?
+      stop([first], [first_pid], release)
     end
   end
 
@@ -357,9 +317,9 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       ready = Queue.new
       release = Queue.new
       hold_first_write_of_a(ready, release)
-      first = run_in_thread(first_event, :a)
+      first, first_pid = run_in_thread(first_event, :a)
       Timeout.timeout(10) { ready.pop }
-      second = run_in_thread(second_event, :b)
+      second, second_pid = run_in_thread(second_event, :b)
       raise 'the second run did not end' unless second.join(10)
 
       second.value
@@ -376,9 +336,7 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       expect(inbox_rows(ticket).pluck(:recipient_id, :group_count)).to match_array(readers.map { |reader| [reader.id, 1] })
       expect(inbox_rows(ticket).map { |row| row.payload['activity_id'] }.uniq).to eq([first_event.activity_id])
     ensure
-      cancel_lock_waits
-      release << true if release
-      [first, second].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([first, second], [first_pid, second_pid], release)
     end
 
     # A lock timeout aborts the transaction it happens in. The wait has a savepoint of its
@@ -393,10 +351,10 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       ready = Queue.new
       release = Queue.new
       hold_first_write_of_a(ready, release)
-      first = run_in_thread(first_event, :a)
+      first, first_pid = run_in_thread(first_event, :a)
       Timeout.timeout(10) { ready.pop }
 
-      caller = builder_in_thread(activity, readers.first, ticket)
+      caller, caller_pid = builder_in_thread(activity, readers.first, ticket)
       raise 'the waiting caller did not end' unless caller.join(10)
 
       result = caller.value
@@ -410,9 +368,7 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       processed_without_retry(first_event)
       expect(inbox_rows(ticket).pluck(:recipient_id, :group_count)).to eq([[readers.first.id, 1]])
     ensure
-      cancel_lock_waits
-      release << true if release
-      [first, caller].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([first, caller], [first_pid, caller_pid], release)
     end
   end
 
@@ -427,12 +383,12 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       ready = Queue.new
       release = Queue.new
       hold_first_write_of_a(ready, release)
-      first = run_in_thread(first_event, :a)
+      first, first_pid = run_in_thread(first_event, :a)
       Timeout.timeout(10) { ready.pop }
 
       own_limit = -> { ActiveRecord::Base.connection.execute("SET LOCAL lock_timeout = '1234ms'") }
-      caller = builder_in_thread(activity, readers.first, ticket, before: own_limit)
-      waited = lock_wait_of_other_backends
+      caller, caller_pid = builder_in_thread(activity, readers.first, ticket, before: own_limit)
+      waited = waiting_lock_kind(caller_pid)
       release << true
       raise 'the waiting caller did not end' unless caller.join(20) && first.join(20)
 
@@ -444,9 +400,7 @@ RSpec.describe Notifications::GroupKeyBuilder, 'group lock', :ci_guard do
       expect(result[:session_after]).to eq(result[:session_before])
       expect(inbox_rows(ticket).pluck(:recipient_id, :group_count)).to eq([[readers.first.id, 2]])
     ensure
-      cancel_lock_waits
-      release << true if release
-      [first, caller].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([first, caller], [first_pid, caller_pid], release)
     end
   end
 end

@@ -28,11 +28,7 @@ RSpec.describe 'Concurrent saved view updates' do
       release.pop
       original.call(conversion)
     end
-    worker = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) { first.call }
-      end
-    end
+    worker, worker_pid = in_thread(tenant: organisation) { first.call }
     Timeout.timeout(10) { ready.pop }
     expect do
       SmartFolder.transaction do
@@ -49,23 +45,7 @@ RSpec.describe 'Concurrent saved view updates' do
     expect(folder.reload.smart_folder_rule_groups.size).to eq(1)
     expect(JSON.parse(folder.smart_folder_rules.sole.value)).to eq(['Bert'])
   ensure
-    release << true if release
-    worker&.join(2)
-    worker&.kill if worker&.alive?
-  end
-
-  def in_thread(organisation, &block)
-    Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection { ActsAsTenant.with_tenant(organisation, &block) }
-    end
-  end
-
-  def wait_for_lock_waiter
-    Timeout.timeout(10) do
-      sleep 0.02 until ActiveRecord::Base.connection.select_value(
-        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"
-      ).to_i.positive?
-    end
+    stop([worker], [worker_pid], release)
   end
 
   it 'lets the later of two concurrent replacements win completely' do
@@ -83,19 +63,18 @@ RSpec.describe 'Concurrent saved view updates' do
       release.pop
       original.call(conversion)
     end
-    worker = in_thread(organisation) { first.call }
+    worker, worker_pid = in_thread(tenant: organisation) { first.call }
     Timeout.timeout(10) { ready.pop }
-    later = in_thread(organisation) do
+    later, later_pid = in_thread(tenant: organisation) do
       Actors::SaveSmartFolderFromFilters.call(**arguments, smart_folder: SmartFolder.find(folder.id), filter_params: { 'participant' => ['Bert'] })
     end
-    wait_for_lock_waiter
+    expect(waiting_for_lock?(later_pid)).to be(true)
     release << true
     expect(worker.value).to be_success
     expect(later.value).to be_success
     expect(folder.reload.smart_folder_rules.map { |rule| JSON.parse(rule.value) }).to eq([['Bert']])
   ensure
-    release << true if release
-    [worker, later].compact.each { |thread| thread.join(2) || thread.kill }
+    stop([worker, later], [worker_pid, later_pid], release)
   end
 
   it 'keeps an expert rule saved while a chip replacement waited for the lock' do
@@ -110,7 +89,7 @@ RSpec.describe 'Concurrent saved view updates' do
     release = Queue.new
     # The expert editor: it holds the row lock and turns the tree into one the
     # filter bar cannot show, then commits once the chip save is waiting.
-    editor = in_thread(organisation) do
+    editor, editor_pid = in_thread(tenant: organisation) do
       SmartFolder.find(folder.id).with_lock do
         SmartFolderRule.where(smart_folder_rule_group: folder.smart_folder_rule_groups)
                        .update_all(field: 'title', operator: 'contains', value: 'Expert only')
@@ -119,17 +98,16 @@ RSpec.describe 'Concurrent saved view updates' do
       end
     end
     Timeout.timeout(10) { ready.pop }
-    chips = in_thread(organisation) do
+    chips, chips_pid = in_thread(tenant: organisation) do
       Actors::SaveSmartFolderFromFilters.call(project: project, current_user: user, operator_params: {}, name: folder.name,
                                               smart_folder: SmartFolder.find(folder.id), filter_params: { 'participant' => ['Bert'] })
     end
-    wait_for_lock_waiter
+    expect(waiting_for_lock?(chips_pid)).to be(true)
     release << true
     editor.join(10)
     expect(chips.value).not_to be_success
     expect(folder.reload.smart_folder_rules.pluck(:field, :value)).to eq([['title', 'Expert only']])
   ensure
-    release << true if release
-    [editor, chips].compact.each { |thread| thread.join(2) || thread.kill }
+    stop([editor, chips], [editor_pid, chips_pid], release)
   end
 end

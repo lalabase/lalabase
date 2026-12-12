@@ -30,16 +30,9 @@ RSpec.describe 'Merging people during account erasure', :ci_guard, :real_transac
     Prosopite.resume
   end
 
-  def start_on_connection(&work)
-    started = Queue.new
-    thread = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do |connection|
-        started << connection.select_value('SELECT pg_backend_pid()')
-        work.call
-      end
-    end
-    @threads << thread
-    [thread, Timeout.timeout(10) { started.pop }]
+  # A run on a connection of its own (LockWaits#in_thread), ended by the after hook.
+  def start_on_connection(&)
+    in_thread(&).tap { |thread, _pid| @threads << thread }
   end
 
   def pause_after(object, method)
@@ -56,13 +49,7 @@ RSpec.describe 'Merging people during account erasure', :ci_guard, :real_transac
   end
 
   def wait_for_lock(pid)
-    Timeout.timeout(10) do
-      loop do
-        break if ActiveRecord::Base.connection.select_value("SELECT cardinality(pg_blocking_pids(#{Integer(pid)}))").positive?
-
-        sleep 0.01
-      end
-    end
+    expect(waiting_for_lock?(pid)).to be(true)
   end
 
   def result_of(thread)

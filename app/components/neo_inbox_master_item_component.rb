@@ -114,9 +114,9 @@ class NeoInboxMasterItemComponent < ViewComponent::Base
 
   # What the row is titled with: the subject's own name (the ticket's title, the
   # project's name). A row that stands for ONE event on a project whose object
-  # has a title (a new note, a new document, a meeting) shows that title, from
-  # the payload; a bundle of events keeps the project's name, it is about several
-  # things.
+  # has a title (a new note, a new document, a meeting, a ticket created in the
+  # project or moved in or out) shows that title, from the payload; a bundle of
+  # events keeps the project's name, it is about several things.
   def notifiable_title
     return activity_line.object_title.presence || subject_title if single_event?
 

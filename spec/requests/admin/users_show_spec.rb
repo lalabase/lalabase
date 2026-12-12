@@ -43,6 +43,62 @@ RSpec.describe 'Admin::Users#show', type: :request do
     expect(links).to eq('nora?bcc=x@example.com' => 'mailto:nora%3Fbcc%3Dx@example.com')
   end
 
+  # The ticket switches of the person, as their own settings show them
+  # (User::NotificationSettings#ticket_switches): the four of the list, a switch
+  # nobody set is on. The page kept a list and a rule of its own until 2026-12-12.
+  it 'shows every ticket switch of the person with its state' do
+    user = create(:user, preferences: { 'ticket_notifications' => { 'on_comment' => false, 'on_status_change' => true } })
+    scope = 'views.admin.users.notification_settings'
+    on = I18n.t("#{scope}.on")
+    off = I18n.t("#{scope}.off")
+
+    get admin_user_path(user)
+
+    expect(response).to have_http_status(:ok)
+    heading = Nokogiri::HTML(response.body).css('h4').find { |h4| h4.text.strip == I18n.t("#{scope}.ticket_notifications") }
+    rows = heading.parent.css('.grid > div').map { |row| row.css('span').map { |span| span.text.strip } }
+    expect(rows).to eq([[I18n.t("#{scope}.on_status_change"), on], [I18n.t("#{scope}.on_priority_change"), on],
+                        [I18n.t("#{scope}.on_comment"), off], [I18n.t("#{scope}.auto_follow_created"), on]])
+  end
+
+  # Two rows can stand for one event and channel of an organisation (the unique
+  # index takes a NULL for distinct). The settings of the person and every
+  # delivery go by the one written last (NotificationPreference.written_last);
+  # this page took the first the database handed out and could say "on" for a
+  # mail the person had switched off.
+  describe 'two rows of one event and channel' do
+    def event_cells(user, organisation, rows)
+      stored = rows.map do |one|
+        { user_id: user.id, organisation_id: organisation.id, event_type: 'mention', channel: 'email',
+          scope_type: nil, scope_id: nil, frequency: one[:enabled] ? 'immediate' : 'never',
+          created_at: 1.day.ago }.merge(one)
+      end
+      NotificationPreference.insert_all(stored)
+
+      get admin_user_path(user)
+
+      expect(response).to have_http_status(:ok)
+      heading = Nokogiri::HTML(response.body).css('h5').find { |h5| h5.text.strip == organisation.name }
+      heading.parent.parent.css('tbody tr').map { |row| row.css('td').drop(1).map { |cell| cell.text.strip } }
+    end
+
+    let(:scope) { 'views.admin.users.notification_settings' }
+
+    it 'shows the one written last, stored last' do
+      cells = event_cells(create(:user), create(:organisation),
+                          [{ enabled: true, updated_at: 1.hour.ago }, { enabled: false, updated_at: 1.minute.ago }])
+
+      expect(cells.map(&:last)).to eq([I18n.t("#{scope}.off")])
+    end
+
+    it 'shows the one written last, stored first' do
+      cells = event_cells(create(:user), create(:organisation),
+                          [{ enabled: true, updated_at: 1.minute.ago }, { enabled: false, updated_at: 1.hour.ago }])
+
+      expect(cells.map(&:last)).to eq([I18n.t("#{scope}.on")])
+    end
+  end
+
   # The core regression: before the fix this returned 404 (blank page) because
   # ::User.find applied the soft-delete default scope while Admin::User did not.
   it 'renders the detail page for a soft-deleted user instead of 404ing' do

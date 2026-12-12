@@ -102,12 +102,16 @@ RSpec.describe Actors::AddConversationParticipant, :ci_guard, type: :service do
     expect(Conversation.find(conversation.id).last_post_at).to eq(start + 5.minutes)
   end
 
+  # Behind an earlier message: a signal that named the position a page shows already
+  # would make no page ask for the entry.
   it 'signals the open pages after the commit with the position of the entry' do
+    message(by: creator, at: start)
     allow(Conversations::LiveSignal).to receive(:call)
 
     add(newcomer)
 
-    entry = ConversationPost.where(conversation_id: conversation.id).sole
+    entry = ConversationPost.where(conversation_id: conversation.id, kind: 'system').sole
+    expect(entry.position).to eq(2)
     expect(Conversations::LiveSignal).to have_received(:call)
       .with(conversation_id: conversation.id, position: entry.position)
   end

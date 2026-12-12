@@ -676,12 +676,11 @@ RSpec.describe 'API V1 Write Endpoints', :ci_guard, type: :request do
       [verb, route.path.spec.to_s.delete_suffix('(.:format)'), route.defaults[:controller]]
     end
 
-    # A conversation the user reads, in an organisation where conversations are on
-    # (API 1.18: the writes of the conversations). Built only for their routes.
+    # A conversation the user reads (API 1.18: the writes of the conversations). Built
+    # only for their routes.
     let(:conversation) do
       Prosopite.pause do
         ActsAsTenant.with_tenant(organisation) do
-          organisation.update!(conversations_enabled: true)
           role = Role.find_by(organisation_id: organisation.id, title: Role::ACCOUNT_ADMIN_TITLE) ||
                  create(:admin_role, organisation: organisation)
           author = create(:user)
@@ -718,7 +717,6 @@ RSpec.describe 'API V1 Write Endpoints', :ci_guard, type: :request do
     def request_conversation_start(verb, path_spec)
       recipient = Prosopite.pause do
         ActsAsTenant.with_tenant(organisation) do
-          organisation.update!(conversations_enabled: true)
           role = Role.find_by(organisation_id: organisation.id, title: Role::ACCOUNT_ADMIN_TITLE) ||
                  create(:admin_role, organisation: organisation)
           create(:user).tap { |admin| create(:membership, user: admin, organisation: organisation, role: role, active: true) }

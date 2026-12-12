@@ -9,7 +9,7 @@ require 'rails_helper'
 #
 # The doors are the table of invitation_acceptance_doors_spec.rb; a new door
 # joins both.
-RSpec.describe 'An invitation into a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'An invitation into a conversation', :ci_guard, type: :request do
   let(:organisation) { create(:organisation) }
   let(:inviter) { create(:user, first_name: 'Ida', last_name: 'Einladend') }
   let(:colleague) { create(:user) }
@@ -119,7 +119,7 @@ RSpec.describe 'An invitation into a conversation', :ci_guard, :conversations_on
           .to eq([{ 'system_event' => 'invitation_accepted', 'user_id' => invitee.id,
                     'subject_user_id' => invitee.id, 'invitation_id' => invitation.id }])
         expect(Conversations::LiveSignal).to have_received(:call)
-          .with(conversation_id: conversation.id, position: entries.first.position, organisation: organisation)
+          .with(conversation_id: conversation.id, position: entries.first.position)
       end
     end
   end

@@ -38,13 +38,6 @@ class NeoMobileNavComponent < ViewComponent::Base
     unread.messages_count
   end
 
-  # The dot at "Mehr" has a seat only where conversations are switched on in
-  # this organisation. There it stays in the page at zero, out of sight, so
-  # the live count has something to show.
-  def messages_dot?
-    organisation.present? && Conversations.enabled_in?(organisation)
-  end
-
   # What the link of a bar item carries beyond its address: the two items
   # with a number say it to a screen reader and follow it live.
   def link_options(item)
@@ -56,7 +49,7 @@ class NeoMobileNavComponent < ViewComponent::Base
   def spoken_label(key)
     case key
     when 'inbox' then helpers.navigation_notifications_label(unread_count)
-    when 'more' then (messages_count.positive? ? t('mobile.more_unread_messages') : t('mobile.more')) if messages_dot?
+    when 'more' then messages_count.positive? ? t('mobile.more_unread_messages') : t('mobile.more')
     end
   end
 
@@ -64,13 +57,14 @@ class NeoMobileNavComponent < ViewComponent::Base
     case key
     when 'inbox' then helpers.unread_count_listener_data(count: unread_count, zero: t('mobile.inbox'), one: t('mobile.inbox'),
                                                          other: t('mobile.inbox'))
-    when 'more' then messages_dot? ? more_listener_data : {}
+    when 'more' then more_listener_data
     else {}
     end
   end
 
   # No number in the words: the dot says that there is something, the row
-  # behind "Mehr" says how much.
+  # behind "Mehr" says how much. The dot stays in the page at zero, out of
+  # sight, so the live count has something to show.
   def more_listener_data
     helpers.unread_count_listener_data(count: messages_count, zero: t('mobile.more'), one: t('mobile.more_unread_messages'),
                                        other: t('mobile.more_unread_messages'), follows: 'messages', include_count: false)

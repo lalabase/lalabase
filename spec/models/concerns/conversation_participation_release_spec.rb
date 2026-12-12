@@ -12,7 +12,7 @@ require 'rails_helper'
 #        the person is invited back.
 # How:   each door by name; the rows, the entries and the signals counted.
 RSpec.describe 'ConversationParticipationRelease', :ci_guard, type: :model do
-  let(:organisation) { create(:organisation, name: 'Nord GmbH', conversations_enabled: true) }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:other_organisation) { create(:organisation, name: 'Sued GmbH') }
   let(:admin_role) { in_org { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) } }
   let(:member_role) { in_org { create(:role, organisation: organisation) } }
@@ -212,15 +212,19 @@ RSpec.describe 'ConversationParticipationRelease', :ci_guard, type: :model do
   end
 
   describe 'the live signal' do
+    # One of the two conversations holds a message already, so the two entries stand at
+    # different positions: each signal has to name its own.
     it 'goes out once per entry, after the outermost commit' do
+      in_org { create(:conversation_post, conversation: second, user: creator) }
       ActiveRecord::Base.transaction do
         releasing { membership_of(leaver).destroy! }
         expect(Conversations::LiveSignal).not_to have_received(:call)
       end
 
+      expect(entries.pluck(:conversation_id, :position)).to contain_exactly([first.id, 1], [second.id, 2])
       entries.each do |entry|
         expect(Conversations::LiveSignal).to have_received(:call)
-          .with(conversation_id: entry.conversation_id, position: entry.position, organisation: organisation)
+          .with(conversation_id: entry.conversation_id, position: entry.position)
       end
       expect(Conversations::LiveSignal).to have_received(:call).twice
     end

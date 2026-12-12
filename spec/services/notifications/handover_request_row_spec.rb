@@ -14,7 +14,7 @@ require 'rails_helper'
 #        conversation, the surfaces side by side: both inboxes, the count of the
 #        sidebar, the cockpit, the widget of the overview, the card a broadcast
 #        draws, the token inbox over REST and MCP, and the address of the row.
-RSpec.describe 'The inbox row of a request to hand over', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The inbox row of a request to hand over', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
   let(:member_role) { in_org { create(:role, organisation: organisation) } }
@@ -232,33 +232,39 @@ RSpec.describe 'The inbox row of a request to hand over', :ci_guard, :conversati
       follow_redirect!
       expect(response).to have_http_status(:ok)
     end
-
-    it 'where conversations are off: the row is a system message that leads to the start of the organisation' do
-      row = request_handover(ben)
-      switch_conversations(on: false)
-      sign_in ben
-
-      get organisation_notifications_path(organisation, state_filters: every_state)
-      expect(response).to have_http_status(:ok)
-      expect(meta_of(html, row)).to eq("Ada Admin #{I18n.t('views.organisations.notifications.event_short.system_message')}")
-      expect(response.body).not_to include(words)
-
-      get open_organisation_notification_path(organisation, row)
-      expect(response).to have_http_status(:see_other)
-      expect(URI(response.location).path).to eq(organisation_root_path(organisation_id: organisation.id))
-      expect(state_of(row)).to eq('read')
-      follow_redirect!
-      expect(response).to have_http_status(:ok)
-    end
   end
 
-  # Asked per row, on surfaces that may not preload the organisation: while the
-  # switch of the instance answers, the organisation of the row is not read.
-  it 'reads no organisation of the row while the switch of the instance is on' do
+  # Asked per row, on surfaces that may not preload the organisation: the row
+  # alone answers, and the organisation of the row is not read.
+  it 'tells a request by the row alone, without reading its organisation' do
     row = ActsAsTenant.without_tenant { Notification.find(request_handover(ben).id) }
 
-    expect(Conversations::HandoverRequest.on?(row)).to be true
+    expect(Conversations::HandoverRequest.row?(row)).to be true
     expect(row.association(:organisation)).not_to be_loaded
+  end
+
+  # The answer decides the words of the row and where it leads, on every surface. Each
+  # term of the row counts by itself: a row that differs in one of them is some other
+  # row, whatever else it shares with a request.
+  describe 'what is no request' do
+    let(:row) { ActsAsTenant.without_tenant { Notification.find(request_handover(ben).id) } }
+
+    {
+      'another event about the organisation' => { event_type: 'mention' },
+      'a system message about something else' => { notifiable_type: 'Project' },
+      'a system message that names another action' => { payload: { 'action' => 'maintenance' } },
+      'a system message that names no action' => { payload: {} },
+      'a system message without a payload' => { payload: nil },
+      'a payload that is a list' => { payload: [Conversations::HandoverRequest::ACTION] }
+    }.each do |label, change|
+      it label do
+        expect(Conversations::HandoverRequest.row?(row)).to be(true)
+
+        row.assign_attributes(change)
+
+        expect(Conversations::HandoverRequest.row?(row)).to be(false)
+      end
+    end
   end
 
   it 'sends no mail' do

@@ -167,7 +167,7 @@ module NavigationHelper
     'organisations' => { actions: %w[select new create], key: { 'select' => :overview } },
     'all_inboxes' => { actions: nil, key: :all_inboxes },
     # The conversations above the organisations (GET /conversations), a list of the level
-    # like the inbox, for a person with conversations in one of their organisations.
+    # like the inbox, from two active organisations on.
     'all_conversations' => { actions: nil, key: :all_conversations },
     # The people above the organisations (GET /people), a list of the level like the inbox.
     'all_people' => { actions: nil, key: :all_people },

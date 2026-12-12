@@ -21,7 +21,6 @@ RSpec.describe 'The open overview draws its widgets again', type: :system do
 
   before do
     Prosopite.pause
-    switch_conversations(on: false)
     ActsAsTenant.current_tenant = organisation
     make_token_owner_a_member(reader, organisation, projects: [project])
     make_token_owner_a_member(colleague, organisation, projects: [project])

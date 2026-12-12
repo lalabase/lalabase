@@ -18,7 +18,7 @@ require 'rails_helper'
 #   somebody who gets through. The model is stubbed at the routing seam, for the
 #   key of the translation only, and answers "[<language>] <text>". Every text
 #   and person here is invented.
-RSpec.describe 'Translating a message of a conversation for its reader', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'Translating a message of a conversation for its reader', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH', ai_enabled: true) }
   let(:other_organisation) { create(:organisation, name: 'Süd GmbH', ai_enabled: true) }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
@@ -566,40 +566,6 @@ RSpec.describe 'Translating a message of a conversation for its reader', :ci_gua
     it 'has the new word in both languages' do
       expect(sentence('components.translate.show_original', locale: :de)).to eq('Original zeigen')
       expect(sentence('components.translate.show_original', locale: :en)).to eq('Show original')
-    end
-  end
-
-  describe 'the switch of the conversations' do
-    it 'shuts the door with the others, for a reader as well' do
-      switch_conversations(on: false)
-      sign_in ben
-
-      translate
-
-      expect_not_found
-    end
-
-    # The route sees the person of the session alone; one it cannot see passes it,
-    # and the controller closes the door itself (ConversationsSwitch).
-    it 'shuts the door in the controller as well, for a person the route could not see' do
-      switch_conversations(on: false)
-      allow(ConversationsSwitch).to receive(:person_of).and_return(nil)
-      sign_in ben
-
-      translate
-
-      expect_not_found
-    end
-
-    it 'opens it where the organisation has its own switch on' do
-      switch_conversations(on: false)
-      organisation.update!(conversations_enabled: true)
-      sign_in ben
-
-      translate
-
-      expect(response).to have_http_status(:ok)
-      expect(answer).to eq('text' => german, 'language' => 'de')
     end
   end
 

@@ -3,8 +3,7 @@
 module Organisations
   # "+ Person" in the head of a conversation: the panel of who takes part, adding
   # a person (Actors::AddConversationParticipant), removing one
-  # (Actors::RemoveConversationParticipant). Behind the switch like the
-  # conversations themselves (ConversationsSwitch).
+  # (Actors::RemoveConversationParticipant).
   #
   # The conversation is found through the rule (policy_scope), so whoever does
   # not read it gets the 404 of a conversation that does not exist, and nobody
@@ -29,7 +28,6 @@ module Organisations
   # a change leads back to the conversation. That page is an opening too (a tab
   # of its own with a script): the answer draws the panel there again.
   class ConversationParticipantsController < BaseController
-    include ConversationsSwitch
     include ViewportSwitchable
     include ConversationHead
 

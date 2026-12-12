@@ -321,10 +321,8 @@ class Notification < ApplicationRecord
 
   # The two halves of inbox_unread, cut by the subject of a row: what people
   # wrote to the reader in a conversation (one row per conversation with
-  # something unread, however many posts it holds), and everything else. Rules
-  # of the data, so neither asks whether conversations are switched on: where
-  # they are off, an organisation has one place and one number. Which half
-  # counts where is decided in one place, Notifications::UnreadSplit.
+  # something unread, however many posts it holds), and everything else. Which
+  # half counts where is decided in one place, Notifications::UnreadSplit.
   scope :notifications_unread, lambda { |user, organisation|
     # IS DISTINCT FROM, the test .readable cuts by: both ask the same question of a row.
     inbox_unread(user, organisation).where(arel_table[:notifiable_type].is_distinct_from(CONVERSATION_TYPE))

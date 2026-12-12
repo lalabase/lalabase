@@ -16,7 +16,7 @@ require 'rails_helper'
 # How:   Ada, an account admin, writes with Gus, a member. Dora, a second account
 #        admin who takes no part, removes Gus through the door of the members
 #        page (RemoveMembershipService).
-RSpec.describe 'A conversation nobody else reads', :conversations_on, type: :system do
+RSpec.describe 'A conversation nobody else reads', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:member_role) { create(:role, organisation: organisation) }

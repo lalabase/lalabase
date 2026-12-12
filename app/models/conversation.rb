@@ -31,8 +31,7 @@
 # The rows are written by the actors of the conversations in app/services/actors
 # (start, post, read, add and remove a participant, mute, archive) and read by
 # the pages of
-# Organisations::ConversationsController, behind the switch of the conversations
-# (Conversations: the instance switch, else the organisation's own).
+# Organisations::ConversationsController.
 #
 # ⚠️ For whoever writes the first one: the model checks that a PARTICIPANT is an
 # active member of the organisation. It does not check the creator. The writer

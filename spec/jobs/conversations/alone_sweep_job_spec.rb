@@ -17,7 +17,7 @@ require 'rails_helper'
 RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:ada) { member('Ada', 'Autorin') }
   let(:ben) { member('Ben', 'Leser') }
   let(:conversation) { conversation_with(ada, ben, title: 'Angebot') }
@@ -25,7 +25,6 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
   around { |example| with_test_queue_adapter { example.run } }
 
   before do
-    switch_conversations(on: false)
     Prosopite.pause
     allow(Conversations::LiveSignal).to receive(:call)
   end
@@ -325,18 +324,7 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
   describe 'the organisations' do
     let(:south) { create(:organisation, name: 'Sued AG') }
 
-    it 'looks at no organisation in which conversations are off' do
-      eva = member('Eva', 'Ende', south)
-      ActsAsTenant.with_tenant(south) { create(:membership, user: ada, organisation: south, role: create(:role, organisation: south)) }
-      off = conversation_with(ada, eva, org: south)
-      set_active(eva, false, south)
-
-      expect(sweep).to be_empty
-      expect(row(off, ada).alone_notified_at).to be_nil
-    end
-
     it 'names every conversation of one organisation in one mail, one mail per organisation' do
-      south.update!(conversations_enabled: true)
       cara = member('Cara', 'Chefin')
       second = conversation_with(ada, cara, title: 'Zweite')
       conversation
@@ -352,6 +340,44 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
       expect(mails.map { |mail| [mail[:user], mail[:organisation]] }).to eq([[ada, organisation], [ada, south]])
       expect(named(mails.first)).to eq([conversation.id, second.id].sort)
       expect(named(mails.last)).to eq([third.id])
+    end
+  end
+
+  describe 'the batch of a run' do
+    def marked(conversations, user) = conversations.map { |each| row(each, user).alone_notified_at.present? }
+
+    it 'begins at most BATCH spells and the rest at the next run; and ends at most BATCH' do
+      stub_const("#{described_class}::BATCH", 2)
+      three = Array.new(3) { |i| conversation_with(ada, ben, title: "Nr. #{i}") }.sort_by(&:id)
+      set_active(ben, false)
+
+      expect(named(sweep.sole)).to eq(three.first(2).map(&:id))
+      expect(marked(three, ada)).to eq([true, true, false])
+      expect(named(sweep.sole)).to eq([three.last.id])
+      expect(marked(three, ada)).to all(be(true))
+
+      set_active(ben, true)
+      expect(sweep).to be_empty
+      expect(marked(three, ada).tally).to eq(true => 1, false => 2)
+      expect(sweep).to be_empty
+      expect(marked(three, ada)).to all(be(false))
+    end
+
+    # One mail per person and run: a batch that cut across two people would tell each
+    # of them in two mails, an hour apart.
+    it 'hands on the conversations of one person together, whatever conversations stand between them' do
+      stub_const("#{described_class}::BATCH", 2)
+      dora = member('Dora', 'Dritte')
+      four = Array.new(4) { |i| conversation_with(ben, title: "Nr. #{i}") }.sort_by(&:id)
+      of = { ada => four.values_at(0, 2), dora => four.values_at(1, 3) }
+      in_org { of.each { |user, theirs| theirs.each { |each| create(:conversation_participant, conversation: each, user: user) } } }
+      set_active(ben, false)
+
+      mails = Array.new(2) { sweep.sole }
+
+      expect(mails.map { |mail| [mail[:user], named(mail)] })
+        .to match_array(of.map { |user, theirs| [user, theirs.map(&:id)] })
+      expect(sweep).to be_empty
     end
   end
 
@@ -410,20 +436,18 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
   end
 
   describe 'participations whose membership is gone' do
-    it 'ends them with the entry of the end of a membership, also where conversations are off' do
-      south = create(:organisation, name: 'Sued AG')
-      eva = member('Eva', 'Ende', south)
-      ActsAsTenant.with_tenant(south) { create(:membership, user: ada, organisation: south, role: create(:role, organisation: south)) }
-      off = conversation_with(ada, eva, org: south)
-      Membership.where(user_id: eva.id, organisation_id: south.id).delete_all
+    it 'ends them with the entry of the end of a membership' do
+      eva = member('Eva', 'Ende')
+      left = conversation_with(ada, eva)
+      Membership.where(user_id: eva.id, organisation_id: organisation.id).delete_all
 
-      expect(sweep).to be_empty
+      sweep
 
-      expect(row(off, eva)).to be_nil
-      entry = ActsAsTenant.with_tenant(south) { ConversationPost.where(conversation_id: off.id, kind: 'system').sole }
+      expect(row(left, eva)).to be_nil
+      entry = in_org { ConversationPost.where(conversation_id: left.id, kind: 'system').sole }
       expect(entry).to have_attributes(system_event: ConversationParticipationRelease::SYSTEM_EVENT, user_id: eva.id,
                                        subject_user_id: eva.id)
-      expect(Conversations::LiveSignal).to have_received(:call).with(hash_including(conversation_id: off.id))
+      expect(Conversations::LiveSignal).to have_received(:call).with(hash_including(conversation_id: left.id))
     end
 
     it 'leaves the participations of somebody who is a member again' do
@@ -628,20 +652,6 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
       expect(stored.call).to eq(before)
     end
 
-    it 'asks no switch: marks and clears where conversations are off' do
-      south = create(:organisation, name: 'Sued AG')
-      eva = member('Eva', 'Ende', south)
-      off = conversation_with(eva, org: south)
-      set_active(eva, false, south)
-
-      sweep
-      expect(frozen_at(off)).to be_present
-
-      set_active(eva, true, south)
-      sweep
-      expect(frozen_at(off)).to be_nil
-    end
-
     it 'marks at most BATCH conversations a run, and the rest at the next; and clears at most BATCH' do
       stub_const("#{described_class}::BATCH", 2)
       three = Array.new(3) { |i| conversation_with(ada, title: "Nr. #{i}") }.sort_by(&:id)
@@ -800,7 +810,7 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
   # The reads only narrow; the job decides under the lock. A row they hand on wrongly is
   # handed on at every run and takes the place of another in the batch.
   describe 'the narrowing' do
-    def begun = ActsAsTenant.without_tenant { ConversationAloneSpells.begun(organisation_ids: [organisation.id], limit: 10) }
+    def begun = ActsAsTenant.without_tenant { ConversationAloneSpells.begun(limit: 10) }
 
     it 'hands on no row of somebody who does not read the conversation' do
       pair = conversation_with(ben, member('Cara', 'Chefin'), title: 'Beide weg')

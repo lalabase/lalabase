@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 module Organisations
-  # A reply in a conversation. Behind the switch like the conversations
-  # themselves (ConversationsSwitch).
+  # A reply in a conversation.
   #
   # The conversation is found through the rule (policy_scope), so a reply into a
   # conversation somebody does not read, or no longer reads, answers 404 and
@@ -15,7 +14,6 @@ module Organisations
   # position, the new post and whatever others wrote in the meantime, in the
   # order of the conversation, and a fresh reply field (#shown_after_reply).
   class ConversationPostsController < BaseController
-    include ConversationsSwitch
     include ViewportSwitchable
 
     # On the answer to a reply: the id of the post it wrote. The answer is one

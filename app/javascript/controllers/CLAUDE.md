@@ -1,4 +1,4 @@
-# Map: app/javascript/controllers (as of 2026-12-08)
+# Map: app/javascript/controllers (as of 2026-12-11)
 
 ~109 Stimulus controllers, deliberately kept FLAT: subdirectories would change every identifier through
 `eagerLoadControllersFrom` (`meetings/row_controller.js` →
@@ -82,7 +82,7 @@ Conventions:
   address: wide, the frame loads that one (`?settings=1`); narrow, the page. `inbox_settings_page`
   is the other half: that page leads a wide screen into the lane (a link from a mail), replacing
   its own entry.
-* `lane_draft_guard` (since 2026-12-01, on `.inbox-page` while conversations are switched on, and since
+* `lane_draft_guard` (since 2026-12-01, on `.inbox-page`, and since
   2026-12-04 on the list of conversations, `.conversations-page`, where a row is opened by `list_row`): asks
   (`window.confirm`, translated) while `#ticket_pane [data-lane-draft]` holds text, before anything
   replaces or shuts the lane: a click on a row, the "+" of the list, the ✕, a link to the current address
@@ -111,7 +111,7 @@ Conventions:
   visit it proposes fires `turbo:before-cache`, and `turbo_cache` empties every `*_display_frame`
   of the live page, the lane's included.
 * `inbox_row_refresh` (since 2026-12-01): on `conversation-read:read` from the conversation in the lane, the list
-  is drawn again. ⚠️ Since 2026-12-04 no inbox opens a conversation in its lane where conversations are on,
+  is drawn again. ⚠️ Since 2026-12-04 no inbox opens a conversation in its lane,
   so only a tab that was open before still sends it. In the organisation inbox one GET of the row's `row` address with the page's list
   state (`listActionAddress`): a stream that changes nothing and redraws what the 5 s timer redraws
   (the list, the count at "Ungelesen", the lane head). Above the organisations (no address) it
@@ -470,8 +470,8 @@ Similarly named controllers — analysis 2026-07-13 (AI DX slice 5), NOT duplica
   the page, nothing else: the head, the lane, a draft, its caret and its scroll position stay. The
   answer marks no row; `list-row` marks the open one from the address when it connects. It asks as
   a script and follows no redirect: 401 is no answer (nothing asked again until another number is
-  said or the server takes a reply), a redirect and a 404 (conversations switched off, the
-  organisation of a narrowed list gone) make the page leave (`leaves`; until 2026-12-05 a 404 only
+  said or the server takes a reply), a redirect and a 404 (the organisation of a narrowed list
+  gone) make the page leave (`leaves`; until 2026-12-05 a 404 only
   ended the asking and the rows stayed on screen);
   network, 408, 429 and 5xx are asked again with a growing pause; an error of its own code is
   passed to `reportError` and not asked again. One request at a time, a signal during one asks once

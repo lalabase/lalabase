@@ -14,7 +14,7 @@ require 'rails_helper'
 # How:   requests of signed-in people at desk and phone width and in the lane of
 #        the list above the organisations; every refusal stands beside a request
 #        that gets through.
-RSpec.describe 'A successor proposed for a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'A successor proposed for a conversation', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:second_organisation) { create(:organisation, name: 'Süd GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
@@ -278,7 +278,7 @@ RSpec.describe 'A successor proposed for a conversation', :ci_guard, :conversati
       expect([row.added_by_id, row.last_read_position]).to eq([ada.id, entry.position])
       expect(proposal_state(proposal)).to eq(['accepted', ada.id])
       expect(Conversations::LiveSignal).to have_received(:call).once
-                                                               .with(conversation_id: conversation.id, position: entry.position, organisation: organisation)
+                                                               .with(conversation_id: conversation.id, position: entry.position)
       expect(answered_notice(token).at_css('turbo-frame')['data-alone-state']).to eq('open')
 
       sign_in cleo
@@ -444,17 +444,6 @@ RSpec.describe 'A successor proposed for a conversation', :ci_guard, :conversati
         end
         expect(proposal_state(proposal)).to eq([nil, nil])
       end
-    end
-
-    it 'answers 404 where conversations are off' do
-      proposal = propose
-      switch_conversations(on: false)
-      sign_in ada
-      patch accept_organisation_conversation_successor_proposal_path(organisation, conversation, proposal),
-            params: { conversation_view: SecureRandom.hex(16) }, headers: stream_headers
-
-      expect(response).to have_http_status(:not_found)
-      expect(proposal_state(proposal)).to eq([nil, nil])
     end
   end
 

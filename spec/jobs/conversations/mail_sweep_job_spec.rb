@@ -11,7 +11,7 @@ require 'rails_helper'
 # How: the posts are written through the actor the page uses, the enqueue is made to fail
 #   where it fails in production, the jobs run from their serialized form at the time they
 #   were enqueued for, and the mail is read as delivered.
-RSpec.describe Conversations::MailSweepJob, :ci_guard, :conversations_on, type: :job do
+RSpec.describe Conversations::MailSweepJob, :ci_guard, type: :job do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation) }

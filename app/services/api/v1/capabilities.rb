@@ -105,7 +105,11 @@ module Api
       # slot of ActiveStorage.urls_expire_in; version stays while the picture does.
       # A field and no capability; null for a contact and without a picture. me.show
       # and the MCP tools carry none.
-      API_VERSION = '1.27.0'
+      # 1.27.1 answers conversations_enabled on organisations.list as true for every
+      # organisation: conversations are on in every one. The field stays, a value
+      # that no longer varies, and listed_elsewhere=exclude on notifications.list
+      # leaves out the rows about a conversation in every organisation.
+      API_VERSION = '1.27.1'
 
       # name => [verb, path as the router spells it]
       ENDPOINTS = {

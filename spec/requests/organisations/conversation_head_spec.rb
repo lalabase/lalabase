@@ -16,7 +16,7 @@ require 'rails_helper'
 #        * an answer draws the head into the opening that asked and no other.
 # How:   requests of signed-in people, each refusal beside the same request of
 #        somebody who gets through.
-RSpec.describe 'The head of a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The head of a conversation', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
@@ -128,17 +128,6 @@ RSpec.describe 'The head of a conversation', :ci_guard, :conversations_on, type:
           request.call
           expect(response).to have_http_status(:not_found), "#{door} answered #{response.status} for #{outsider.first_name}"
         end
-      end
-      expect(state).to eq(before_state)
-    end
-
-    it 'answers 404 at every door while conversations are switched off' do
-      switch_conversations(on: false)
-      before_state = state
-      doors.each do |door, request|
-        sign_in ben
-        request.call
-        expect(response).to have_http_status(:not_found), "#{door} answered #{response.status}"
       end
       expect(state).to eq(before_state)
     end
@@ -482,7 +471,7 @@ RSpec.describe 'The head of a conversation', :ci_guard, :conversations_on, type:
   end
 
   describe 'above the organisations' do
-    let(:south) { create(:organisation, :conversations_enabled, name: 'Süd GmbH') }
+    let(:south) { create(:organisation, name: 'Süd GmbH') }
 
     before do
       ActsAsTenant.with_tenant(south) do

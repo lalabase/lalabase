@@ -402,7 +402,7 @@ RSpec.describe Inbox::LaneKind do
 
   # A row about a conversation is known by its TYPE: nothing of the conversation is read to
   # answer it (a conversation is read through Conversation.visible_to alone, and the row's
-  # subject would load it past that rule), and only while conversations are switched on.
+  # subject would load it past that rule).
   describe 'a notification about a conversation' do
     let(:conversation_row) do
       conversation_notification_row(organisation: organisation, recipient: user, author: actor).first
@@ -412,7 +412,7 @@ RSpec.describe Inbox::LaneKind do
       Conversation.visible_to(user).find(row.notifiable_id)
     end
 
-    it 'answers a frame without a project, by the type alone and without reading a conversation', :conversations_on do
+    it 'answers a frame without a project, by the type alone and without reading a conversation' do
       row = Notification.find(conversation_row.id)
       expect(row.notifiable_type).to eq(Notification::CONVERSATION_TYPE)
 
@@ -430,7 +430,7 @@ RSpec.describe Inbox::LaneKind do
       expect(row.association(:notifiable)).not_to be_loaded
     end
 
-    it 'leads to the conversation it was handed through the rule, in the frame of the lane', :conversations_on do
+    it 'leads to the conversation it was handed through the rule, in the frame of the lane' do
       row = Notification.find(conversation_row.id)
       conversation = conversation_of(row)
       kind = described_class.for(row).resolve!(conversation)
@@ -441,19 +441,9 @@ RSpec.describe Inbox::LaneKind do
       expect(kind.organisation_id).to eq(organisation.id)
     end
 
-    it 'answers nil while conversations are switched off, as before' do
-      row = Notification.find(conversation_row.id)
-
-      switch_conversations(on: true)
-      expect(described_class.for(row)).to be_present
-      switch_conversations(on: false)
-      expect(described_class.for(row)).to be_nil
-    end
-
-    it 'builds the lane of a conversation without a row only for a conversation and only switched on' do
+    it 'builds the lane of a conversation without a row only for a conversation' do
       conversation = conversation_of(conversation_row)
 
-      switch_conversations(on: true)
       kind = described_class.for_conversation(conversation)
       expect(kind).to be_conversation
       expect(kind.notification).to be_nil
@@ -461,12 +451,9 @@ RSpec.describe Inbox::LaneKind do
       expect(kind.organisation_id).to eq(organisation.id)
       expect(kind.full_path).to eq("/org/#{organisation.id}/conversations/#{conversation.id}")
       expect(described_class.for_conversation(nil)).to be_nil
-
-      switch_conversations(on: false)
-      expect(described_class.for_conversation(conversation)).to be_nil
     end
 
-    it 'keeps the kinds of the registry as they were', :conversations_on do
+    it 'keeps the kinds of the registry as they were' do
       ticket = create(:ticket, project: project, organisation: organisation, title: 'Login bricht ab')
       row = create(:notification, recipient: user, organisation: organisation, project: project,
                                   notifiable: ticket, event_type: 'ticket_commented', channel: 'in_app')

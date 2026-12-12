@@ -19,7 +19,7 @@ require 'rails_helper'
 #        switched on (a double for env['warden'] cannot end a session), each
 #        refusal beside the same request of somebody who gets through; and the
 #        discriminators themselves on requests built like the browser's.
-RSpec.describe 'The refetch of the open list of conversations', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The refetch of the open list of conversations', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
@@ -423,18 +423,6 @@ RSpec.describe 'The refetch of the open list of conversations', :ci_guard, :conv
       # A request without a session counts by address.
       expect(counted.fetch('requests/ip')).to include(discriminator: '127.0.0.1')
       expect(counted).not_to have_key('conversation_live/user')
-    end
-
-    it 'answers 404 once conversations are switched off' do
-      sign_in ben
-      refetch
-      expect_list_alone(budget.id)
-
-      switch_conversations(on: false)
-      refetch
-
-      expect(response).to have_http_status(:not_found)
-      expect(response.body).not_to include('Budget-Giraffe')
     end
 
     # In front of every controller of an organisation: the way to the picker.

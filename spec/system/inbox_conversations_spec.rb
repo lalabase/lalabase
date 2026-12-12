@@ -18,7 +18,7 @@ require 'rails_helper'
 # What the list itself does (a row opens beside it, the count at "Nachrichten", the "+",
 # the question before another row replaces a draft) is spec/system/conversations_spec.rb,
 # "the list with its lane".
-RSpec.describe 'Conversations in the lane of the list of the conversations', :ci_guard, :conversations_on, type: :system, inbox_e2e: true do
+RSpec.describe 'Conversations in the lane of the list of the conversations', :ci_guard, type: :system, inbox_e2e: true do
   let(:organisation) { create(:organisation, name: 'Nordlicht GmbH') }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
   let(:ben) { create(:user, first_name: 'Ben', last_name: 'Leser') }

@@ -15,8 +15,8 @@ require 'rails_helper'
 # How:   the whole payload is read: the arguments of every job the broadcast
 #        enqueues, and what each job sends once it runs.
 RSpec.describe 'The unread counts of a live broadcast', :ci_guard do
-  let(:on) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
-  let(:off) { create(:organisation, name: 'Süd GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
+  let(:sued) { create(:organisation, name: 'Süd GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
 
@@ -95,19 +95,19 @@ RSpec.describe 'The unread counts of a live broadcast', :ci_guard do
     end
   end
 
-  describe 'where conversations are switched on' do
-    let!(:mix) { mix_in(on) }
+  describe 'the stream of the navigation' do
+    let!(:mix) { mix_in(nord) }
 
     it 'sends both numbers for a new row about a conversation, and nothing of the conversation' do
       row, conversation = mix[:conversations].last
 
-      wire = announce(row, on)
+      wire = announce(row, nord)
       stream, rendering = count_job(wire)
 
-      expect(stream).to eq(Notifications::Streams.badge(reader, on))
+      expect(stream).to eq(Notifications::Streams.badge(reader, nord))
       expect(rendering).to eq(partial: 'notifications/unread_count_streams', locals: { unread_count: 4, messages_count: 2 })
       expect(rendering[:locals].values).to all(be_an(Integer))
-      expect(sent_counts(wire, on)).to eq(bell: %w[4 4], chat: %w[2 2], data: %w[4 2])
+      expect(sent_counts(wire, nord)).to eq(bell: %w[4 4], chat: %w[2 2], data: %w[4 2])
       expect(wire[:text]).not_to include(row.id)
       mix[:conversations].map(&:last).each { |each_conversation| expect_nothing_of(each_conversation, wire) }
       expect(conversation.title).to be_present
@@ -116,29 +116,29 @@ RSpec.describe 'The unread counts of a live broadcast', :ci_guard do
     it 'sends the same two numbers for a row about a ticket' do
       row = mix[:tickets].first
 
-      wire = announce(row, on)
+      wire = announce(row, nord)
       _stream, rendering = count_job(wire)
 
       expect(rendering[:locals]).to eq(unread_count: 4, messages_count: 2)
-      expect(sent_counts(wire, on)).to eq(bell: %w[4 4], chat: %w[2 2], data: %w[4 2])
+      expect(sent_counts(wire, nord)).to eq(bell: %w[4 4], chat: %w[2 2], data: %w[4 2])
       expect(wire[:text]).not_to include(row.notifiable.title)
       mix[:conversations].map(&:last).each { |conversation| expect_nothing_of(conversation, wire) }
     end
 
     it 'sends them after an update as well' do
       row = mix[:tickets].first
-      in_org(on) { row.mark_as_read! }
+      in_org(nord) { row.mark_as_read! }
 
-      wire = on_the_wire { in_org(on) { Notifications::BroadcastService.new(row).broadcast_update } }
+      wire = on_the_wire { in_org(nord) { Notifications::BroadcastService.new(row).broadcast_update } }
 
       expect(count_job(wire).last[:locals]).to eq(unread_count: 3, messages_count: 2)
     end
 
     it 'takes the numbers a caller counted before and counts nothing itself' do
-      counted = in_org(on) { Notifications::UnreadSplit.call(user: reader, organisation: on) }
+      counted = in_org(nord) { Notifications::UnreadSplit.call(user: reader, organisation: nord) }
       expect(Notifications::UnreadSplit).not_to receive(:call)
 
-      wire = announce(mix[:tickets].first, on, precomputed_unread: counted)
+      wire = announce(mix[:tickets].first, nord, precomputed_unread: counted)
 
       expect(count_job(wire).last[:locals]).to eq(unread_count: 4, messages_count: 2)
     end
@@ -149,7 +149,7 @@ RSpec.describe 'The unread counts of a live broadcast', :ci_guard do
       reader.update!(language_preference: 'en')
       row, = mix[:conversations].first
 
-      wire = I18n.with_locale(:de) { announce(row, on) }
+      wire = I18n.with_locale(:de) { announce(row, nord) }
 
       contents = wire[:sent].map(&:last).grep(/nav_messages_count/).sole
       expect(contents).to include(I18n.t('navigation.messages_label', count: 2, locale: :en))
@@ -157,84 +157,83 @@ RSpec.describe 'The unread counts of a live broadcast', :ci_guard do
       expect(contents).not_to include(I18n.t('navigation.messages_label', count: 2, locale: :de))
       expect(contents).not_to include('Mitteilungen')
     end
-  end
 
-  describe 'where conversations are switched off' do
-    it 'sends everything as notifications and no message' do
-      mix = mix_in(off)
-      row, conversation = mix[:conversations].first
+    it 'sends both numbers in an organisation that never had conversations switched on as well, and nothing of the conversation' do
+      sued_mix = mix_in(sued)
+      row, conversation = sued_mix[:conversations].first
 
-      wire = announce(row, off)
+      wire = announce(row, sued)
 
-      expect(count_job(wire).last[:locals]).to eq(unread_count: 6, messages_count: 0)
-      expect(sent_counts(wire, off)).to eq(bell: %w[6 6], chat: %w[0 0], data: %w[6 0])
+      expect(count_job(wire).last[:locals]).to eq(unread_count: 4, messages_count: 2)
+      expect(sent_counts(wire, sued)).to eq(bell: %w[4 4], chat: %w[2 2], data: %w[4 2])
       expect_nothing_of(conversation, wire)
     end
   end
 
   # "Neue Mitteilungen" above the list of an organisation's inbox says that the
   # list has a row it does not show yet. A row about a conversation is no row
-  # of that list where conversations have a place of their own, so it raises
-  # no banner there. The two numbers are sent all the same.
+  # of that list (conversations have a place of their own), so it raises no
+  # banner. The two numbers are sent all the same.
   describe 'the banner above the list of the notifications' do
     def banners(wire, org)
       wire[:sent].select { |stream, _content| stream == Notifications::Streams.notifications(reader, org) }
                  .map(&:last).grep(/#{Notifications::BroadcastService::BANNER_ID}/o)
     end
 
-    it 'is not sent for a row about a conversation where conversations are on, and both numbers are' do
-      mix = mix_in(on)
+    it 'is not sent for a row about a conversation, and both numbers are' do
+      mix = mix_in(nord)
       row, = mix[:conversations].last
 
-      wire = announce(row, on)
+      wire = announce(row, nord)
 
       aggregate_failures do
-        expect(banners(wire, on)).to be_empty
-        expect(wire[:sent].map(&:first)).to eq([Notifications::Streams.badge(reader, on)])
+        expect(banners(wire, nord)).to be_empty
+        expect(wire[:sent].map(&:first)).to eq([Notifications::Streams.badge(reader, nord)])
         expect(count_job(wire).last[:locals]).to eq(unread_count: 4, messages_count: 2)
-        expect(sent_counts(wire, on)).to eq(bell: %w[4 4], chat: %w[2 2], data: %w[4 2])
+        expect(sent_counts(wire, nord)).to eq(bell: %w[4 4], chat: %w[2 2], data: %w[4 2])
       end
     end
 
-    it 'is sent for a row about a ticket where conversations are on' do
-      mix = mix_in(on)
+    it 'is sent for a row about a ticket' do
+      mix = mix_in(nord)
 
-      wire = announce(mix[:tickets].first, on)
+      wire = announce(mix[:tickets].first, nord)
 
       aggregate_failures do
-        expect(banners(wire, on).size).to eq(1)
-        expect(banners(wire, on).sole).to include(I18n.t('views.organisations.notifications.new_banner.text'))
+        expect(banners(wire, nord).size).to eq(1)
+        expect(banners(wire, nord).sole).to include(I18n.t('views.organisations.notifications.new_banner.text'))
         expect(count_job(wire).last[:locals]).to eq(unread_count: 4, messages_count: 2)
       end
     end
 
-    it 'is sent for a row about a conversation where conversations are off' do
-      mix = mix_in(off)
+    it 'is not sent for a row about a conversation in an organisation that never had conversations switched on either' do
+      mix = mix_in(sued)
       row, = mix[:conversations].last
 
-      wire = announce(row, off)
+      wire = announce(row, sued)
 
       aggregate_failures do
-        expect(banners(wire, off).size).to eq(1)
-        expect(count_job(wire).last[:locals]).to eq(unread_count: 6, messages_count: 0)
+        expect(banners(wire, sued)).to be_empty
+        expect(wire[:sent].map(&:first)).to eq([Notifications::Streams.badge(reader, sued)])
+        expect(count_job(wire).last[:locals]).to eq(unread_count: 4, messages_count: 2)
       end
     end
 
     # Which rows those are is one owner's answer (the guard of the conversations
     # holds that this file names none of their models).
     it 'asks the one owner of the rows listed elsewhere' do
-      mix = mix_in(on)
+      mix = mix_in(nord)
       row, = mix[:conversations].last
       expect(Inbox::ListedElsewhere).to receive(:row?).with(row).and_call_original
 
-      announce(row, on)
+      announce(row, nord)
     end
   end
 
   # The delivery of an event counts once per recipient and hands the numbers on.
   describe 'the numbers the fanout counts ahead (Notifications::FanoutService#batch_broadcast)' do
     it 'are the two numbers of each recipient' do
-      mix = mix_in(on)
+      mix = mix_in(nord)
       row = mix[:tickets].first
       handed = []
       allow(Notifications::BroadcastService).to receive(:new) do |notification, **options|
@@ -242,7 +241,7 @@ RSpec.describe 'The unread counts of a live broadcast', :ci_guard do
         instance_double(Notifications::BroadcastService, broadcast_creation: nil)
       end
 
-      in_org(on) { Notifications::FanoutService.allocate.send(:batch_broadcast, [row]) }
+      in_org(nord) { Notifications::FanoutService.allocate.send(:batch_broadcast, [row]) }
 
       expect(handed.map(&:first)).to eq([row.id])
       expect(handed.first.last.keys).to eq([:precomputed_unread])

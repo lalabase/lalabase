@@ -973,11 +973,13 @@ jobs:
           spec/requests/organisations/conversation_post_translations_spec.rb
           spec/system/conversation_message_translate_spec.rb
           spec/jobs/conversations/mail_job_spec.rb
+          spec/services/conversations/mail_gate_spec.rb
           spec/jobs/conversations/mail_sweep_job_spec.rb
           spec/jobs/conversations/alone_sweep_job_spec.rb
           spec/jobs/conversations/alone_sweep_job_concurrency_spec.rb
           spec/models/conversation_frozen_marks_spec.rb
           spec/requests/conversation_nobody_reads_spec.rb
+          spec/requests/conversations_always_on_spec.rb
           spec/jobs/email_delivery_job_concurrency_spec.rb
           spec/requests/notification_unsubscribes_spec.rb
           spec/requests/conversation_mail_setting_spec.rb

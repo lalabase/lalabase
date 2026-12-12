@@ -7,9 +7,7 @@
 #
 # The admin term stands here and never in ConversationPolicy: proposing reads
 # no conversation, and an admin learns nothing of the conversations from it,
-# not a count and not an outcome. Like ConversationPolicy it never asks the
-# switch: the doors that use it do (the route constraint and ConversationsSwitch,
-# the members page, the job).
+# not a count and not an outcome.
 class ConversationSuccessorProposalPolicy < ApplicationPolicy
   def create?
     organisation.present? && user.account_admin_in?(organisation)

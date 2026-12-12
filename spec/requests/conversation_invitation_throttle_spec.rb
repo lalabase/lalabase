@@ -12,7 +12,7 @@ require 'rails_helper'
 #        person mail thousands of addresses an hour from the instance's sender.
 # How:   the discriminator on requests built like the browser's, and the real middleware
 #        with Rack::Attack switched on for the limit itself.
-RSpec.describe 'The throttle bucket of conversation invitations', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The throttle bucket of conversation invitations', :ci_guard, type: :request do
   let(:person) { instance_double(User, id: 'user-1') }
   let(:start_path) { '/org/nord/conversations' }
   let(:resend_path) do

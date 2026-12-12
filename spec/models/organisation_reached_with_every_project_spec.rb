@@ -11,9 +11,9 @@ require 'rails_helper'
 #   answers the same and reads more than the token may cause. So the narrowing is one
 #   scope, chained to whatever relation the caller has, and it stands in the statement.
 RSpec.describe Organisation, '.reached_with_every_project', :ci_guard do
-  let(:whole) { create(:organisation, name: 'Ahorn Beispiel GmbH', conversations_enabled: true) }
-  let(:partly) { create(:organisation, name: 'Birke Muster AG', conversations_enabled: true) }
-  let(:unnamed) { create(:organisation, name: 'Kiefer Probe KG', conversations_enabled: true) }
+  let(:whole) { create(:organisation, name: 'Ahorn Beispiel GmbH') }
+  let(:partly) { create(:organisation, name: 'Birke Muster AG') }
+  let(:unnamed) { create(:organisation, name: 'Kiefer Probe KG') }
   let(:owner) { create(:user) }
   let(:project) { ActsAsTenant.with_tenant(partly) { create(:project, organisation: partly) } }
 
@@ -61,9 +61,8 @@ RSpec.describe Organisation, '.reached_with_every_project', :ci_guard do
 
   it 'keeps the conditions of the relation it is chained to' do
     both = reach_of(whole.id => nil, unnamed.id => nil)
-    unnamed.update!(conversations_enabled: false)
 
-    expect(owner.active_organisations.where(conversations_enabled: true).reached_with_every_project(both).pluck(:id))
+    expect(owner.active_organisations.where.not(name: 'Kiefer Probe KG').reached_with_every_project(both).pluck(:id))
       .to eq([whole.id])
 
     # A reach built by hand that still names an organisation its owner was deactivated

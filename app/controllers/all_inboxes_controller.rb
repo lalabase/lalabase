@@ -126,9 +126,8 @@ class AllInboxesController < ApplicationController
   #                         through the inbox reader (the person's own, within reach,
   #                         still visible); everything else is no row.
   #   ?conversation=<id>    a conversation the person reads, through the read rule
-  #                         (Conversations::Locate), if conversations are on in its
-  #                         organisation. The address names the id as the rule read it,
-  #                         never as sent.
+  #                         (Conversations::Locate). The address names the id as the
+  #                         rule read it, never as sent.
   #   ?new=conversation     #compose_door
   # An id the person does not read yields no address: the page answers as it does for an
   # id that names nothing.
@@ -148,8 +147,7 @@ class AllInboxesController < ApplicationController
 
   # Which list a door of this page leads to, for something found in `organisation`: the
   # list above the organisations (GET /conversations) for a person that page exists for,
-  # somebody with several organisations (conversations are on in the one the door
-  # found). A person with one organisation has nothing above it: the list of that
+  # somebody with several organisations. A person with one organisation has nothing above it: the list of that
   # organisation, as before the page above existed.
   def messages_door_in(organisation, **lane)
     messages_door_to(single_inbox_path ? organisation : ABOVE_ORGANISATIONS, **lane)
@@ -171,7 +169,7 @@ class AllInboxesController < ApplicationController
 
   # The lane alone: only the header of a frame load makes one. The live redraw
   # (a stream) carries ?notification= in its address too and stays a redraw.
-  # Switched on, ?conversation= and ?new=conversation name a lane as well
+  # ?conversation= and ?new=conversation name a lane as well
   # (InboxLane#inbox_lane_requested?), the missing one.
   def lane_request?
     turbo_frame_request_id == 'ticket_pane' && inbox_lane_requested?
@@ -317,8 +315,7 @@ class AllInboxesController < ApplicationController
   # address), loaded under the row's tenant like the head after a row action. A
   # conversation has no 5 s timer: its read asks the page for this redraw
   # (inbox-row-refresh:redraw), and here its head turns to "Als ungelesen". Another kind
-  # of row redraws its head through its own timer, and while conversations are switched
-  # off no row is a conversation: the redraw stays what it was.
+  # of row redraws its head through its own timer.
   def redrawn_conversation_head
     notification = params[:notification].presence &&
                    Notifications::InboxQuery.row(user: current_user, reach: reach, id: params[:notification])
@@ -339,9 +336,9 @@ class AllInboxesController < ApplicationController
   # must describe ONE snapshot: a row created and removed between these reads
   # must not leave a phantom row on screen carrying the original (current) stamp.
   #
-  # A row about a conversation is no row of this list in an organisation where
-  # conversations have a place of their own (Inbox::ListedElsewhere). The query
-  # names those organisations once per request (`listed_elsewhere`) for the seam
+  # A row about a conversation is no row of this list: it stands under the
+  # conversations (Inbox::ListedElsewhere). The query names the organisations
+  # of the reach once per request (`listed_elsewhere`) for the seam
   # of the list, and counts twice per organisation: `unread` (everything, for the
   # level rows of the sidebar) and `unread_listed` (what this list shows, for the
   # pill and the select of the organisations). The stamp leaves such rows out too.

@@ -7,15 +7,13 @@ require 'rails_helper'
 #        conversations with something unread for them), and the one place that
 #        says which rule counts where (Notifications::UnreadSplit).
 # Why:   a row about a conversation counted among the notifications, and the
-#        row of the messages had no number. The split holds only where
-#        conversations are switched on: switched off, an organisation has one
-#        place, and everything counts there as before.
-# How:   the same reader with the same mix of rows in an organisation that is
-#        on and in one that is off, side by side (the organisation's own
-#        switch, the variable of the instance unset).
+#        row of the messages had no number. The split holds in every
+#        organisation.
+# How:   the same reader with the same mix of rows in two organisations, side
+#        by side.
 RSpec.describe Notifications::UnreadSplit, :ci_guard do
-  let(:on) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
-  let(:off) { create(:organisation, name: 'Süd GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
+  let(:sued) { create(:organisation, name: 'Süd GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }
 
@@ -61,65 +59,50 @@ RSpec.describe Notifications::UnreadSplit, :ci_guard do
     in_org(org) { Notification.inbox_unread(user, org).count }
   end
 
-  describe 'where conversations are switched on' do
-    before { mix_in(on) }
+  describe 'in an organisation' do
+    before { mix_in(nord) }
 
     it 'counts the rows about tickets as notifications and one message per conversation with something unread' do
-      expect(split(on)).to have_attributes(notifications: 2, messages: 2, total: 4)
-      expect(inbox_unread(on)).to eq(4)
+      expect(split(nord)).to have_attributes(notifications: 2, messages: 2, total: 4)
+      expect(inbox_unread(nord)).to eq(4)
     end
 
     it 'counts a conversation once, however many posts its row holds' do
-      folded = in_org(on) { Notification.messages_unread(reader, on).pluck(:group_count) }
+      folded = in_org(nord) { Notification.messages_unread(reader, nord).pluck(:group_count) }
 
       expect(folded).to contain_exactly(1, 3)
-      expect(split(on).messages).to eq(2)
+      expect(split(nord).messages).to eq(2)
     end
 
     it 'hands out plain integers' do
-      counts = split(on)
+      counts = split(nord)
 
       expect([counts.notifications, counts.messages, counts.total]).to eq([2, 2, 4]).and all(be_an(Integer))
     end
 
     it 'counts no message once its row is read, and no notification once its row is archived' do
-      in_org(on) do
-        Notification.messages_unread(reader, on).first.update_columns(state: 'read', read_at: Time.current)
-        Notification.notifications_unread(reader, on).first.update_columns(state: 'archived', archived_at: Time.current)
+      in_org(nord) do
+        Notification.messages_unread(reader, nord).first.update_columns(state: 'read', read_at: Time.current)
+        Notification.notifications_unread(reader, nord).first.update_columns(state: 'archived', archived_at: Time.current)
       end
 
-      expect(split(on)).to have_attributes(notifications: 1, messages: 1, total: 2)
+      expect(split(nord)).to have_attributes(notifications: 1, messages: 1, total: 2)
     end
   end
 
-  describe 'where conversations are switched off' do
-    before { mix_in(off) }
+  it 'splits in every organisation of the same reader' do
+    mix_in(nord)
+    mix_in(sued)
 
-    it 'counts everything as a notification, as before, and no message' do
-      expect(split(off)).to have_attributes(notifications: 4, messages: 0, total: 4)
-      expect(inbox_unread(off)).to eq(4)
-    end
-
-    it 'splits once the instance switches conversations on for every organisation' do
-      switch_conversations(on: true)
-
-      expect(split(off)).to have_attributes(notifications: 2, messages: 2, total: 4)
-    end
+    expect(split(nord)).to have_attributes(notifications: 2, messages: 2)
+    expect(split(sued)).to have_attributes(notifications: 2, messages: 2)
   end
 
-  it 'answers each organisation by its own switch for the same reader' do
-    mix_in(on)
-    mix_in(off)
-
-    expect(split(on)).to have_attributes(notifications: 2, messages: 2)
-    expect(split(off)).to have_attributes(notifications: 4, messages: 0)
-  end
-
-  # The two halves are rules of the data: they ask no switch. Only the service
-  # decides which of them counts where.
+  # The two halves are rules of the data. Only the service decides which of
+  # them counts where.
   describe 'the two scopes beside Notification.inbox_unread' do
     it 'cut the inbox rule in two by the subject of a row, in either organisation' do
-      [on, off].each do |org|
+      [nord, sued].each do |org|
         mix_in(org)
         Current.reset
         # The same reads for two organisations, one after the other.
@@ -141,42 +124,42 @@ RSpec.describe Notifications::UnreadSplit, :ci_guard do
   # Who gets a row about a conversation is the read rule of the conversation
   # (Notification.readable). The split counts by it and adds no rule of its own.
   describe 'somebody who no longer reads a conversation' do
-    let(:conversations) { in_org(on) { Conversation.where(organisation_id: on.id).to_a } }
+    let(:conversations) { in_org(nord) { Conversation.where(organisation_id: nord.id).to_a } }
 
-    before { mix_in(on) }
+    before { mix_in(nord) }
 
     it 'counts no row of a conversation they left, as a message or as a notification' do
-      expect(split(on)).to have_attributes(notifications: 2, messages: 2, total: 4)
+      expect(split(nord)).to have_attributes(notifications: 2, messages: 2, total: 4)
 
-      in_org(on) { ConversationParticipant.where(conversation: conversations.first, user_id: reader.id).delete_all }
+      in_org(nord) { ConversationParticipant.where(conversation: conversations.first, user_id: reader.id).delete_all }
 
-      expect(split(on)).to have_attributes(notifications: 2, messages: 1, total: 3)
-      expect(inbox_unread(on)).to eq(3)
+      expect(split(nord)).to have_attributes(notifications: 2, messages: 1, total: 3)
+      expect(inbox_unread(nord)).to eq(3)
     end
 
     it 'counts no message for a deactivated member' do
-      expect(split(on)).to have_attributes(notifications: 2, messages: 2, total: 4)
+      expect(split(nord)).to have_attributes(notifications: 2, messages: 2, total: 4)
 
-      Membership.where(user_id: reader.id, organisation_id: on.id).update_all(active: false)
+      Membership.where(user_id: reader.id, organisation_id: nord.id).update_all(active: false)
 
       # The rows about tickets are measured by the project, as the inbox rule measures them.
-      expect(split(on)).to have_attributes(messages: 0)
-      expect(split(on).total).to eq(inbox_unread(on))
+      expect(split(nord)).to have_attributes(messages: 0)
+      expect(split(nord).total).to eq(inbox_unread(nord))
     end
 
     it 'counts no row for an account admin who does not take part' do
-      admin = member(on, create(:user), role: in_org(on) { create(:role, title: 'account_admin', organisation: on) })
-      in_org(on) do
+      admin = member(nord, create(:user), role: in_org(nord) { create(:role, title: 'account_admin', organisation: nord) })
+      in_org(nord) do
         conversations.each do |conversation|
-          create(:notification, recipient: admin, organisation: on, project: nil, notifiable: conversation,
+          create(:notification, recipient: admin, organisation: nord, project: nil, notifiable: conversation,
                                 event_type: 'conversation_posted', channel: 'in_app', state: 'queued')
         end
-        create(:notification, recipient: admin, organisation: on, project: nil, notifiable: on,
+        create(:notification, recipient: admin, organisation: nord, project: nil, notifiable: nord,
                               channel: 'in_app', state: 'queued')
       end
 
-      expect(split(on, admin)).to have_attributes(notifications: 1, messages: 0, total: 1)
-      expect(inbox_unread(on, admin)).to eq(1)
+      expect(split(nord, admin)).to have_attributes(notifications: 1, messages: 0, total: 1)
+      expect(inbox_unread(nord, admin)).to eq(1)
     end
   end
 
@@ -185,8 +168,8 @@ RSpec.describe Notifications::UnreadSplit, :ci_guard do
   # read of rows. The locals are those of the one streams partial.
   describe 'the value' do
     it 'says each number under a second name, and hands the locals of the count streams' do
-      mix_in(on)
-      counts = split(on)
+      mix_in(nord)
+      counts = split(nord)
 
       expect(counts).to have_attributes(notifications_count: 2, messages_count: 2)
       expect(counts.stream_locals).to eq(unread_count: 2, messages_count: 2)
@@ -197,10 +180,10 @@ RSpec.describe Notifications::UnreadSplit, :ci_guard do
 
   describe 'without a person or an organisation' do
     it 'answers zeros' do
-      mix_in(on)
+      mix_in(nord)
 
-      expect(split(on)).to have_attributes(notifications: 2, messages: 2, total: 4)
-      expect(described_class.call(user: nil, organisation: on)).to have_attributes(notifications: 0, messages: 0, total: 0)
+      expect(split(nord)).to have_attributes(notifications: 2, messages: 2, total: 4)
+      expect(described_class.call(user: nil, organisation: nord)).to have_attributes(notifications: 0, messages: 0, total: 0)
       expect(described_class.call(user: reader, organisation: nil)).to have_attributes(notifications: 0, messages: 0, total: 0)
     end
   end

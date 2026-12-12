@@ -35,7 +35,7 @@ module Api
       # API 1.17 (notifications.filters): organisation_ids[]=<uuid>&kinds[]=<kind>&q=<text>
       # narrow the rows and every counter after the rights; InboxQuery owns their rules.
       # API 1.18 (notifications.listed_elsewhere): listed_elsewhere=exclude leaves out
-      # the rows about a conversation where conversations are on (Inbox::ListedElsewhere),
+      # the rows about a conversation (Inbox::ListedElsewhere),
       # in the rows and in every counter, for a client that lists conversations in a
       # place of their own; `include` and no parameter answer as before.
       # API 1.22 (notifications.bundles): bundle=subject answers one row per subject

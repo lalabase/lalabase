@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 # The small world the specs of the conversations over a token share
-# (spec/requests/api/v1/conversation*_spec.rb): two organisations in which
-# conversations are on, one in which they are off, a reader who is a plain
-# member of all three (no role right, no project), two colleagues who are
-# account admins (so anybody may write to them, Conversations::Recipients), and
+# (spec/requests/api/v1/conversation*_spec.rb): three organisations, a reader
+# who is a plain member of all three (no role right, no project), two
+# colleagues who are account admins (so anybody may write to them,
+# Conversations::Recipients), and
 # the helpers that write through the actors of the web, as a browser would.
 RSpec.shared_context 'with conversations over a token' do
-  let(:north) { create(:organisation, name: 'Nordwerk Beispiel', conversations_enabled: true) }
-  let(:south) { create(:organisation, name: 'Suedhof Muster', conversations_enabled: true) }
+  let(:north) { create(:organisation, name: 'Nordwerk Beispiel') }
+  let(:south) { create(:organisation, name: 'Suedhof Muster') }
   let(:quiet) { create(:organisation, name: 'Stillbach Probe') }
   let(:reader) { create(:user, first_name: 'Lea', last_name: 'Leserin') }
   let(:author) { create(:user, first_name: 'Ada', last_name: 'Autorin') }

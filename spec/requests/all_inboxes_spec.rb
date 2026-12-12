@@ -280,7 +280,7 @@ RSpec.describe 'Inbox above the organisations', :ci_guard, :real_transactions, t
 
       get all_inboxes_path(search: 'Regal'), headers: { 'Turbo-Frame' => 'notifications_list_frame' }
       targets = Nokogiri::HTML(response.body).css('turbo-stream[action="replace"]').pluck('target')
-      expect(targets).to contain_exactly('inbox_list_tools', 'inbox_view_switch')
+      expect(targets).to contain_exactly('inbox_list_tools', 'inbox_view_switch', 'conversation_compose_list')
     end
 
     it 'shows the archive across organisations' do
@@ -494,20 +494,11 @@ RSpec.describe 'Inbox above the organisations', :ci_guard, :real_transactions, t
     end
   end
 
-  # The switch of one organisation (organisations.conversations_enabled), with
-  # LALABASE_CONVERSATIONS unset: north is switched on, south is not. A conversation row of
-  # south stands in this list, named by its event; one of north is listed with the
-  # conversations of north and not here (Inbox::ListedElsewhere). The rows that are listed
-  # cost per organisation, never per row; and the kind icon follows the person who looks,
-  # on every row or on none.
-  describe 'conversation rows, the switch of one organisation' do
+  # A conversation row is listed with the conversations of its organisation and not here
+  # (Inbox::ListedElsewhere), in every organisation. The rows that are listed cost per
+  # organisation, never per row; and every row carries its kind icon.
+  describe 'conversation rows' do
     let(:colleague) { create(:user, first_name: 'Kai', last_name: 'Kollege') }
-    let(:event_title) { I18n.t('views.organisations.notifications.event_short.conversation_posted') }
-
-    before do
-      switch_conversations(on: false)
-      north.update!(conversations_enabled: true)
-    end
 
     def conversation_rows(org, count, from: 0)
       Prosopite.pause do
@@ -517,74 +508,61 @@ RSpec.describe 'Inbox above the organisations', :ci_guard, :real_transactions, t
       end
     end
 
-    def titles_of(doc, rows) = rows.map { |row| row_of(doc, row).at_css('.inbox-row__title').text.strip }
-
-    it 'lists the rows of the organisation that is off by their event and none of the one that is on, as many statements for ten rows as for two' do
+    it 'lists no conversation row of either organisation, as many statements for ten rows as for two' do
       statements = -> { capture_sql { get all_inboxes_path(view_mode: 'chronological') }.size }
       south_rows = conversation_rows(south, 1)
       north_rows = conversation_rows(north, 1)
       get all_inboxes_path(view_mode: 'chronological') # warm-up: caches of the first request
       with_two = statements.call
       doc = Nokogiri::HTML(response.body)
-      expect(titles_of(doc, south_rows)).to eq([event_title])
-      expect(listed_ids(doc)).to contain_exactly(south_rows.first.id, south_row.id, north_row.id)
+      expect(listed_ids(doc)).to contain_exactly(south_row.id, north_row.id)
 
       south_rows += conversation_rows(south, 4, from: 1)
       north_rows += conversation_rows(north, 4, from: 1)
       with_ten = statements.call
 
       doc = Nokogiri::HTML(response.body)
-      expect(titles_of(doc, south_rows)).to eq([event_title] * 5)
-      expect(listed_ids(doc)).to contain_exactly(*south_rows.map(&:id), south_row.id, north_row.id)
+      expect(listed_ids(doc)).to contain_exactly(south_row.id, north_row.id)
       expect(response.body).not_to include('Gespraech Suedhang AG', 'Gespraech Nordwind GmbH')
       expect(with_ten).to eq(with_two)
-      (south_rows + north_rows).each { |row| expect(response.body).not_to include(row.notifiable_id) }
-      north_rows.each { |row| expect(response.body).not_to include(row.id) }
+      (south_rows + north_rows).each do |row|
+        expect(response.body).not_to include(row.notifiable_id)
+        expect(response.body).not_to include(row.id)
+      end
     end
 
     it 'reads the bundles of the rows it lists with as many statements for ten rows as for two' do
       statements = -> { capture_sql { get all_inboxes_path }.size }
-      south_rows = conversation_rows(south, 1)
+      conversation_rows(south, 1)
       conversation_rows(north, 1)
       get all_inboxes_path # warm-up: caches of the first request
       with_two = statements.call
-      doc = Nokogiri::HTML(response.body)
-      expect(titles_of(doc, south_rows)).to eq([event_title])
 
-      south_rows += conversation_rows(south, 4, from: 1)
+      conversation_rows(south, 4, from: 1)
       conversation_rows(north, 4, from: 1)
       with_ten = statements.call
 
       doc = Nokogiri::HTML(response.body)
-      expect(titles_of(doc, south_rows)).to eq([event_title] * 5)
-      expect(listed_ids(doc)).to contain_exactly(*south_rows.map(&:id), south_row.id, north_row.id)
+      expect(listed_ids(doc)).to contain_exactly(south_row.id, north_row.id)
       expect(with_ten).to eq(with_two)
     end
 
-    it 'lists no conversation row of the organisation that is on, and lets one of the other leave the page' do
+    it 'lists no conversation row of either organisation, and opens the other rows in the lane' do
       north_row_of_conversation = conversation_rows(north, 1).first
       south_row_of_conversation = conversation_rows(south, 1).first
       doc = page(view_mode: 'chronological')
 
       expect(row_of(doc, north_row_of_conversation)).to be_nil
+      expect(row_of(doc, south_row_of_conversation)).to be_nil
       expect(row_of(doc, north_row).css('a[data-turbo-frame="ticket_pane"]')).not_to be_empty
-      expect(row_of(doc, south_row_of_conversation).css('a[data-turbo-frame]').map { |link| link['data-turbo-frame'] })
-        .to all(eq('_top'))
-      expect(row_of(doc, south_row_of_conversation).css('a[data-turbo-frame]')).not_to be_empty
     end
 
-    it 'draws the kind icon on every row for a person with an organisation that is on, on none once no organisation is on' do
+    it 'draws the kind icon on every row' do
       conversation_rows(south, 1)
       doc = page(view_mode: 'chronological')
-      expect(doc.css('.inbox-row').size).to eq(3)
-      expect(doc.css('.inbox-row .inbox-row__kind').size).to eq(3)
+      expect(doc.css('.inbox-row').size).to eq(2)
+      expect(doc.css('.inbox-row .inbox-row__kind').size).to eq(2)
       expect(row_of(doc, south_row).at_css('.inbox-row__kind')).to be_present
-
-      north.update!(conversations_enabled: false)
-      doc = page(view_mode: 'chronological')
-
-      expect(doc.css('.inbox-row').size).to eq(3)
-      expect(doc.css('.inbox-row__kind')).to be_empty
     end
   end
 end

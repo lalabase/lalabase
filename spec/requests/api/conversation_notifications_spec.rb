@@ -165,13 +165,10 @@ RSpec.describe 'Token inbox: rows about a conversation', :ci_guard, type: :reque
   end
 
   # In the application the lists of the notifications leave this row to the
-  # place of the conversations where conversations are switched on. A token has
-  # one inbox: it lists the row, counts it and reads it, switched on or not.
-  describe 'where conversations are switched on in the organisation' do
-    before { organisation.update!(conversations_enabled: true) }
-
+  # place of the conversations. A token has one inbox: it lists the row, counts
+  # it and reads it.
+  describe 'while the application lists the row in the place of the conversations' do
     def expect_listed_and_counted(answer)
-      expect(Conversations.enabled_in?(organisation)).to be(true)
       expect(answer.fetch('data').pluck('id')).to eq([row_of(reader).id])
       expect(answer.dig('meta', 'unread_total')).to eq(1)
       expect(answer.dig('meta', 'by_organisation')).to eq([{ 'id' => organisation.id, 'name' => 'Nord GmbH', 'unread' => 1 }])

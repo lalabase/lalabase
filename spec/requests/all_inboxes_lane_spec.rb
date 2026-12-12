@@ -571,7 +571,7 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
     it 'draws the lane of an organisation open on a full load with ?notification=, on the shared frame' do
       get organisation_notifications_path(south, state_filters: %w[read unread], notification: south_row.id)
       page = doc
-      expect(page.at_css('[data-controller="layout-toggle index-page"]')['class']).to include('show-content')
+      expect(page.at_css('[data-controller~="layout-toggle"]')['class']).to include('show-content')
       expect(page.at_css('.layout')['class']).to include('show-content')
       expect(page.at_css('turbo-frame#ticket_pane')).to be_present
     end
@@ -1216,7 +1216,7 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
   # missing body. The session stays in the organisation it was in. A tab of this page that
   # was open before may still hold a conversation in its lane: what it sends is answered
   # as it was.
-  describe 'a conversation of another organisation, switched on', :conversations_on do
+  describe 'a conversation of another organisation' do
     let(:colleague) { create(:user, first_name: 'Kai', last_name: 'Kollege') }
     let(:conversation_row_and_record) do
       Prosopite.pause { conversation_notification_row(organisation: south, recipient: user, author: colleague) }
@@ -1303,9 +1303,6 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
       expect(response.body).not_to include('inbox_pane_status_pills')
       get all_inboxes_path(**list_state, notification: south_row.id), headers: stream
       expect(response.body).not_to include('inbox_pane_status_pills')
-      switch_conversations(on: false)
-      get all_inboxes_path(**list_state, notification: conversation_row.id), headers: stream
-      expect(response.body).not_to include('inbox_pane_status_pills')
     end
 
     # The row wins, also when ?conversation= names a conversation of another organisation.
@@ -1357,16 +1354,10 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
     # the reader's word. A tab that still holds a conversation in its lane asks the page
     # for its redraw after a read (all-inboxes-live#refresh), without an address of an
     # organisation.
-    it 'draws the page without the redraw of a read once conversations are switched off' do
+    it 'draws the page with the redraw of a read' do
       get all_inboxes_path(**list_state)
       expect(doc.at_css('[data-controller~="all-inboxes-live"]')['data-action'])
         .to eq('inbox-row-refresh:redraw->all-inboxes-live#refresh')
-
-      switch_conversations(on: false)
-      get all_inboxes_path(**list_state)
-
-      expect(doc.at_css('[data-controller~="all-inboxes-live"]')).to be_present
-      expect(doc.at_css('[data-controller~="all-inboxes-live"]')['data-action']).to be_nil
     end
 
     # The answer of the conversation's read targets the count frames of an organisation's
@@ -1408,7 +1399,7 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
   # "In", and the frame of the lane answers the missing body. A tab that was open before
   # may still hold the form: its recipients come from the chosen organisation's own route,
   # and so does the write, which leaves the session where it was.
-  describe 'the form that starts a conversation, switched on', :conversations_on do
+  describe 'the form that starts a conversation' do
     it 'answers the recipients of the chosen organisation in their frame, and the session stays' do
       colleague = Prosopite.pause do
         create(:user, first_name: 'Kai', last_name: 'Kollege').tap { |person| make_token_owner_a_member(person, south, projects: [south_project]) }
@@ -1449,24 +1440,12 @@ RSpec.describe 'The lane of the inbox above the organisations', :ci_guard, :real
       expect(session[:current_organisation_id]).to eq(north.id)
     end
 
-    it 'ignores ?new=conversation while conversations are switched off, like any parameter it does not know' do
-      # Switched on the page knows the word: it is led to the list of the conversations
-      # above the organisations, with the form in the lane there.
+    # The page knows the word: it is led to the list of the conversations above the
+    # organisations, with the form in the lane there.
+    it 'leads a page that names ?new=conversation to the list of the conversations above the organisations' do
       get all_inboxes_path(**list_state, new: 'conversation')
       expect(response).to have_http_status(:see_other)
       expect(response.location).to eq("http://www.example.com#{all_conversations_path(new: 'conversation')}")
-
-      switch_conversations(on: false)
-      get all_inboxes_path(**list_state, new: 'conversation')
-      expect(response).to have_http_status(:ok)
-      expect(response.location).to be_nil
-      get all_inboxes_path(**list_state, new: 'conversation'), headers: frame
-      with_new = response.body.gsub(/new=conversation&?/, '')
-      get all_inboxes_path(**list_state, unknown: 'conversation'), headers: frame
-      with_unknown = response.body.gsub(/unknown=conversation&?/, '')
-
-      expect(with_new).not_to include('new_conversation_form')
-      expect(with_new).to eq(with_unknown)
     end
   end
 end

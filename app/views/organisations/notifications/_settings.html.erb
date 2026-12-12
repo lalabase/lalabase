@@ -34,11 +34,7 @@
     </p>
   <% end %>
 
-  <%# Asked only where the person has conversations in one of their organisations
-      (the controller leaves @conversation_mail nil elsewhere). %>
-  <% if @conversation_mail %>
-    <%= render 'organisations/notifications/conversation_mail_setting', current: @conversation_mail, return_to: return_to %>
-  <% end %>
+  <%= render 'organisations/notifications/conversation_mail_setting', current: @conversation_mail, return_to: return_to %>
 
   <%# The events of this organisation, one box per channel: the channels side by
       side under a column head (F43). A box names its event and channel for a

@@ -17,7 +17,7 @@ require 'rails_helper'
 RSpec.describe Conversations::AloneSweepJob, 'twice at once', :ci_guard do
   self.use_transactional_tests = false
 
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:ada) { member }
   let(:ben) { member }
   let(:conversation) do
@@ -34,7 +34,6 @@ RSpec.describe Conversations::AloneSweepJob, 'twice at once', :ci_guard do
     DatabaseCleaner.clean
     DatabaseCleaner.strategy = :truncation
     DatabaseCleaner.start
-    switch_conversations(on: false)
     Prosopite.pause
   end
 

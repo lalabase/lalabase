@@ -88,9 +88,9 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
   no organisation page subscribes to it (`spec/requests/all_inboxes_live_spec.rb`).
 * `unread_split.rb`: **the two unread numbers of an organisation's navigation** (since 2026-12-04):
   `notifications` at "Mitteilungen" and `messages` at "Nachrichten" (one per conversation with
-  something unread, never one per post). Where conversations are on in the organisation
-  (`Inbox::ListedElsewhere.in?`), `Notification.inbox_unread` is cut in two (`.notifications_unread`,
-  `.messages_unread`); where they are off, everything is a notification and messages are 0. The sum
+  something unread, never one per post). `Notification.inbox_unread` is cut in two
+  (`.notifications_unread`, `.messages_unread`) by the rows `Inbox::ListedElsewhere` lists
+  elsewhere. The sum
   is always `inbox_unread`, which the organisation switcher, the level rows above the organisations
   and the cockpit keep counting. The ONE place that decides which number stands where: a page reads it through
   `ApplicationController#sidebar_unread` (sidebar, hidden count frame, phone bar, "Mehr" page), and
@@ -100,8 +100,8 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
   own write, never worked out at the call site. The markup of both rows is
   `UnreadCountsHelper`. Guards: `unread_split_spec.rb`, `broadcast_unread_counts_spec.rb`,
   `spec/requests/organisations/sidebar_unread_counts_spec.rb`.
-* **A row about a conversation leaves the lists of the notifications where conversations are on**
-  (since 2026-12-04). One owner says which rows those are: `Inbox::ListedElsewhere`
+* **A row about a conversation leaves the lists of the notifications** (since 2026-12-04, in every
+  organisation since 2026-12-11). One owner says which rows those are: `Inbox::ListedElsewhere`
   (`app/services/inbox/listed_elsewhere.rb`: `TYPES`, `organisation_ids`, `in?`, `without`,
   `condition`, `row?`). It decides where a row is LISTED, never who reads it. Who asks it:
   * the seam of both lists, `Inbox::MasterListPresenter.narrow(..., listed_elsewhere_in:)` (required:
@@ -118,8 +118,8 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
   the token inbox (`InboxQuery.call`, `.relation`, the serializer). The address of such a row
   (`open`, `show`) and a lane address that names it lead to the list of the conversations
   (`InboxLane#messages_door`, map of `app/controllers/concerns`); the frame of a lane answers the
-  missing lane. A list draws such a row only where conversations are off, by its event: nothing
-  names a row by its conversation (`Conversations::RowFacts` is gone since 2026-12-04).
+  missing lane. Nothing names a row by its conversation (`Conversations::RowFacts` is gone since
+  2026-12-04).
   Guards: `spec/services/inbox/listed_elsewhere_spec.rb`, `spec/requests/inbox_without_conversation_rows_spec.rb`,
   `inbox_query_listed_elsewhere_spec.rb`, `spec/components/notification_surfaces_without_conversation_rows_spec.rb`.
 * `unread_signals.rb` + `app/jobs/notifications/unread_signals_job.rb` — the dot on the
@@ -255,23 +255,20 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
   kind, not the type: a notification belongs to a ticket or a PROJECT, and for a project the
   subject is `Activities::ProjectTarget.call(activity)` (the activity from
   `payload['activity_id']`). ⚠️ There is no notification attached to a note: no row ever satisfies `notifiable.is_a?(Note)`.
-  **A row about a conversation (since 2026-12-01, while conversations are on in the row's organisation:
-  `Conversations.enabled_in?`, the instance switch or the organisation's own)** is a `:frame` kind
+  **A row about a conversation (since 2026-12-01)** is a `:frame` kind
   WITHOUT a project, known by its TYPE (`LaneKind::TYPED`, keyed by
   `Notification::CONVERSATION_TYPE`): `for` never reads `notification.notifiable` for it, and the
   loader hands the conversation over after finding it through `policy_scope(Conversation)`
   (`#resolve!`). `project` is nil, the head names the organisation, `full_path`/`frame_path` are the
   organisation's conversation routes (`Inbox::ObjectFrame::PROJECTLESS_ROUTES`), and the lane
-  draws no 5-second timer (the conversation books its own read). Switched off there, `for` answers
-  nil as before; the lists preload the row's organisation, so asking it reads nothing per row.
-  ⚠️ Since 2026-12-04 no lane opens that kind: where it exists the row is listed among the
+  draws no 5-second timer (the conversation books its own read).
+  ⚠️ Since 2026-12-04 no lane opens that kind: the row is listed among the
   conversations, the loader answers `:missing` first and a page is led to the list. The kind is
   still asked for the head that a row action, the row redraw of an organisation's inbox
   (`NotificationsController#row`) or the redraw of `/inbox` draws for a tab that was open
   before, until the kinds of the lane are tidied up. The
   kind icon of every row is `Inbox::RowKind` (by type, and for one project event by the payload's
-  object), never by loading the subject, drawn while the person who looks has conversations in one of
-  their organisations (`kind_icons:`, `InboxHelper#inbox_conversations_for_viewer?`).
+  object), never by loading the subject.
   Three answers: `:inline` (a ticket, rendered by the inbox as before: the subject of a ticket
   row, and since S4d (2026-12-12) the ticket of a project event, `ticket_created`,
   `ticket_moved_in`, `ticket_moved_out`, one way to show a ticket; the head names the project

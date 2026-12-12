@@ -214,11 +214,10 @@ RSpec.describe NeoInboxMasterItemComponent, type: :component do
     expect(html).not_to include('Relaunch-Zebra')
   end
 
-  # Switched on, every row carries a kind icon (Inbox::RowKind). A row about a
-  # conversation is no row of a list of the notifications there (Inbox::ListedElsewhere);
-  # drawn all the same, it is titled by its event, and its markup names no id and no
-  # address of a conversation.
-  describe 'switched on', :conversations_on do
+  # Every row carries a kind icon (Inbox::RowKind). A row about a conversation is no row
+  # of a list of the notifications (Inbox::ListedElsewhere); drawn all the same, it is
+  # titled by its event, and its markup names no id and no address of a conversation.
+  describe 'the kind icon and a row about a conversation' do
     let(:author) { create(:user, organisation: organisation, first_name: 'Nina', last_name: 'Beispiel') }
 
     def row_about(notifiable_type_object, **attributes)
@@ -255,28 +254,7 @@ RSpec.describe NeoInboxMasterItemComponent, type: :component do
       expect(kind_icon_of(row_about(author))).to eq('bi-bell')
     end
 
-    # The list hands in whether the person who looks has conversations anywhere
-    # (InboxHelper#inbox_conversations_for_viewer?): every row of one list then has the same
-    # look, whatever organisation it belongs to.
-    it 'draws the kind icon as the list says for the person who looks, also with the variable unset' do
-      switch_conversations(on: false)
-      render_inline(described_class.new(notification: notification, kind_icons: true))
-      expect(page).to have_css('i.bi.inbox-row__kind[aria-hidden="true"]', visible: :all)
-
-      render_inline(described_class.new(notification: notification, kind_icons: false))
-      expect(page).not_to have_css('.inbox-row__kind', visible: :all)
-    end
-
-    it 'draws no kind icon while conversations are switched off' do
-      render_inline(described_class.new(notification: notification))
-      expect(page).to have_css('.inbox-row__kind', visible: :all)
-
-      switch_conversations(on: false)
-      render_inline(described_class.new(notification: notification))
-      expect(page).not_to have_css('.inbox-row__kind', visible: :all)
-    end
-
-    it 'draws a conversation row by its event, as where conversations are off, and names nothing of the conversation' do
+    it 'draws a conversation row by its event and names nothing of the conversation' do
       row, conversation = conversation_notification_row(organisation: organisation, recipient: user, author: author)
       ActsAsTenant.with_tenant(organisation) do
         create(:conversation_post, conversation: conversation, organisation: organisation, user: author, body: 'Der Termin steht.')

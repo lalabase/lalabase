@@ -16,7 +16,6 @@ RSpec.describe 'Overview widget "Zeit und Abrechnung"', :ci_guard, type: :reques
   let(:monday) { Date.current.beginning_of_week }
 
   before do
-    switch_conversations(on: false)
     ActsAsTenant.current_tenant = organisation
     Prosopite.pause do
       make_token_owner_a_member(reader, organisation, projects: [project])

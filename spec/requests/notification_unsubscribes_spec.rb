@@ -12,7 +12,7 @@ require 'rails_helper'
 #   nothing, and the button must switch off exactly what the mail said it would.
 # How: the conversation link is read out of a mail as the mailer draws it; the other tokens
 #   are signed the way the mailer signs them.
-RSpec.describe 'The unsubscribe link of a notification mail', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The unsubscribe link of a notification mail', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation) }

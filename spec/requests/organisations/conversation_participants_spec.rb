@@ -17,7 +17,7 @@ require 'rails_helper'
 #          removed person reads nothing from then on.
 # How:   requests of signed-in people; the people of the conversation counted
 #        before and after every refusal.
-RSpec.describe 'The participants of a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'The participants of a conversation', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
   let(:member_role) { in_org { create(:role, organisation: organisation) } }
@@ -112,17 +112,6 @@ RSpec.describe 'The participants of a conversation', :ci_guard, :conversations_o
           request.call
           expect(response).to have_http_status(:not_found), "#{door} answered #{response.status} for #{outsider.first_name}"
         end
-      end
-      expect(people).to eq(before_people)
-    end
-
-    it 'answers 404 at every door while conversations are switched off' do
-      switch_conversations(on: false)
-      before_people = people
-      doors.each do |door, request|
-        sign_in ben
-        request.call
-        expect(response).to have_http_status(:not_found), "#{door} answered #{response.status}"
       end
       expect(people).to eq(before_people)
     end

@@ -72,7 +72,7 @@ RSpec.describe 'The sidebar of the level above the organisations', :ci_guard, :r
       cockpit = page_at(select_organisation_path)
       inbox = page_at(all_inboxes_path)
 
-      expected = [I18n.t('navigation.overview'), I18n.t('navigation.all_inboxes'), I18n.t('navigation.people'), 'Nord GmbH', 'Sued AG']
+      expected = [I18n.t('navigation.overview'), I18n.t('navigation.all_inboxes'), I18n.t('navigation.all_conversations'), I18n.t('navigation.people'), 'Nord GmbH', 'Sued AG']
       expect(row_names(cockpit)).to eq(expected)
       expect(row_names(inbox)).to eq(expected)
       expect(organisation_rows(cockpit)).to eq(organisation_rows(inbox))
@@ -142,7 +142,7 @@ RSpec.describe 'The sidebar of the level above the organisations', :ci_guard, :r
       it "shows the rows of the level on #{where}, marks \"Personen\" and nothing else, and no link of the sidebar narrows" do
         doc = page_at(instance_exec(&path))
 
-        expect(row_names(doc)).to eq([I18n.t('navigation.overview'), I18n.t('navigation.all_inboxes'),
+        expect(row_names(doc)).to eq([I18n.t('navigation.overview'), I18n.t('navigation.all_inboxes'), I18n.t('navigation.all_conversations'),
                                       I18n.t('navigation.people'), 'Nord GmbH', 'Sued AG'])
         people = link(doc, I18n.t('navigation.people'))
         expect(people['href']).to eq(all_people_path)
@@ -227,7 +227,7 @@ RSpec.describe 'The sidebar of the level above the organisations', :ci_guard, :r
 
     it 'shows the level sidebar without an organisation in the session' do
       doc = help_doc
-      expect(row_names(doc)).to eq([I18n.t('navigation.overview'), I18n.t('navigation.all_inboxes'), I18n.t('navigation.people'),
+      expect(row_names(doc)).to eq([I18n.t('navigation.overview'), I18n.t('navigation.all_inboxes'), I18n.t('navigation.all_conversations'), I18n.t('navigation.people'),
                                     'Nord GmbH', 'Sued AG'])
       expect(nav(doc).css('a[aria-current]')).to be_empty
     end

@@ -34,8 +34,8 @@
 #
 # listed_elsewhere (API 1.18, notifications.listed_elsewhere), on the same path
 # only: `exclude` leaves out the rows that have a place of their own, a row
-# about a conversation where conversations are on (Inbox::ListedElsewhere, the
-# one owner of which rows those are), from the rows and from every counter of
+# about a conversation (Inbox::ListedElsewhere, the one owner of which rows
+# those are), from the rows and from every counter of
 # the page. Without it, and with `include`, the token inbox lists and counts
 # them as before; the web's readers and .relation never take it.
 #
@@ -172,8 +172,8 @@ module Notifications
     # An opaque stamp of the rows the person may see within the reach, archived ones
     # included: equal as long as nothing a list of the page above the organisations
     # could show has changed. A row that is listed in a place of its own
-    # (Inbox::ListedElsewhere: a row about a conversation, where conversations are
-    # switched on) is no row of that list and moves nothing: the query asks which
+    # (Inbox::ListedElsewhere: a row about a conversation) is no row of that list
+    # and moves nothing: the query asks which
     # organisations those are itself, so the page and the job get the same answer
     # for the same person. The page draws it with its list,
     # Notifications::UnreadSignals sends it as the live signal

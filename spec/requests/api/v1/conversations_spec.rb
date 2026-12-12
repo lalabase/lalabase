@@ -7,8 +7,8 @@ require 'rails_helper'
 #        client showed.
 # Why:   a conversation is correspondence between the people in it. Over a
 #        token it is read by the same rule as in the web (Conversation.visible_to),
-#        behind the switch of its organisation, and only by a token that reaches
-#        that organisation with every project. Everything else is one 404: an
+#        and only by a token that reaches its organisation with every project.
+#        Everything else is one 404: an
 #        answer that told a foreign conversation from a missing one, or a number
 #        that counted one, would be the leak.
 RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
@@ -22,7 +22,7 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
     let!(:offer) { start_conversation(north, title: 'Angebot Musterprojekt', body: 'Guten Morgen.') }
     let!(:plan) { start_conversation(south, title: nil, body: 'Wann passt es?', to: [reader, third]) }
 
-    it 'lists what the owner reads in every organisation with conversations on, the newest post first' do
+    it 'lists what the owner reads in every organisation, the newest post first' do
       write(offer, body: 'Zweite Nachricht.')
 
       list
@@ -65,6 +65,7 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
       expect(meta).to eq(
         'page' => 1, 'per_page' => 25, 'total' => 3, 'unread_conversations' => 2,
         'by_organisation' => [{ 'id' => north.id, 'name' => 'Nordwerk Beispiel', 'unread_conversations' => 1 },
+                              { 'id' => quiet.id, 'name' => 'Stillbach Probe', 'unread_conversations' => 0 },
                               { 'id' => south.id, 'name' => 'Suedhof Muster', 'unread_conversations' => 1 }]
       )
     end
@@ -109,19 +110,7 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
         list
 
         expect(data.pluck('id')).to eq([plan.id])
-        expect(meta['by_organisation'].pluck('id')).to eq([south.id])
-      end
-
-      it 'leaves out an organisation in which conversations are off, and does not name it' do
-        hidden = start_conversation(quiet, title: 'Im stillen Haus')
-
-        list
-
-        expect(response.body).not_to include(hidden.id, 'Im stillen Haus', quiet.id)
-        # The counterpart: switched on, the same conversation is listed.
-        quiet.update!(conversations_enabled: true)
-        list
-        expect(data.pluck('id')).to include(hidden.id)
+        expect(meta['by_organisation'].pluck('id')).to eq([quiet.id, south.id])
       end
 
       it 'lists only the organisations the token reaches' do
@@ -134,21 +123,21 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
 
       # Without a named organisation the list reader finds the organisations by
       # itself, a moment after the token's were chosen. What it read is held
-      # against the choice, so an organisation switched on in between is not
+      # against the choice, so an organisation the owner joins in between is not
       # listed for a token that does not reach it.
-      describe 'when another organisation is switched on while the list is read' do
-        def switch_on_after_the_choice(organisation)
+      describe 'when the owner becomes an active member of another organisation while the list is read' do
+        def join_after_the_choice(organisation)
           asked = 0
           allow(Conversations).to receive(:organisations_for).and_wrap_original do |original, *arguments, **options|
             found = original.call(*arguments, **options).load
-            Organisation.where(id: organisation.id).update_all(conversations_enabled: true) if (asked += 1) == 1
+            Membership.where(organisation_id: organisation.id, user_id: reader.id).update_all(active: true) if (asked += 1) == 1
             found
           end
         end
 
         it 'lists the one organisation of the token, and the other only for a token that reaches it' do
-          south.update!(conversations_enabled: false)
-          switch_on_after_the_choice(south)
+          deactivate!(south)
+          join_after_the_choice(south)
 
           Prosopite.pause { list(token_for(organisations: [north])) }
 
@@ -161,7 +150,8 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
 
         it 'lists the two organisations of the token, and the third only for a token that reaches it' do
           hidden = start_conversation(quiet, title: 'Im stillen Haus')
-          switch_on_after_the_choice(quiet)
+          deactivate!(quiet)
+          join_after_the_choice(quiet)
 
           Prosopite.pause { list(token_for(organisations: [north, south])) }
 
@@ -173,15 +163,15 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
         end
       end
 
-      # The other direction: an organisation that leaves the list (its switch,
-      # the membership) between the choice and the read. The reader knows it
+      # The other direction: an organisation that leaves the list (the
+      # membership) between the choice and the read. The reader knows it
       # no longer. Only a request that named it is answered 404.
-      describe 'when an organisation is switched off while the list is read' do
+      describe "when the owner's membership of an organisation ends while the list is read" do
         before do
           asked = 0
           allow(Conversations).to receive(:organisations_for).and_wrap_original do |original, *arguments, **options|
             found = original.call(*arguments, **options).load
-            Organisation.where(id: south.id).update_all(conversations_enabled: false) if (asked += 1) == 1
+            deactivate!(south) if (asked += 1) == 1
             found
           end
         end
@@ -192,7 +182,7 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
           expect(response).to have_http_status(:ok)
           expect(data.pluck('id')).to eq([offer.id])
           expect(meta).to include('total' => 1, 'unread_conversations' => 1)
-          expect(meta['by_organisation'].pluck('id')).to eq([north.id])
+          expect(meta['by_organisation'].pluck('id')).to eq([north.id, quiet.id])
         end
 
         it 'answers 404 for a request that names it, and lists the other one that is named' do
@@ -235,7 +225,6 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
       end
 
       it 'reads several named organisations as one list in the order of the whole list' do
-        quiet.update!(conversations_enabled: true)
         late = start_conversation(quiet, title: 'Dritte Organisation')
 
         list(organisation_ids: [quiet.id, north.id])
@@ -245,12 +234,12 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
         expect(meta['by_organisation'].pluck('name')).to eq(['Nordwerk Beispiel', 'Stillbach Probe'])
       end
 
-      it 'answers an organisation that is unknown, out of the token, switched off or left as one 404' do
-        stranger = create(:organisation, name: 'Fremdland Muster', conversations_enabled: true)
+      it 'answers an organisation that is unknown, out of the token or left as one 404' do
+        stranger = create(:organisation, name: 'Fremdland Muster')
         project = in_org(south) { create(:project, organisation: south, name: 'Eschenallee') }
 
         Prosopite.pause do
-          [SecureRandom.uuid, stranger.id, quiet.id].each do |id|
+          [SecureRandom.uuid, stranger.id].each do |id|
             list(organisation_ids: [north.id, id])
             expect_not_found
           end
@@ -293,7 +282,6 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
       end
 
       it 'pages a list merged from several named organisations the same way' do
-        quiet.update!(conversations_enabled: true)
         start_conversation(quiet, title: 'Dritte Organisation')
 
         list(organisation_ids: [north.id, south.id], per_page: 2, page: 2)
@@ -438,16 +426,6 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
         expect_not_found
 
         Membership.where(organisation_id: north.id, user_id: reader.id).update_all(active: true)
-        show(offer.id)
-        expect(response).to have_http_status(:ok)
-      end
-
-      it 'is 404 while conversations are off in its organisation' do
-        north.update!(conversations_enabled: false)
-        show(offer.id)
-        expect_not_found
-
-        north.update!(conversations_enabled: true)
         show(offer.id)
         expect(response).to have_http_status(:ok)
       end
@@ -635,10 +613,6 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
     it 'is 404 for a conversation the token does not open, and reads nothing' do
       read(offer.id, second.id, token_for(third))
       expect_not_found
-      north.update!(conversations_enabled: false)
-      read(offer.id, second.id)
-      expect_not_found
-      north.update!(conversations_enabled: true)
       read(offer.id, second.id, token_for(organisations: [south]))
       expect_not_found
       expect(read_mark(offer)).to eq(0)
@@ -659,9 +633,6 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
     let!(:offer) { start_conversation(north, title: 'Angebot Musterprojekt', body: 'Erste.') }
     let!(:plan) { start_conversation(south, title: 'Planung', body: 'Wann passt es?') }
     let!(:hidden) { start_conversation(quiet, title: 'Im dritten Haus', body: 'Bis morgen.') }
-
-    # Conversations are on in all three, and the owner reads one in each.
-    before { quiet.update!(conversations_enabled: true) }
 
     # The Organisation records a request loaded and the organisations in which
     # it read a table of the conversations.
@@ -785,15 +756,14 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
   # without naming one (all_organisations), and it writes.
   describe 'a token of the whole account' do
     let!(:offer) { start_conversation(north, title: 'Angebot Musterprojekt', body: 'Erste.') }
-    let!(:hidden) { start_conversation(quiet, title: 'Im stillen Haus') }
 
-    it 'lists, opens, pages, reads and answers where conversations are on, and is refused where they are off' do
+    it 'lists, opens, pages, reads and answers' do
       Prosopite.pause do
         token = device_token
 
         get '/api/v1/conversations', headers: bearer(token)
         expect(data.pluck('id')).to eq([offer.id])
-        expect(meta['by_organisation'].pluck('id')).to eq([north.id, south.id])
+        expect(meta['by_organisation'].pluck('id')).to eq([north.id, quiet.id, south.id])
         get "/api/v1/conversations/#{offer.id}", headers: bearer(token)
         expect(data).to include('id' => offer.id, 'state' => 'open', 'unread' => 1)
         get "/api/v1/conversations/#{offer.id}/posts", headers: bearer(token)
@@ -803,9 +773,6 @@ RSpec.describe 'API V1 conversations', :ci_guard, type: :request do
         post "/api/v1/conversations/#{offer.id}/posts", params: { body: 'Vom Gerät.' }.to_json, headers: json_headers(token)
         expect(response).to have_http_status(:created)
         expect(data).to include('position' => 2, 'origin' => 'token', 'text' => 'Vom Gerät.')
-
-        get "/api/v1/conversations/#{hidden.id}", headers: bearer(token)
-        expect_not_found
       end
     end
   end

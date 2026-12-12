@@ -21,17 +21,16 @@ module ConversationsHelper
   end
 
   # The question before a member is removed (organisations/memberships, in the row and
-  # in the panel). Where conversations are on in the organisation (`handover`, asked once
-  # by the page) it asks to hand them over first, with the name the question uses: for
-  # every member alike and without a number, so it tells nobody whether the member takes
-  # part in a conversation. `name` is the member's full name, which the template hands in:
+  # in the panel). It asks to hand the member's conversations over first, with the name
+  # the question uses: for every member alike and without a number, so it tells nobody
+  # whether the member takes part in a conversation. `name` is the member's full name,
+  # which the template hands in:
   # the question names the member in full before a destructive click, as the confirm
   # dialogs of the subscriber list do, and the name display register
   # (spec/views/name_display_register_guard_spec.rb) reads templates, not helpers. A
   # visible line goes through viewer_display_name.
-  def member_remove_question(name:, handover:)
-    [t('member_management.confirm_remove', name: name),
-     (t('member_management.handover_first', name: name) if handover)].compact.join(' ')
+  def member_remove_question(name:)
+    [t('member_management.confirm_remove', name: name), t('member_management.handover_first', name: name)].join(' ')
   end
 
   # Whether the list this answer belongs to is the one above the organisations

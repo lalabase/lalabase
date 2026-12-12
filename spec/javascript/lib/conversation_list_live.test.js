@@ -229,8 +229,8 @@ test("after a 404 or a redirect it is over: nothing asks again", () => {
   }
 })
 
-// A list that is gone (conversations switched off, the organisation the list
-// was narrowed to left the person's reach) kept its rows on screen until
+// A list that is gone (the organisation the list was narrowed to left the
+// person's reach) kept its rows on screen until
 // 2026-12-05: titles and last lines of what the person no longer reads. The
 // page leaves instead, and the visit shows what the server shows there now.
 test("the page leaves when its list is gone, as it does for a redirect", () => {

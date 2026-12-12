@@ -53,9 +53,9 @@ import { asking, current, due, heard, leaves, lookedAt, readBooked, settled, ver
 //   the server takes a reply of the reader (the session is alive then). A
 //   redirect means the server shows something else here (a member who was
 //   deactivated is sent to the organisation picker): the page leaves, as a
-//   visit does. So does a 404 (conversations were switched off, the
-//   organisation the list was narrowed to left the person's reach): rows that
-//   stayed would name what the person may no longer read.
+//   visit does. So does a 404 (the organisation the list was narrowed to left
+//   the person's reach): rows that stayed would name what the person may no
+//   longer read.
 // * An answer is drawn only on the page that asked, into the list element the
 //   request was sent for. An answer for a list that was swapped meanwhile is
 //   dropped and asked for again.

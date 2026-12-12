@@ -4,9 +4,9 @@ require 'rails_helper'
 
 # What:  an organisation as a guest sees it (the role an invitation into a conversation gives,
 #        Role.guest_for: no seat, no right), and a guest as the others see one:
-#        * the start of the organisation leads a guest to the list of the conversations, and
-#          to the inbox where conversations are off, with what the address asks of the
-#          assistant panel; a guest given the times and everybody else keep the overview;
+#        * the start of the organisation leads a guest to the list of the conversations,
+#          with what the address asks of the assistant panel; a guest given the times and
+#          everybody else keep the overview;
 #        * the sidebar and the phone's "Mehr" page offer a guest the inbox and the
 #          conversations, and nothing of the projects, the times, the meetings, the people,
 #          the search or the assistant; a project stays closed;
@@ -19,7 +19,7 @@ require 'rails_helper'
 #        overview with nothing to show.
 # How:   requests of signed-in people; the markup read for links and names.
 RSpec.describe 'The side of a guest', :ci_guard, type: :request do
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
   let(:seat_role) { in_org { create(:role, organisation: organisation) } }
   let(:guest_role) { in_org { Role.guest_for(organisation) } }
@@ -83,14 +83,6 @@ RSpec.describe 'The side of a guest', :ci_guard, type: :request do
       expect(response).to redirect_to(organisation_conversations_path(organisation))
     end
 
-    it 'leads a guest to the inbox where conversations are off' do
-      in_org { organisation.update!(conversations_enabled: false) }
-      sign_in gus
-      get organisation_root_path(organisation)
-
-      expect(response).to redirect_to(organisation_notifications_path(organisation))
-    end
-
     it 'keeps the overview for a guest who was given the times, as the sidebar offers it' do
       in_org { create(:time_session_permission, user: gus, project: project) }
       sign_in gus
@@ -147,17 +139,6 @@ RSpec.describe 'The side of a guest', :ci_guard, type: :request do
       expect(sidebar).to have_no_css('#assistant-panel-trigger')
       expect(sidebar).to have_no_text(I18n.t('navigation.projects_label'))
       expect(response.body).not_to include('Relaunch-Zebra')
-    end
-
-    it 'offers the inbox alone where conversations are off' do
-      in_org { organisation.update!(conversations_enabled: false) }
-      sign_in gus
-      get organisation_notifications_path(organisation)
-      follow_redirect! while response.redirect? # the inbox names its default filters in the address
-
-      expect(response).to have_http_status(:ok)
-      expect(sidebar).to have_css("a[href='#{organisation_notifications_path(organisation)}']")
-      expect(sidebar).to have_no_css("a[href='#{organisation_conversations_path(organisation)}']")
     end
 
     it 'keeps the projects of a member who reads them' do
@@ -225,7 +206,7 @@ RSpec.describe 'The side of a guest', :ci_guard, type: :request do
     end
 
     it 'goes by the role in the organisation of the conversation, also above the organisations' do
-      south = create(:organisation, :conversations_enabled, name: 'Süd GmbH')
+      south = create(:organisation, name: 'Süd GmbH')
       in_org(south) do
         create(:membership, user: ada, organisation: south, role: create(:admin_role, organisation: south), active: true)
         create(:membership, user: gus, organisation: south, role: create(:role, organisation: south), active: true)

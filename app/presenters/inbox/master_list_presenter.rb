@@ -68,7 +68,7 @@ module Inbox
     # listed_elsewhere_in: the ids of the organisations in which a row about a
     # conversation has a place of its own (Inbox::ListedElsewhere.organisation_ids,
     # asked once per request). Required, so no list can forget the question; []
-    # where no organisation has such a place.
+    # (no organisation given) leaves the scope as it came.
     def self.narrow(scope, filters, time_zone:, listed_elsewhere_in:)
       Inbox::ListedElsewhere.without(scope, organisation_ids: listed_elsewhere_in)
                             .apply_filters(filters).active_in_period(filters['period'], time_zone: time_zone)

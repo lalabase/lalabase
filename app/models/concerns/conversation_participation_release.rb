@@ -33,8 +33,8 @@
 # * Deactivating ends nothing: the row stays, and the read rule hides the
 #   conversation until the membership is active again.
 #
-# Who reads is a rule of the data: the switch of the conversations is not
-# asked. The step runs under the tenant of the membership's organisation
+# Who reads is a rule of the data. The step runs under the tenant of the
+# membership's organisation
 # (none: nothing to do), whatever tenant the caller set.
 #
 # Lock order of a removal: the account (shared, PersonLinkRelease), the
@@ -104,12 +104,12 @@ module ConversationParticipationRelease
   # The signal of every entry, after the outermost transaction commits; never
   # when it rolls back.
   def self.signal_after_commit(entries)
-    signals = entries.map { |each| [each.conversation_id, each.position, each.conversation.organisation] }
+    signals = entries.map { |each| [each.conversation_id, each.position] }
     return if signals.empty?
 
     ActiveRecord.after_all_transactions_commit do
-      signals.each do |conversation_id, position, organisation|
-        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position, organisation: organisation)
+      signals.each do |conversation_id, position|
+        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position)
       end
     end
   end

@@ -106,7 +106,7 @@ RSpec.describe 'API V1 a new conversation', :ci_guard, type: :request do
       start(north, token_for, recipient_ids: [author.id], body: 'Geheimer Wortlaut.')
 
       expect(response).to have_http_status(:created)
-      expect(sent).to eq([{ conversation_id: data['id'], position: 1, organisation: north }])
+      expect(sent).to eq([{ conversation_id: data['id'], position: 1 }])
     end
 
     it 'takes a title as the web does: trimmed, blank is none, at most 255 characters' do
@@ -303,22 +303,22 @@ RSpec.describe 'API V1 a new conversation', :ci_guard, type: :request do
       expect(response).to have_http_status(:created)
     end
 
-    it 'answers 404 where conversations are off, for a token that does not reach the organisation or only some projects of it' do
+    it 'answers 404 for a token that does not reach the organisation or only some projects of it' do
       before = counts
 
-      each_request([[quiet, token_for], [north, token_for(organisations: [south])],
+      each_request([[north, token_for(organisations: [south])],
                     [north, token_for(project_scopes: { north => [project_a] })]]) do |organisation, pat|
         start(organisation, pat, recipient_ids: [author.id], body: 'Hallo.')
         expect_not_found
       end
       expect(counts).to eq(before)
-      # The counterpart: a token that reaches every project of an organisation where they are on.
+      # The counterpart: a token that reaches every project of the organisation.
       start(north, token_for(organisations: [north]), recipient_ids: [author.id], body: 'Hallo.')
       expect(response).to have_http_status(:created)
     end
 
     it 'answers 404 for an organisation the owner is no active member of, an unknown id and a malformed one' do
-      elsewhere = create(:organisation, name: 'Fremdwerk Probe', conversations_enabled: true)
+      elsewhere = create(:organisation, name: 'Fremdwerk Probe')
       deactivate!(south)
       before = counts
 

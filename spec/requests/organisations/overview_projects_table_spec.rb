@@ -14,7 +14,6 @@ RSpec.describe 'Overview widget "Projekte"', :ci_guard, type: :request do
   let(:hidden_project) { new_project('Projekt Geheim') }
 
   before do
-    switch_conversations(on: false)
     ActsAsTenant.current_tenant = organisation
     status_field(project_x, [['Open', ['is_new']], ['Closed', ['is_closed']], ['Later', ['is_backlog']]])
     status_field(project_y, [['Open', ['is_new']], ['Closed', ['is_in_progress']], ['Done', ['is_completed']]])

@@ -92,8 +92,7 @@ RSpec.describe Actors::DecideConversationSuccessor, type: :service do
       entry = decide(proposal, :accept).resource
 
       expect(Conversations::LiveSignal).to have_received(:call).once
-                                                               .with(conversation_id: conversation.id, position: entry.position,
-                                                                     organisation: organisation)
+                                                               .with(conversation_id: conversation.id, position: entry.position)
     end
 
     it 'marks the row the candidate kept from an earlier participation read' do

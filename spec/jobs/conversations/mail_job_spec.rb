@@ -6,9 +6,9 @@ require 'rails_helper'
 #   A post starts a clock for every reader whose clock does not run and enqueues the job
 #   five minutes later; later posts do not move it. The job closes without a mail when
 #   nothing is unread any more, when the person no longer reads the conversation, when
-#   their setting says "never", when they muted it, or when conversations are switched
-#   off; it comes back while the person is in Lalabase and the hour is not over;
-#   otherwise it writes one email row with the posts it carries, and the mail goes.
+#   their setting says "never", or when they muted it; it comes back while the person is
+#   in Lalabase and the hour is not over; otherwise it writes one email row with the
+#   posts it carries, and the mail goes.
 # Why: a mail carries the text of the messages out of Lalabase. It must go only to
 #   somebody who reads the conversation when it leaves, only once per post, and the mail
 #   log of the instance must not keep what it said.
@@ -16,7 +16,7 @@ require 'rails_helper'
 #   (the first example of each group), the posts are written through the actor the page
 #   uses, the jobs run from their serialized form at the time they were enqueued for, and
 #   the mail and its log are read as delivered and as stored.
-RSpec.describe Conversations::MailJob, :ci_guard, :conversations_on, type: :job do
+RSpec.describe Conversations::MailJob, :ci_guard, type: :job do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
@@ -356,16 +356,6 @@ RSpec.describe Conversations::MailJob, :ci_guard, :conversations_on, type: :job 
       expect(email_rows.count).to eq(2)
     end
 
-    it 'when conversations are switched off in the organisation' do
-      write('Erste Nachricht', at: start + 1.minute)
-      switch_conversations(on: false)
-
-      run_mail_jobs(at: start + 6.minutes)
-
-      expect(email_rows).to be_empty
-      expect(participant(reader).mail_open_since).to be_nil
-    end
-
     # The job the writer enqueued names a conversation that is gone by the time it
     # runs: it cannot be loaded, and the job is discarded. Beside it, the job of a
     # conversation that lives writes its row.
@@ -423,7 +413,6 @@ RSpec.describe Conversations::MailJob, :ci_guard, :conversations_on, type: :job 
         NotificationSubscription.create!(user: spec.reader, subscribable: spec.conversation, mode: 'mute',
                                          organisation: spec.organisation)
       },
-      'conversations were switched off' => ->(spec) { spec.switch_conversations(on: false) },
       'the person read the messages it carries' => lambda { |spec|
         spec.read_up_to(spec.email_rows.sole.payload['last_post_id'])
       }

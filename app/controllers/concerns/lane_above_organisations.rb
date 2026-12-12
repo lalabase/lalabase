@@ -6,35 +6,19 @@
 # organisation; its lane shows something of ONE organisation, so the request that
 # draws the lane takes that organisation for its own, for as long as it draws.
 #
-# It includes InboxLane and answers one of its questions another way: above the
-# organisations the lane parameters of the conversations are asked of the person, not
-# of an organisation.
+# It includes InboxLane and finds the organisation of a conversation the lane names
+# among the person's organisations (#conversation_lane_organisation).
 module LaneAboveOrganisations
   extend ActiveSupport::Concern
   include InboxLane
 
   private
 
-  # Above the organisations the two lane parameters of the conversations
-  # (?conversation=, ?new=conversation) are asked of the person: they name something
-  # while one of their active organisations has conversations
-  # (Conversations.enabled_for?). What they name stands in an organisation that is on: a
-  # conversation found by Conversations::Locate only there
-  # (#conversation_lane_organisation), the form only for Conversations.organisations_for,
-  # and a row's lane asks the row's organisation. Asked once per request.
-  def lane_conversations_on?
-    return @lane_conversations_on if defined?(@lane_conversations_on)
-
-    @lane_conversations_on = Conversations.enabled_for?(current_user)
-  end
-
-  # The organisation in which the person reads the conversation ?conversation= names, if
-  # conversations are on there (the instance switch or its own): a conversation of an
-  # organisation switched off names nothing, like any other refusal. Found through the
-  # read rule, per organisation under its own tenant (Conversations::Locate).
+  # The organisation in which the person reads the conversation ?conversation= names.
+  # Found through the read rule, per organisation under its own tenant
+  # (Conversations::Locate): a conversation the person does not read names nothing.
   def conversation_lane_organisation
-    organisation = Conversations::Locate.call(user: current_user, id: params[:conversation])
-    organisation if organisation && Conversations.enabled_in?(organisation)
+    Conversations::Locate.call(user: current_user, id: params[:conversation])
   end
 
   # The organisation of the lane as the current one of this request, for its

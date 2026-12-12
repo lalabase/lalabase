@@ -14,7 +14,7 @@ require 'rails_helper'
 #        normalised_headers and #normalised); the statements of a request are
 #        counted (spec/support/sql_capture.rb). Every refusal stands beside a
 #        request that gets through.
-RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, type: :request do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:other_organisation) { create(:organisation, name: 'Süd GmbH') }
   let(:admin_role) { in_org { create(:admin_role, organisation: organisation) } }
@@ -209,20 +209,6 @@ RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conver
       expect(proposal_jobs).to be_empty
     end
 
-    it 'answers 404 where conversations are off, page and request, where they are on it gets through' do
-      sign_in ada
-      propose(cleo.id)
-      expect(proposal_jobs.size).to eq(1)
-      clear_enqueued_jobs
-
-      switch_conversations(on: false)
-      get proposal_page
-      expect(response).to have_http_status(:not_found)
-      propose(cleo.id)
-      expect(response).to have_http_status(:not_found)
-      expect(proposal_jobs).to be_empty
-    end
-
     it 'answers as every page of an organisation the admin is no member of, and enqueues nothing' do
       sign_in ada
       propose(cleo.id)
@@ -245,7 +231,7 @@ RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conver
   describe 'the row "Nachfolge vorschlagen …" of the members page' do
     def menu_row = page.at_css("[data-members-head-menu] a[href='#{proposal_page}']")
 
-    it 'stands in the head for an account admin, and not for a member or where conversations are off' do
+    it 'stands in the head for an account admin, and not for a member' do
       sign_in ada
       get members_page
       expect(menu_row.text.strip).to eq(I18n.t('member_management.succession.menu'))
@@ -253,12 +239,6 @@ RSpec.describe 'Proposing a successor, as the admin sees it', :ci_guard, :conver
       sign_in ben
       get members_page
       expect(response).to have_http_status(:ok)
-      expect(page.at_css('#members_workspace')).to be_present
-      expect(menu_row).to be_nil
-
-      switch_conversations(on: false)
-      sign_in ada
-      get members_page
       expect(page.at_css('#members_workspace')).to be_present
       expect(menu_row).to be_nil
     end

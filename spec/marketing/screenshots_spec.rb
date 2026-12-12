@@ -461,10 +461,8 @@ RSpec.describe 'Marketing screenshots', :marketing_screenshots, type: :system do
           succeed(Actors::MarkConversationRead.call(conversation:, current_user: world.signed_in, up_to: newest.id))
         end
 
-        # The list of the conversations with one of them open in the lane beside it. The
-        # switch of this organisation alone, as the operator sets it in the admin area.
+        # The list of the conversations with one of them open in the lane beside it.
         it 'takes the messages' do
-          world.organisation.update!(conversations_enabled: true)
           open = start_conversations(locale).first
           visit organisation_conversations_path(world.organisation, conversation: open.id)
           expect(page).to have_css('#ticket_pane [data-lane-title]', text: open.title)

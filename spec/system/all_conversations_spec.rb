@@ -27,15 +27,13 @@ require 'rails_helper'
 #   conversation whose lane was shut while it loaded;
 # * the page leaves when its list is gone, and its select says what the list shows.
 RSpec.describe 'All messages above the organisations', type: :system do
-  let(:north) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
-  let(:south) { create(:organisation, :conversations_enabled, name: 'Suedhang AG') }
+  let(:north) { create(:organisation, name: 'Nord GmbH') }
+  let(:south) { create(:organisation, name: 'Suedhang AG') }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Leserin') }
   let(:ben) { create(:user, first_name: 'Ben', last_name: 'Schreiber') }
 
   before do
     Prosopite.pause
-    # The switch of the instance is off: each organisation's own switch is on.
-    switch_conversations(on: false)
     [north, south].each do |organisation|
       ActsAsTenant.with_tenant(organisation) do
         role = create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE)
@@ -435,7 +433,7 @@ RSpec.describe 'All messages above the organisations', type: :system do
   it 'leaves the page when its list is gone, and keeps no row of it' do
     # A third organisation: with one left, the page would lead on to the list of that one
     # (a redirect, which made the page leave before as well).
-    east = create(:organisation, :conversations_enabled, name: 'Ostwerk KG')
+    east = create(:organisation, name: 'Ostwerk KG')
     ActsAsTenant.with_tenant(east) do
       create(:membership, user: ada, organisation: east, active: true,
                           role: create(:role, organisation: east, title: Role::ACCOUNT_ADMIN_TITLE))

@@ -17,7 +17,6 @@ Rails.application.routes.draw do
         patch :toggle_code_indexing # operator flips whether repositories are indexed
         patch :toggle_assistant    # operator flips the per-org assistant (S3a, §13-2)
         patch :toggle_data_import  # operator flips the per-org CodebaseHQ import
-        patch :toggle_conversations # operator flips the conversations of one organisation
         # the subdomain the organisation is shown under (doc/org_subdomains_plan.md, S1)
         patch :subdomain, to: 'organisation_subdomains#update'
       end
@@ -230,8 +229,8 @@ Rails.application.routes.draw do
   # of one organisation stays at /org/:organisation_id/inbox.
   get 'inbox', to: 'all_inboxes#index', as: :all_inboxes
   # The conversations above the organisations ("Alle Nachrichten"): one list over
-  # the conversations of every organisation of the person in which conversations
-  # are on, a conversation or the form that starts one in its lane. Nothing is
+  # the conversations of every organisation of the person, a conversation or the
+  # form that starts one in its lane. Nothing is
   # written here: a reply, a start and a read go to the organisation's own routes.
   # The conversations of one organisation stay at /org/:organisation_id/conversations.
   get 'conversations', to: 'all_conversations#index', as: :all_conversations
@@ -527,14 +526,10 @@ Rails.application.routes.draw do
       end
     end
 
-    # Conversations: messages between members of this organisation. The routes
-    # exist only while conversations are switched on for the organisation in the
-    # address (Conversations.enabled_for_id?: LALABASE_CONVERSATIONS for every
-    # organisation, else the organisation's own switch): switched off, every address
-    # below answers 404 to somebody who belongs to the organisation, and the
-    # controllers ask the same question again (ConversationsSwitch.shut?). Anybody
-    # else is answered as on any page of an organisation they cannot open, so no
-    # answer tells a stranger the switch.
+    # Conversations: messages between members of this organisation. Who reads one
+    # is Conversation.visible_to alone: every controller below finds a conversation
+    # through it, and somebody who does not read it gets the 404 of one that does
+    # not exist.
     # `timeline` is a further page of the posts, `read` books what a page
     # showed (it takes up_to; opening a conversation reads nothing).
     # `recipients` is the part of the form that belongs to the organisation:
@@ -542,55 +537,51 @@ Rails.application.routes.draw do
     # `update` is the title and the label; archive and mute are the person's
     # own; `participants` is "+ Person" in the head (the panel, adding one,
     # removing one by the id of their account).
-    constraints(->(request) { !ConversationsSwitch.shut?(request.path_parameters[:organisation_id]) { ConversationsSwitch.person_of(request) } }) do
-      resources :conversations, only: %i[index show new create update destroy] do
-        get :recipients, on: :collection
+    resources :conversations, only: %i[index show new create update destroy] do
+      get :recipients, on: :collection
+      member do
+        get :timeline
+        patch :read
+        patch :archive
+        patch :unarchive
+        patch :mute
+        patch :unmute
+      end
+      resources :participants, only: %i[new create destroy], controller: 'conversation_participants'
+      # `translation` is a message in the language of its reader: made by the
+      # organisation's AI at the first reader's click, kept at the message from
+      # then on (Conversations::PostTranslation). It names no text and no language.
+      resources :posts, only: :create, controller: 'conversation_posts' do
+        resource :translation, only: :create, controller: 'conversation_post_translations'
+      end
+      # An invitation into the conversation that expired, sent again
+      # ("Erneut einladen", Actors::ResendConversationInvitation).
+      resources :invitations, only: [], controller: 'conversation_invitations' do
+        post :resend, on: :member
+      end
+      # A successor proposed by an admin, decided by the person who is alone in
+      # the conversation (Actors::DecideConversationSuccessor). No list: an
+      # open proposal is drawn in the notice above the reply field.
+      resources :successor_proposals, only: [], controller: 'conversation_successor_proposals' do
         member do
-          get :timeline
-          patch :read
-          patch :archive
-          patch :unarchive
-          patch :mute
-          patch :unmute
-        end
-        resources :participants, only: %i[new create destroy], controller: 'conversation_participants'
-        # `translation` is a message in the language of its reader: made by the
-        # organisation's AI at the first reader's click, kept at the message from
-        # then on (Conversations::PostTranslation). It names no text and no language.
-        resources :posts, only: :create, controller: 'conversation_posts' do
-          resource :translation, only: :create, controller: 'conversation_post_translations'
-        end
-        # An invitation into the conversation that expired, sent again
-        # ("Erneut einladen", Actors::ResendConversationInvitation).
-        resources :invitations, only: [], controller: 'conversation_invitations' do
-          post :resend, on: :member
-        end
-        # A successor proposed by an admin, decided by the person who is alone in
-        # the conversation (Actors::DecideConversationSuccessor). No list: an
-        # open proposal is drawn in the notice above the reply field.
-        resources :successor_proposals, only: [], controller: 'conversation_successor_proposals' do
-          member do
-            patch :accept
-            patch :decline
-          end
+          patch :accept
+          patch :decline
         end
       end
-      # "Um Übergabe bitten" in the "···" of a member on the members page: one row in
-      # that member's inbox (Actors::RequestConversationHandover). Inside the switch:
-      # where conversations are off, the door does not exist.
-      resources :memberships, only: [] do
-        resource :handover_request, only: :create, controller: 'conversation_handover_requests'
-      end
-      # "Nachfolge vorschlagen …" in the head of the members page: an account admin
-      # names a successor, and Conversations::SuccessorProposalJob writes the
-      # proposals. The page and its answer read no conversation.
-      resource :conversation_succession, only: %i[new create]
     end
+    # "Um Übergabe bitten" in the "···" of a member on the members page: one row in
+    # that member's inbox (Actors::RequestConversationHandover).
+    resources :memberships, only: [] do
+      resource :handover_request, only: :create, controller: 'conversation_handover_requests'
+    end
+    # "Nachfolge vorschlagen …" in the head of the members page: an account admin
+    # names a successor, and Conversations::SuccessorProposalJob writes the
+    # proposals. The page and its answer read no conversation.
+    resource :conversation_succession, only: %i[new create]
 
     # The translate button of a field somebody writes to others in: the draft
     # comes in, the same draft in another language goes back, nothing is stored
-    # (Translations::Draft). Outside the switch of the conversations: the comment
-    # and the ticket form use the same door.
+    # (Translations::Draft). The comment and the ticket form use the same door.
     resources :translations, only: :create
 
     # 301 redirects from the old /notifications path to /inbox.
@@ -1129,7 +1120,7 @@ Rails.application.routes.draw do
         # K4c: the glossary of one organisation (its working terms), read only.
         resources :terms, only: %i[index]
         # API 1.20: whom the token's owner may write to, and a new conversation,
-        # in one organisation where conversations are on.
+        # in one organisation.
         resources :conversation_recipients, only: %i[index]
         resources :conversations, only: %i[create]
       end

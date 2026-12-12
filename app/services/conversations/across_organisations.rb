@@ -1,18 +1,17 @@
 # frozen_string_literal: true
 
-# The conversations of a person as ONE list, across the organisations in which
-# conversations are on: the read of the page above the organisations
+# The conversations of a person as ONE list, across their organisations: the read of
+# the page above the organisations
 # (GET /conversations, AllConversationsController).
 # Entry point: call
 #
 # * Stays inside the tenant, as Conversations::Locate and People::AcrossOrganisations
 #   do: it walks the organisations of Conversations.organisations_for (the person's
-#   active organisations in which conversations are on) and reads each of them under
+#   active organisations) and reads each of them under
 #   ActsAsTenant.with_tenant, through the read rule (Conversation.visible_to). No query
 #   reads across organisations, and the tenant is lifted nowhere.
-# * An organisation that is off contributes nothing and is not named: not in a row and
-#   not among #organisations (the options of the filter). Which organisations are on is
-#   asked here, of the one owner of that question; a caller hands none in.
+# * Which organisations the list reads is asked here, of the one owner of that
+#   question; a caller hands none in.
 # * Keys first. The newest post decides the order, whatever organisation it is in, so
 #   the page is cut after the merge: per organisation one count and the keys (id and
 #   last_post_at) of at most the rows up to the end of the page asked for, merged and
@@ -39,8 +38,7 @@
 module Conversations
   class AcrossOrganisations
     # `org` names no organisation the list can show: a malformed id, a missing or foreign
-    # organisation, a deactivated membership, an organisation in which conversations are
-    # off. One answer for all of them.
+    # organisation, a deactivated membership. One answer for all of them.
     class UnknownOrganisation < StandardError; end
 
     # rows: the rows of the page shown. organisations: [{ id:, name: }], the organisations
@@ -79,13 +77,13 @@ module Conversations
     end
 
     def call
-      on = Conversations.organisations_for(@user, reach: @reach).to_a
-      chosen = narrowed(on)
+      listed = Conversations.organisations_for(@user, reach: @reach).to_a
+      chosen = narrowed(listed)
       counts = chosen.index_with { |organisation| in_listed_organisation(organisation) { readable.count } }
       page = Pagination::Page.new(count: counts.values.sum, page: @page, limit: @per_page, past_end: :last)
 
       Result.new(rows: rows_of(keys_of_page(counts, page)), page: page,
-                 organisations: on.map { |organisation| { id: organisation.id, name: organisation.name } })
+                 organisations: listed.map { |organisation| { id: organisation.id, name: organisation.name } })
     end
 
     private

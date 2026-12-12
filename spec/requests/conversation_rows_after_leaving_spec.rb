@@ -6,8 +6,11 @@ require 'rails_helper'
 #        longer reads (the participant row is gone): the inbox of the
 #        organisation and the inbox above the organisations do not list it, a
 #        kept address of the row (open, show, the lane) answers like a missing
-#        one, and no action on the kept id changes it. Beside each: the same
-#        request while the person still takes part.
+#        one, and no action on the kept id changes it. Beside each list and the
+#        open address: the same request while the person still takes part (a
+#        row about a conversation is listed in the list of the conversations,
+#        never in an inbox list: there it is counted, and its address opens).
+#        The lane of a kept id is the missing lane for a participant as well.
 # Why:   the rule is Notification.readable (conversation_row_access_spec.rb
 #        asks every reader); this file asks the doors a browser uses, with the
 #        ids and the links somebody kept from before.
@@ -15,7 +18,6 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:reader) { create(:user, first_name: 'Lea', last_name: 'Leserin') }
   let(:author) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
-  let(:label) { I18n.t('views.organisations.notifications.event_short.conversation_posted') }
 
   let!(:row_and_conversation) do
     Prosopite.pause do
@@ -61,8 +63,9 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
       response.body
     end
 
-    it 'lists the row of a participant' do
-      expect(listed?(inbox)).to be true
+    it 'counts the row of a participant, and lists it only under the conversations' do
+      expect(listed?(inbox)).to be false
+      expect(reader.unread_notifications_count(organisation)).to eq(1)
     end
 
     it 'does not list it after the person left, and counts nothing' do
@@ -90,17 +93,28 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
       response.body
     end
 
-    it 'lists the row of a participant' do
-      expect(listed?(inbox)).to be true
+    # The count of the organisation in the sidebar of the page (everything unread).
+    def count_at(body, name)
+      link = Nokogiri::HTML(body).css('[data-all-inboxes-nav] nav a').find { |a| a.text.squish.sub(/ \d+\z/, '') == name }
+      expect(link).to be_present
+      link.text.squish[/ (\d+)\z/, 1]
     end
 
-    it 'does not list it after the person left' do
+    it 'counts the row of a participant at its organisation, and lists it only under the conversations' do
+      body = inbox
+
+      expect(listed?(body)).to be false
+      expect(count_at(body, 'Nord GmbH')).to eq('1')
+    end
+
+    it 'does not list it after the person left, and counts nothing' do
       leave!
 
       body = inbox
 
       expect(listed?(body)).to be false
       expect(body).not_to include(row.id)
+      expect(count_at(body, 'Nord GmbH')).to be_nil
     end
 
     it 'answers a row action on the kept id like a missing row' do
@@ -162,13 +176,14 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
 
   it 'gives the row back when the person takes part again' do
     leave!
-    get organisation_notifications_path(organisation, state_filters: %w[read unread])
-    expect(listed?(response.body)).to be false
+    expect(reader.unread_notifications_count(organisation)).to eq(0)
 
     create(:conversation_participant, conversation: conversation, organisation: organisation, user: reader)
-    get organisation_notifications_path(organisation, state_filters: %w[read unread])
+    Current.reset
 
-    expect(listed?(response.body)).to be true
-    expect(Nokogiri::HTML(response.body).at_css("[data-notification-id='#{row.id}'] .inbox-row__title").text.strip).to eq(label)
+    expect(reader.unread_notifications_count(organisation)).to eq(1)
+    get open_organisation_notification_path(organisation, row)
+    expect(response).to have_http_status(:see_other)
+    expect(response.location).to include(conversation.id)
   end
 end

@@ -3,8 +3,8 @@
 require 'rails_helper'
 
 # What:  who may listen to the live signal of a conversation
-#        (Conversations::LiveChannel): a person the read rule lets read it,
-#        while conversations are switched on, and nobody else.
+#        (Conversations::LiveChannel): a person the read rule lets read it, in
+#        a session that was not signed out since, and nobody else.
 # Why:   until 2026-11-30 a page subscribed with a stream name signed by Turbo,
 #        which Turbo::StreamsChannel checked for its signature alone. The name
 #        never expired and asked no rule: whoever had copied it from a page
@@ -15,7 +15,7 @@ require 'rails_helper'
 #        left open in the background, or a client that ignored the 404 of its
 #        next question, kept hearing every signal after the participation, the
 #        membership or the session had ended. The channel asks for every signal.
-RSpec.describe Conversations::LiveChannel, :ci_guard, :conversations_on, type: :channel do
+RSpec.describe Conversations::LiveChannel, :ci_guard, type: :channel do
   let(:organisation) { create(:organisation) }
   let(:role) do
     ActsAsTenant.with_tenant(organisation) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
@@ -115,14 +115,6 @@ RSpec.describe Conversations::LiveChannel, :ci_guard, :conversations_on, type: :
     expect(subscription).to be_rejected
   end
 
-  it 'rejects every subscription while conversations are switched off' do
-    switch_conversations(on: false)
-
-    listen_as(ben, conversation_id: conversation.id)
-
-    expect(subscription).to be_rejected
-  end
-
   it 'rejects a connection whose session was signed out elsewhere since it was made' do
     connected_as = User.find(ben.id)
     ben.end_sessions_everywhere!
@@ -158,9 +150,8 @@ RSpec.describe Conversations::LiveChannel, :ci_guard, :conversations_on, type: :
       Prosopite.pause { handler.call(ActiveSupport::JSON.encode(signal)) }
     end
 
-    # Switched on for the instance, the channel asks no organisation: not when the page
-    # subscribes, not for a signal.
-    it 'reads no organisation while the variable switches every organisation on' do
+    # The channel asks no organisation: not when the page subscribes, not for a signal.
+    it 'reads no organisation, not when the page subscribes and not for a signal' do
       statements = capture_sql do
         handler = handler_of(ben)
         2.times { deliver(handler) }
@@ -188,8 +179,7 @@ RSpec.describe Conversations::LiveChannel, :ci_guard, :conversations_on, type: :
       'the membership was deactivated' => lambda { |_conversation, ben, organisation|
         Membership.where(user_id: ben.id, organisation_id: organisation.id).update_all(active: false)
       },
-      'the session was signed out elsewhere' => ->(_conversation, ben, _organisation) { ben.end_sessions_everywhere! },
-      'conversations were switched off' => ->(*) { switch_conversations(on: false) }
+      'the session was signed out elsewhere' => ->(_conversation, ben, _organisation) { ben.end_sessions_everywhere! }
     }.each do |change, apply|
       it "stops once #{change}, and passes nothing more on" do
         handler = handler_of(ben)
@@ -203,10 +193,9 @@ RSpec.describe Conversations::LiveChannel, :ci_guard, :conversations_on, type: :
       end
     end
 
-    # The switch of one organisation, the variable unset: the channel streams a conversation
-    # of an organisation that is on, rejects one of an organisation that is off, and stops
-    # once the organisation is switched off between two signals.
-    context 'the switch of one organisation, the variable unset' do
+    # A person who takes part in conversations of two organisations: the channel, without a
+    # tenant, finds each through the read rule.
+    context 'a person in two organisations' do
       let(:other) { create(:organisation, name: 'Zeta GmbH') }
       let(:other_conversation) do
         Prosopite.pause do
@@ -221,40 +210,14 @@ RSpec.describe Conversations::LiveChannel, :ci_guard, :conversations_on, type: :
         end
       end
 
-      before do
-        switch_conversations(on: false)
-        organisation.update!(conversations_enabled: true)
-      end
-
-      it 'streams a conversation of the organisation that is on and rejects one of an organisation that is off' do
+      it 'streams the conversation of each organisation the person takes part in' do
         listen_as(ben, conversation_id: conversation.id)
         expect(subscription).to be_confirmed
         expect(subscription).to have_stream_from(stream)
 
         listen_as(ben, conversation_id: other_conversation.id)
-        expect(subscription).to be_rejected
-      end
-
-      it 'streams a conversation of the organisation that is on to a person who is in one that is off as well' do
-        other_conversation
-
-        listen_as(ben, conversation_id: conversation.id)
         expect(subscription).to be_confirmed
-        expect(subscription).to have_stream_from(stream)
-
-        listen_as(ben, conversation_id: other_conversation.id)
-        expect(subscription).to be_rejected
-      end
-
-      it 'stops once the organisation is switched off, and passes nothing more on' do
-        handler = handler_of(ben)
-        deliver(handler)
-
-        organisation.update!(conversations_enabled: false)
-        2.times { deliver(handler) }
-
-        expect(transmissions).to eq([signal])
-        expect(subscription).not_to have_stream_from(stream)
+        expect(subscription).to have_stream_from(Conversations::LiveSignal.stream(other_conversation.id))
       end
     end
   end

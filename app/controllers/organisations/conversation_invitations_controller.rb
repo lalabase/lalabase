@@ -3,8 +3,7 @@
 module Organisations
   # "Erneut einladen" at a conversation that waits for an invitation that
   # expired (the status line under the head of its lane,
-  # organisations/conversations/_waiting). Behind the switch like the
-  # conversations themselves (ConversationsSwitch).
+  # organisations/conversations/_waiting).
   #
   # The conversation is found through the rule (policy_scope), so somebody who
   # does not read it gets the 404 of a conversation that does not exist. Whoever
@@ -22,7 +21,6 @@ module Organisations
   # conversation runs in, the reader's own (ReaderTimeZone): the line must not
   # say another time after the click than before it.
   class ConversationInvitationsController < BaseController
-    include ConversationsSwitch
     include ReaderTimeZone
 
     def resend

@@ -9,12 +9,8 @@ module Organisations
   # allowed for: the members list as it stood, with one sentence, whether the member has
   # conversations or not, and also when the request of today exists already. A
   # refusal is the page's own (Pundit, as for the other writes of the members
-  # page); a membership of another organisation is not found. Behind the switch
-  # like the conversations themselves (ConversationsSwitch and the route
-  # constraint).
+  # page); a membership of another organisation is not found.
   class ConversationHandoverRequestsController < BaseController
-    include ConversationsSwitch
-
     # What the members list keeps in its address (Organisations::MembershipsHelper#membership_list_params).
     LIST_STATE = %w[q sort direction membership_id].freeze
 

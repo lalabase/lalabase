@@ -4,13 +4,13 @@ require 'rails_helper'
 
 # What: "Alle Nachrichten", the conversations of a person above the organisations
 #       (GET /conversations, AllConversationsController): one list over every organisation
-#       in which conversations are on, a conversation or the form that starts one in the
-#       lane beside it, and the list alone for the page that asks for its rows again.
+#       of the person, a conversation or the form that starts one in the lane beside it,
+#       and the list alone for the page that asks for its rows again.
 # Why:  the page has no organisation and shows correspondence of several. Pinned:
-#       * whom the page exists for (two or more active organisations, conversations on in
-#         one of them), and where everybody else is led;
-#       * a row only for a conversation the person reads now, in an organisation that is
-#         on, each naming its organisation, the newest post first;
+#       * whom the page exists for (two or more active organisations), and where everybody
+#         else is led;
+#       * a row only for a conversation the person reads now, each naming its organisation,
+#         the newest post first;
 #       * `org` narrows and names nothing else: every other value is one 404;
 #       * the lane alone for the frame, found through the read rule in the organisation
 #         of the conversation, and ONE body for every id that names nothing;
@@ -21,15 +21,15 @@ require 'rails_helper'
 RSpec.describe 'The conversations above the organisations', :ci_guard, type: :request do
   let(:user) { create(:user, first_name: 'Ben', last_name: 'Leser') }
   let(:colleague) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
-  let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
-  let(:south) { create(:organisation, :conversations_enabled, name: 'Suedhang AG') }
-  # A member here as well, but conversations are off.
+  let(:north) { create(:organisation, name: 'Nordwind GmbH') }
+  let(:south) { create(:organisation, name: 'Suedhang AG') }
+  # A member here as well: a third organisation of the list, in which the person reads no
+  # conversation.
   let(:quiet) { create(:organisation, name: 'Mittelweg KG') }
 
   let(:frame) { { 'Turbo-Frame' => 'ticket_pane' } }
 
   before do
-    switch_conversations(on: false)
     [north, south, quiet].each do |organisation|
       member(user, organisation)
       member(colleague, organisation, admin: true)
@@ -100,7 +100,7 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
   end
 
   describe 'whom the page exists for' do
-    it 'shows the page to a person with several organisations, conversations on in one of them' do
+    it 'shows the page to a person with several organisations' do
       get all_conversations_path, params: { locale: 'de' }
 
       expect(response).to have_http_status(:ok)
@@ -110,21 +110,6 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
 
       get all_conversations_path, params: { locale: 'en' }
       expect(page.at_css('h1').text).to include('All messages')
-    end
-
-    it 'answers 404 while conversations are on in none of the person\'s organisations' do
-      [north, south].each { |organisation| organisation.update!(conversations_enabled: false) }
-
-      get all_conversations_path
-      expect_not_found
-
-      get all_conversations_path(conversation: SecureRandom.uuid), headers: frame
-      expect_not_found
-
-      # The switch of the instance opens it for everybody.
-      switch_conversations(on: true)
-      get all_conversations_path
-      expect(response).to have_http_status(:ok)
     end
 
     it 'leads a person with one organisation to the list of that organisation, with what the address named' do
@@ -145,22 +130,10 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(response).to redirect_to(organisation_conversations_path(north, conversation: id))
     end
 
-    it 'answers a person whose one organisation is off, and a person without any, 404' do
-      [north, south].each { |organisation| Membership.find_by(user: user, organisation: organisation).update!(active: false) }
-      get all_conversations_path
-      expect_not_found
-
-      Membership.find_by(user: user, organisation: quiet).update!(active: false)
-      get all_conversations_path
-      expect(response).to have_http_status(:not_found)
-    end
-
-    # The switch of the instance says conversations are on in every organisation. A person
-    # without an active one has none to read or to write in: until 2026-12-05 the page
-    # showed them an empty list and a "+" that led nowhere.
-    it 'answers a person without an active organisation 404 while the switch of the instance is on as well' do
+    # A person without an active organisation has none to read or to write in: until
+    # 2026-12-05 the page showed them an empty list and a "+" that led nowhere.
+    it 'answers a person without an active organisation 404' do
       [north, south, quiet].each { |organisation| Membership.find_by(user: user, organisation: organisation).update!(active: false) }
-      switch_conversations(on: true)
 
       get all_conversations_path
       expect_not_found
@@ -182,19 +155,16 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
     let!(:north_old) { conversation_in(north, title: 'Nord, alt', ago: 3.hours) }
     let!(:south_new) { conversation_in(south, title: 'Sued, neu', ago: 1.hour, body: 'Das Angebot steht.') }
     let!(:north_mid) { conversation_in(north, title: 'Nord, mittel', ago: 2.hours) }
-    let!(:off) { conversation_in(quiet, title: 'Aus-Tapir') }
     let!(:foreign) { conversation_in(north, title: 'Fremd-Okapi', recipients: [create(:user).tap { |other| member(other, north) }]) }
 
-    it 'lists the conversations of every organisation that is on, the newest post first, each naming its organisation' do
+    it 'lists the conversations of every organisation, the newest post first, each naming its organisation' do
       get all_conversations_path
 
       expect(response).to have_http_status(:ok)
       expect(row_titles).to eq(['Sued, neu', 'Nord, mittel', 'Nord, alt'])
       expect(rows.map { |each_row| each_row.at_css('[data-conversation-organisation]').text.strip })
         .to eq(['Suedhang AG', 'Nordwind GmbH', 'Nordwind GmbH'])
-      expect(response.body).not_to include('Aus-Tapir')
       expect(response.body).not_to include('Fremd-Okapi')
-      expect(response.body).not_to include(off.id)
       expect(response.body).not_to include(foreign.id)
     end
 
@@ -241,7 +211,7 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
 
       in_org(south) { ConversationParticipant.where(conversation_id: south_new.id, user_id: user.id).delete_all }
       Membership.find_by(user: user, organisation: north).update!(active: false)
-      # Still two active organisations (south and the quiet one), one of them on.
+      # Still two active organisations: south and the quiet one.
       get all_conversations_path
 
       expect(response).to have_http_status(:ok)
@@ -251,25 +221,15 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(response.body).not_to include('Nord, alt')
     end
 
-    it 'lists an organisation once conversations are switched on in it' do
-      get all_conversations_path
-      expect(response.body).not_to include('Aus-Tapir')
-
-      quiet.update!(conversations_enabled: true)
-      get all_conversations_path
-
-      expect(row_titles).to include('Aus-Tapir')
-    end
-
     describe 'narrowed to one organisation' do
       def select = page.at_css('select#all-conversations-organisation')
 
-      it 'offers the organisations that are on, and none that is off' do
+      it 'offers the organisations of the list' do
         get all_conversations_path, params: { locale: 'de' }
 
         expect(select['name']).to eq('org')
         expect(select.css('option').map { |option| [option.text, option['value']] })
-          .to eq([['Alle Organisationen', ''], ['Nordwind GmbH', north.id], ['Suedhang AG', south.id]])
+          .to eq([['Alle Organisationen', ''], ['Mittelweg KG', quiet.id], ['Nordwind GmbH', north.id], ['Suedhang AG', south.id]])
         expect(select.at_css('option[selected]')).to be_nil
         form = select.ancestors('form').first
         expect(form['action']).to eq(all_conversations_path)
@@ -286,13 +246,13 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       end
 
       it 'answers 404 for everything that names no organisation of the list' do
-        left = create(:organisation, :conversations_enabled, name: 'Ehemals GmbH')
+        left = create(:organisation, name: 'Ehemals GmbH')
         member(user, left, active: false)
-        stranger = create(:organisation, :conversations_enabled, name: 'Fremd AG')
+        stranger = create(:organisation, name: 'Fremd AG')
         get all_conversations_path(org: north.id)
         expect(response).to have_http_status(:ok)
 
-        [quiet.id, left.id, stranger.id, SecureRandom.uuid, 'not-an-id'].each do |org|
+        [left.id, stranger.id, SecureRandom.uuid, 'not-an-id'].each do |org|
           get all_conversations_path(org: org)
           expect(response).to have_http_status(:not_found), org
           expect(response.body).not_to include('Nord, alt')
@@ -318,16 +278,6 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
         expect(response).to have_http_status(:not_found)
         expect(response.body).to be_present
         expect(response.body).not_to include('Sued, neu')
-      end
-
-      it 'offers no choice while one organisation contributes' do
-        south.update!(conversations_enabled: false)
-
-        get all_conversations_path
-
-        expect(response).to have_http_status(:ok)
-        expect(select).to be_nil
-        expect(row_titles).to eq(['Nord, mittel', 'Nord, alt'])
       end
     end
 
@@ -392,7 +342,7 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
 
         expect(row_titles.size).to eq(3)
         expect(tenants).not_to be_empty
-        expect(tenants.uniq).to contain_exactly(north, south)
+        expect(tenants.uniq).to contain_exactly(north, south, quiet)
         expect(ActsAsTenant.current_tenant).to be_nil
       ensure
         ActiveSupport::Notifications.unsubscribe(sub)
@@ -522,10 +472,9 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(unread).to eq(1)
     end
 
-    # ONE answer for an id that names nothing the reader reads in an organisation that is
-    # on: never a 403, never a title, never the name of an organisation.
+    # ONE answer for an id that names nothing the reader reads: never a 403, never a
+    # title, never the name of an organisation.
     it 'answers every id that names nothing with one body' do
-      off = conversation_in(quiet, title: 'Aus-Tapir')
       stranger = create(:user).tap { |other| member(other, north) }
       foreign = conversation_in(north, title: 'Fremd-Okapi', recipients: [stranger])
       ended = conversation_in(south, title: 'Vorbei-Lama')
@@ -541,7 +490,7 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(missing).to include(I18n.t('views.organisations.conversations.lane.missing_title'))
       expect(missing).not_to include('ticket_display_frame')
 
-      [off.id, foreign.id, ended.id, 'not-an-id', "#{south_one.id}x"].each do |id|
+      [foreign.id, ended.id, 'not-an-id', "#{south_one.id}x"].each do |id|
         lane_alone(conversation: id)
         expect(response).to have_http_status(:ok), id
         expect(response.body).to eq(missing), id
@@ -565,13 +514,13 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       def form = lane.at_css('#new_conversation_form')
       def organisations_offered = form.css('select#conversation_in option').map { |option| [option.text, option['value']] }
 
-      it 'offers the organisations that are on in "In", chooses none, and waits with "Senden"' do
+      it 'offers the organisations of the list in "In", chooses none, and waits with "Senden"' do
         lane_alone(new: 'conversation', locale: 'de')
 
         expect(response).to have_http_status(:ok)
         expect(response.body).not_to include('<html')
         expect(organisations_offered.reject { |_text, value| value.blank? })
-          .to eq([['Nordwind GmbH', north.id], ['Suedhang AG', south.id]])
+          .to eq([['Mittelweg KG', quiet.id], ['Nordwind GmbH', north.id], ['Suedhang AG', south.id]])
         expect(form.at_css('select#conversation_in option[selected]')).to be_nil
         expect(form['action']).to eq('')
         expect(form.at_css('input[name="lane"]')['value']).to eq('above')
@@ -584,11 +533,11 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
         expect(form['data-turbo-action']).to eq('advance')
       end
 
-      # A tab narrowed to one organisation stays open while conversations are switched off
-      # there. Until 2026-12-05 its "+" opened the form in the one organisation that was
-      # left, without a word: only the list looked at the narrowing.
+      # A tab narrowed to one organisation stays open while the person leaves it. Until
+      # 2026-12-05 its "+" opened the form in the one organisation that was left, without a
+      # word: only the list looked at the narrowing.
       it 'draws no form and no conversation for a narrowing that names no organisation of the list, and leads a phone nowhere' do
-        south.update!(conversations_enabled: false)
+        Membership.find_by(user: user, organisation: south).update!(active: false)
         lane_alone(conversation: SecureRandom.uuid)
         missing = response.body
 
@@ -605,10 +554,10 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
         get all_conversations_path(conversation: north_one.id, org: south.id, viewport: 'mobile')
         expect_not_found
 
-        # The same addresses without the narrowing lead where they led.
-        lane_alone(new: 'conversation')
+        # The same addresses narrowed to an organisation of the list lead where they lead.
+        lane_alone(new: 'conversation', org: north.id)
         expect(form['action']).to eq(organisation_conversations_path(north))
-        get all_conversations_path(new: 'conversation', viewport: 'mobile')
+        get all_conversations_path(new: 'conversation', org: north.id, viewport: 'mobile')
         expect(response).to redirect_to(new_organisation_conversation_path(north))
       end
 
@@ -621,16 +570,6 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
         expect(form.at_css('input[name="list[org]"]')['value']).to eq(south.id)
         expect(lane.at_css('turbo-frame#conversation_recipients')['src'])
           .to eq(recipients_organisation_conversations_path(south))
-      end
-
-      it 'names the one organisation that is on as plain text' do
-        south.update!(conversations_enabled: false)
-
-        lane_alone(new: 'conversation')
-
-        expect(form.at_css('select#conversation_in')).to be_nil
-        expect(form.at_css('[data-conversation-in]').text).to eq('Nordwind GmbH')
-        expect(form['action']).to eq(organisation_conversations_path(north))
       end
 
       it 'draws the page with the lane open and lets its frame ask for the form' do
@@ -805,14 +744,6 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
 
       expect(user.reload.items_per_page_preference).to eq(10)
     end
-
-    it 'answers 404 once conversations are off everywhere, so the page stops asking' do
-      [north, south].each { |organisation| organisation.update!(conversations_enabled: false) }
-
-      get all_conversations_path(live: 1), headers: by_the_page
-
-      expect(response).to have_http_status(:not_found)
-    end
   end
 
   # The answer of a read draws the row of its conversation again. Both lists draw a row
@@ -933,6 +864,8 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       get all_conversations_path, params: { locale: 'de' }
 
       expect(level_rows).to eq(['Übersicht', 'Alle Mitteilungen', 'Alle Nachrichten', 'Personen'])
+      # Drawn for the eye as well as said to a screen reader (below), at this one row.
+      expect(page.css('#all_inboxes_nav a.sidebar-row--active').pluck('href')).to eq([all_conversations_path])
       current = page.at_css('#all_inboxes_nav a[aria-current="page"]')
       expect(current.text.strip).to eq('Alle Nachrichten')
       expect(current['href']).to eq(all_conversations_path)
@@ -942,16 +875,6 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       get select_organisation_path, params: { locale: 'en' }
       expect(level_rows).to eq(['Overview', 'All notifications', 'All messages', 'People'])
       expect(page.at_css('#all_inboxes_nav a[aria-current="page"]').text.strip).to eq('Overview')
-    end
-
-    it 'has no such row while conversations are on in none of the person\'s organisations' do
-      [north, south].each { |organisation| organisation.update!(conversations_enabled: false) }
-
-      get select_organisation_path, params: { locale: 'de' }
-
-      expect(response).to have_http_status(:ok)
-      expect(level_rows).to eq(['Übersicht', 'Alle Mitteilungen', 'Personen'])
-      expect(page.css(%(a[href="#{all_conversations_path}"]))).to be_empty
     end
 
     # The phone has no shell above the organisations: its way to this page is a row on
@@ -967,13 +890,7 @@ RSpec.describe 'The conversations above the organisations', :ci_guard, type: :re
       expect(entries.map(&:parent).map(&:parent).uniq.size).to eq(1)
     end
 
-    it 'has no such row on "Mehr" while conversations are on in none of the person\'s organisations, nor with one organisation' do
-      [north, south].each { |organisation| organisation.update!(conversations_enabled: false) }
-      get organisation_mobile_more_path(north)
-      expect(page.at_css('[data-all-inboxes-entry="mobile"]')).to be_present
-      expect(page.at_css('[data-all-conversations-entry="mobile"]')).to be_nil
-
-      north.update!(conversations_enabled: true)
+    it 'has no such row on "Mehr" with one organisation' do
       [south, quiet].each { |organisation| Membership.find_by(user: user, organisation: organisation).update!(active: false) }
       get organisation_mobile_more_path(north)
       expect(response).to have_http_status(:ok)

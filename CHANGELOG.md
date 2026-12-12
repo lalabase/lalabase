@@ -59,6 +59,16 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   when the widgets were drawn 5 minutes ago or more. Nothing is asked by the clock or while the editor is open, and the head of the page
   stays as it is. The person came back, so "Since your last visit" counts it as a visit, as
   a reload does.
+- Conversations are on in every organisation. There is no switch for them any more, not
+  for the instance and not per organisation: the sidebar row "Nachrichten", the list of the
+  conversations, the mails about new messages and about a conversation nobody else reads,
+  the live updates of an open conversation and the handover of a member's conversations
+  work in every organisation, and the inbox lists the rows about a conversation under
+  "Nachrichten" in every organisation, no longer among the notifications. Who reads a
+  conversation is decided as before: the people who take part in it. Over the REST API,
+  `conversations_enabled` on `GET /api/v1/organisations` stays and is `true` for every
+  organisation, and `listed_elsewhere=exclude` on `GET /api/v1/notifications` leaves out
+  the rows about a conversation in every organisation. API version 1.27.1 (#436).
 
 ### Fixed
 
@@ -92,6 +102,16 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   whose address failed for 14 days in a row.
 - Pushes go out one at a time for the whole instance, in the worker threads of the other jobs
   (`config/queue.yml`). A relay that does not answer holds one thread; the other pushes wait.
+- Conversations are on in every organisation after the update. The environment variable
+  `LALABASE_CONVERSATIONS` is no longer read and can go from the environment; the column
+  "Messages" with its toggle in the admin list of organisations is gone. The first hourly run
+  of `conversation_alone_sweep` after the update may send a mail to people who are alone in a
+  conversation of an organisation where conversations were off until now. In those
+  organisations members whose role takes a seat can now invite an address into a
+  conversation as a guest (a new membership with the guest role, which takes no seat), and a
+  draft or a message can be translated by the organisation's AI where AI is set up. The column
+  `organisations.conversations_enabled` is no longer read and stays in the database until a
+  later release removes it.
 
 ## [2026.12.2] - 2026-12-09
 

@@ -163,21 +163,22 @@ RSpec.describe 'Unread count parity across surfaces', :ci_guard do
     expect(listed).to eq(expected)
   end
 
-  # The two components below compute their number in a private method. Asked directly
-  # rather than through rendered markup: the badge markup caps or hides numbers, and this
-  # spec is about the number, not its look.
-  it 'mobile nav (NeoMobileNavComponent)' do
+  # The component computes its numbers in private methods. Asked directly rather than
+  # through rendered markup: the badge markup caps or hides numbers, and this spec is
+  # about the number, not its look. The bar shows the notifications at "Mitteilungen"
+  # and marks the messages at "Mehr"; the two together are the inbox rule.
+  it 'mobile nav (NeoMobileNavComponent), its notifications and messages together' do
     counts = per_organisation do |org|
-      NeoMobileNavComponent.new(user: user, organisation: org).send(:unread_count)
+      bar = NeoMobileNavComponent.new(user: user, organisation: org)
+      bar.send(:unread_count) + bar.send(:messages_count)
     end
     expect(counts).to eq(expected)
   end
 
   # The navigation of an organisation shows two numbers: the notifications, and the
   # messages (one per conversation with something unread). Together they are the inbox
-  # rule, whether conversations are switched on in the organisation or not: switched
-  # off, everything is a notification. The row about a conversation in org_member is the
-  # one message; the one in org_admin counts nowhere (the person does not take part).
+  # rule. The row about a conversation in org_member is the one message; the one in
+  # org_admin counts nowhere (the person does not take part).
   describe 'the two numbers of the navigation (Notifications::UnreadSplit)' do
     def split
       per_organisation do |org|
@@ -190,17 +191,12 @@ RSpec.describe 'Unread count parity across surfaces', :ci_guard do
       per_organisation { |org| Notification.inbox_unread(user, org).count }
     end
 
-    it 'are the inbox rule as notifications alone where conversations are off' do
-      expect(split).to eq(org_admin.id => [2, 0], org_member.id => [3, 0])
-      expect(split.transform_values(&:sum)).to eq(inbox_rule).and eq(expected)
-    end
-
-    it 'add up to the inbox rule where conversations are on', :conversations_on do
+    it 'add up to the inbox rule' do
       expect(split).to eq(org_admin.id => [2, 0], org_member.id => [2, 1])
       expect(split.transform_values(&:sum)).to eq(inbox_rule).and eq(expected)
     end
 
-    it 'are what the bottom bar of a phone shows and marks (NeoMobileNavComponent)', :conversations_on do
+    it 'are what the bottom bar of a phone shows and marks (NeoMobileNavComponent)' do
       counts = per_organisation do |org|
         bar = NeoMobileNavComponent.new(user: user, organisation: org)
         [bar.send(:unread_count), bar.send(:messages_count)]
@@ -208,7 +204,7 @@ RSpec.describe 'Unread count parity across surfaces', :ci_guard do
       expect(counts).to eq(split).and eq(org_admin.id => [2, 0], org_member.id => [2, 1])
     end
 
-    it 'resolve project access once per area for both numbers', :conversations_on do
+    it 'resolve project access once per area for both numbers' do
       event_areas = Activities::AreaRegistry.project_actions_by_area.keys - [Activities::AreaRegistry::PROJECT_LEVEL]
       [nil, *Notification::AREA_BY_NOTIFIABLE_TYPE.values, *event_areas].uniq.each do |area|
         expect(AccessCheck::ProjectAccessService).to receive(:accessible_projects)

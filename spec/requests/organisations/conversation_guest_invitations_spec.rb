@@ -15,7 +15,7 @@ require 'rails_helper'
 #        reused, and an expired one is not taken again.
 # How:   requests through the controllers, the rows counted before and after, the mails
 #        read from the test queue.
-RSpec.describe 'Inviting an address into a conversation', :ci_guard, :conversations_on, type: :request do
+RSpec.describe 'Inviting an address into a conversation', :ci_guard, type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
@@ -807,16 +807,5 @@ RSpec.describe 'Inviting an address into a conversation', :ci_guard, :conversati
     post resend_organisation_invitation_path(organisation, invitation)
     expect(invitation.reload.sent_at).to be < Invitation::VALIDITY.ago
     expect(invitation_mails).to be_empty
-  end
-
-  it 'is closed while conversations are switched off' do
-    conversation, invitation = waiting_conversation(sent_at: 4.days.ago)
-    sign_in ben
-    switch_conversations(on: false)
-
-    post resend_organisation_conversation_invitation_path(organisation, conversation, invitation)
-
-    expect(response).to have_http_status(:not_found)
-    expect(invitation.reload.sent_at).to be < Invitation::VALIDITY.ago
   end
 end

@@ -149,8 +149,8 @@ RSpec.describe ApplicationHelper, type: :helper do
     end
 
     # The same rule as NotificationsHelper's: a request to hand over leads to the
-    # handover list while conversations are on, and is a plain row without them.
-    it 'leads a request to hand over to the handover list while conversations are on, else to the inbox' do
+    # handover list.
+    it 'leads a request to hand over to the handover list' do
       organisation = create(:organisation)
       recipient = create(:user, organisation: organisation)
       row = ActsAsTenant.with_tenant(organisation) do
@@ -164,11 +164,7 @@ RSpec.describe ApplicationHelper, type: :helper do
         end
       end
 
-      organisation.update!(conversations_enabled: true)
       expect(target.call).to eq(organisation_conversations_path(organisation.id, handover: '1'))
-
-      organisation.update!(conversations_enabled: false)
-      expect(target.call).to eq(organisation_notifications_path(organisation.id))
     end
   end
 

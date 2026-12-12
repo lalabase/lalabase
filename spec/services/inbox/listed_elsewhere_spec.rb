@@ -4,20 +4,17 @@ require 'rails_helper'
 
 # What:  Inbox::ListedElsewhere, the one owner of "which inbox rows are shown in a
 #        place of their own instead of the lists of the notifications": a row about
-#        a conversation, in an organisation where conversations are switched on.
+#        a conversation, in every organisation.
 # Why:   the two lists, their counts, the bulk actions and the banner all leave such
 #        a row out. Asked in one place they cannot disagree about which rows those
-#        are, and a row of an organisation that is switched off stays where it was.
-# How:   one reader with a row about a ticket and a row about a conversation in an
-#        organisation that is on and in one that is off (the organisation's own
-#        switch, the variable of the instance unset).
+#        are.
+# How:   one reader with a row about a ticket and a row about a conversation in two
+#        organisations.
 RSpec.describe Inbox::ListedElsewhere, :ci_guard do
-  let(:on) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
-  let(:off) { create(:organisation, name: 'Süd GmbH') }
+  let(:nord) { create(:organisation, name: 'Nord GmbH') }
+  let(:sued) { create(:organisation, name: 'Süd GmbH') }
   let(:reader) { create(:user) }
   let(:author) { create(:user) }
-
-  before { switch_conversations(on: false) }
 
   after { ActsAsTenant.current_tenant = nil }
 
@@ -45,67 +42,57 @@ RSpec.describe Inbox::ListedElsewhere, :ci_guard do
   end
 
   describe '.organisation_ids' do
-    it 'answers the organisations that are on among those given, and reads nothing for it' do
-      organisations = [on, off]
-
-      statements = capture_sql { expect(described_class.organisation_ids(organisations: organisations)).to eq([on.id]) }
-
-      expect(statements).to be_empty
-    end
-
-    it 'answers nothing where every organisation is off, and for no organisation' do
-      expect(described_class.organisation_ids(organisations: [off])).to eq([])
-      expect(described_class.organisation_ids(organisations: [])).to eq([])
-    end
-
-    it 'answers every organisation once the instance switches conversations on, still without a statement' do
-      organisations = [on, off]
-      switch_conversations(on: true)
+    it 'answers every organisation given, and reads nothing for it' do
+      organisations = [nord, sued]
 
       statements = capture_sql do
-        expect(described_class.organisation_ids(organisations: organisations)).to eq([on.id, off.id])
+        expect(described_class.organisation_ids(organisations: organisations)).to eq([nord.id, sued.id])
       end
 
       expect(statements).to be_empty
     end
+
+    it 'answers nothing for no organisation' do
+      expect(described_class.organisation_ids(organisations: [])).to eq([])
+    end
   end
 
   describe '.in?' do
-    it 'follows the switch of the organisation' do
-      expect(described_class.in?(on)).to be(true)
-      expect(described_class.in?(off)).to be(false)
+    it 'is true for every organisation, and false for none' do
+      expect(described_class.in?(nord)).to be(true)
+      expect(described_class.in?(sued)).to be(true)
       expect(described_class.in?(nil)).to be(false)
     end
   end
 
   describe '.without' do
     it 'leaves the row about a conversation out where the organisation is among the ids, and keeps the ticket' do
-      ticket_row, conversation_row = mix_in(on)
+      ticket_row, conversation_row = mix_in(nord)
 
-      kept = in_org(on) { described_class.without(rows_of(on), organisation_ids: [on.id]).pluck(:id) }
+      kept = in_org(nord) { described_class.without(rows_of(nord), organisation_ids: [nord.id]).pluck(:id) }
 
       expect(kept).to eq([ticket_row.id])
-      expect(in_org(on) { rows_of(on).pluck(:id) }).to contain_exactly(ticket_row.id, conversation_row.id)
+      expect(in_org(nord) { rows_of(nord).pluck(:id) }).to contain_exactly(ticket_row.id, conversation_row.id)
     end
 
     it 'keeps the row about a conversation of an organisation that is not among the ids' do
-      ticket_row, conversation_row = mix_in(off)
+      ticket_row, conversation_row = mix_in(sued)
 
-      kept = in_org(off) { described_class.without(rows_of(off), organisation_ids: [on.id]).pluck(:id) }
+      kept = in_org(sued) { described_class.without(rows_of(sued), organisation_ids: [nord.id]).pluck(:id) }
 
       expect(kept).to contain_exactly(ticket_row.id, conversation_row.id)
     end
 
     it 'decides row by row above the organisations' do
-      on_ticket, on_conversation = mix_in(on)
-      off_ticket, off_conversation = mix_in(off)
+      nord_ticket, nord_conversation = mix_in(nord)
+      sued_ticket, sued_conversation = mix_in(sued)
 
       kept = ActsAsTenant.without_tenant do
-        described_class.without(Notification.where(recipient_id: reader.id), organisation_ids: [on.id]).pluck(:id)
+        described_class.without(Notification.where(recipient_id: reader.id), organisation_ids: [nord.id]).pluck(:id)
       end
 
-      expect(kept).to contain_exactly(on_ticket.id, off_ticket.id, off_conversation.id)
-      expect(kept).not_to include(on_conversation.id)
+      expect(kept).to contain_exactly(nord_ticket.id, sued_ticket.id, sued_conversation.id)
+      expect(kept).not_to include(nord_conversation.id)
     end
 
     it 'hands the relation back untouched when no organisation is named' do
@@ -121,13 +108,13 @@ RSpec.describe Inbox::ListedElsewhere, :ci_guard do
     # NOT (type = ... AND organisation = ...) would drop it.
     it 'keeps a row without a type' do
       one_row = Notification.sanitize_sql_array(
-        ['(SELECT CAST(NULL AS varchar) AS notifiable_type, CAST(? AS uuid) AS organisation_id) notifications', on.id]
+        ['(SELECT CAST(NULL AS varchar) AS notifiable_type, CAST(? AS uuid) AS organisation_id) notifications', nord.id]
       )
 
       kept, naive = ActsAsTenant.without_tenant do
         typeless = Notification.from(one_row)
-        [described_class.without(typeless, organisation_ids: [on.id]).count,
-         typeless.where.not(notifiable_type: Notification::CONVERSATION_TYPE, organisation_id: on.id).count]
+        [described_class.without(typeless, organisation_ids: [nord.id]).count,
+         typeless.where.not(notifiable_type: Notification::CONVERSATION_TYPE, organisation_id: nord.id).count]
       end
 
       expect(kept).to eq(1)
@@ -135,28 +122,27 @@ RSpec.describe Inbox::ListedElsewhere, :ci_guard do
     end
 
     it 'compares the type in a way that never answers NULL' do
-      sql = ActsAsTenant.without_tenant { described_class.without(Notification.all, organisation_ids: [on.id]).to_sql }
+      sql = ActsAsTenant.without_tenant { described_class.without(Notification.all, organisation_ids: [nord.id]).to_sql }
 
       expect(sql).to include('IS NOT DISTINCT FROM')
     end
   end
 
   describe '.row?' do
-    it 'is true for the row about a conversation where the organisation is on, and for no other row' do
-      on_ticket, on_conversation = mix_in(on)
-      off_ticket, off_conversation = mix_in(off)
+    it 'is true for a row about a conversation in every organisation, and for no other row' do
+      nord_ticket, nord_conversation = mix_in(nord)
+      sued_ticket, sued_conversation = mix_in(sued)
 
-      answers = [on_ticket, on_conversation, off_ticket, off_conversation].map do |row|
+      answers = [nord_ticket, nord_conversation, sued_ticket, sued_conversation].map do |row|
         in_org(row.organisation) { described_class.row?(row) }
       end
 
-      expect(answers).to eq([false, true, false, false])
+      expect(answers).to eq([false, true, false, true])
     end
 
-    it 'does not load the organisation of the row while the instance switch is on' do
-      _ticket, conversation_row = mix_in(off)
-      switch_conversations(on: true)
-      row = in_org(off) { Notification.find(conversation_row.id) }
+    it 'does not load the organisation of the row' do
+      _ticket, conversation_row = mix_in(sued)
+      row = in_org(sued) { Notification.find(conversation_row.id) }
 
       statements = capture_sql { expect(described_class.row?(row)).to be(true) }
 
@@ -167,8 +153,8 @@ RSpec.describe Inbox::ListedElsewhere, :ci_guard do
   # The number at "Mitteilungen" and the rows a list shows are two answers to one
   # question. They are asked of two owners; this holds them together.
   describe 'the notifications number of Notifications::UnreadSplit' do
-    it 'counts the unread rows this owner leaves in the list, where on and where off' do
-      [on, off].each do |org|
+    it 'counts the unread rows this owner leaves in the list, in every organisation' do
+      [nord, sued].each do |org|
         mix_in(org)
         Current.reset
 
@@ -183,12 +169,6 @@ RSpec.describe Inbox::ListedElsewhere, :ci_guard do
         expect(split.notifications).to eq(listed)
         expect(split.total).to eq(2)
       end
-    end
-
-    it 'is asked of this owner, not of the switch a second time' do
-      expect(described_class).to receive(:in?).with(on).and_call_original
-
-      in_org(on) { Notifications::UnreadSplit.call(user: reader, organisation: on) }
     end
   end
 end

@@ -2,8 +2,7 @@
 
 module Organisations
   # The door behind "Übersetzen" at a message somebody else wrote: the message
-  # in the language of its reader, as JSON. Behind the switch like the
-  # conversations themselves (ConversationsSwitch).
+  # in the language of its reader, as JSON.
   #
   # The request identifies the post and echoes the disclosed provider key.
   # The server chooses the text and target language. It finds the conversation
@@ -19,7 +18,6 @@ module Organisations
   #
   # How the answer is worded is TranslationAnswer's, shared with the draft's door.
   class ConversationPostTranslationsController < BaseController
-    include ConversationsSwitch
     include TranslationAnswer
 
     before_action :set_conversation

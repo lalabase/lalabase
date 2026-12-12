@@ -18,8 +18,8 @@ require 'rails_helper'
 # * above the organisations, a change of "In" to an organisation where the person may not
 #   invite drops the chip, says so, and takes the sentence away.
 RSpec.describe 'Inviting an address into a conversation', type: :system do
-  let(:north) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
-  let(:south) { create(:organisation, :conversations_enabled, name: 'Suedhang AG') }
+  let(:north) { create(:organisation, name: 'Nord GmbH') }
+  let(:south) { create(:organisation, name: 'Suedhang AG') }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin') }
   let(:ben) { create(:user, first_name: 'Ben', last_name: 'Leser', email: 'ben.leser@example.com') }
   let(:address) { 'gast.neu@example.com' }
@@ -27,7 +27,6 @@ RSpec.describe 'Inviting an address into a conversation', type: :system do
 
   before do
     Prosopite.pause
-    switch_conversations(on: false)
     ActsAsTenant.with_tenant(north) do
       role = create(:role, organisation: north, title: Role::ACCOUNT_ADMIN_TITLE)
       [ada, ben].each { |user| create(:membership, user: user, organisation: north, role: role, active: true) }
@@ -183,7 +182,7 @@ RSpec.describe 'Inviting an address into a conversation', type: :system do
     # of the form has no field at all, so no field says who stands in it: the form asks the
     # part it loaded itself.
     it 'takes the sentence away where "In" has no field' do
-      west = create(:organisation, :conversations_enabled, name: 'Westwind KG')
+      west = create(:organisation, name: 'Westwind KG')
       ActsAsTenant.with_tenant(west) { create(:membership, user: ada, organisation: west, role: Role.guest_for(west), active: true) }
       sign_in ada
       visit all_conversations_path(new: 'conversation')

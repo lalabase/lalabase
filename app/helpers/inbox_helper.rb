@@ -78,32 +78,9 @@ module InboxHelper
     inbox_list_url(inbox_list_query(query).merge('notification' => notification.id))
   end
 
-  # Whether the inbox draws what belongs to conversations (the lane's redraw after a read,
-  # the form, the guard of a draft). Switched off, the page is drawn as before them. Inside
-  # an organisation: its switch (Conversations.enabled_in?, the instance switch or its own).
-  # Above the organisations: the person (#inbox_conversations_for_viewer?).
-  def inbox_conversations_on?
-    return inbox_conversations_for_viewer? if inbox_above_organisations?
-
-    Conversations.enabled_in?(current_organisation)
-  end
-
-  # Whether the person who looks has conversations anywhere: the instance switch, or one of
-  # their active organisations switched on (Conversations.enabled_for?). Asked once per
-  # page. The kind icon of every row follows it, in both inboxes, so a person in an
-  # organisation that is on and one that is not sees one look of the list. Memoised on the
-  # view, which lives for one response (the false answer in an array, as
-  # PeopleHelper#people_takeover_target? keeps it).
-  def inbox_conversations_for_viewer?
-    (@inbox_conversations_for_viewer ||= [Conversations.enabled_for?(current_user)]).first
-  end
-
   # The lane of a conversation without a row (?conversation=) and the form that starts one
   # (?new=conversation) stay in the address the search writes, as ?notification= does.
-  # Switched off they are no lane, and nothing carries them.
   def inbox_conversation_lane_fields
-    return unless inbox_conversations_on?
-
     conversation = params[:conversation]
     safe_join([
       (hidden_field_tag(:conversation, conversation, id: nil) if conversation.is_a?(String) && conversation.present?),

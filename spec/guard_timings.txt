@@ -18,7 +18,6 @@
 0.1 spec/architecture/chrome_driver_binary_guard_spec.rb
 2.5 spec/architecture/ci_guard_list_spec.rb
 0.9 spec/architecture/column_head_guard_spec.rb
-3.0 spec/architecture/conversation_switch_guard_spec.rb
 19.2 spec/architecture/conversation_visibility_guard_spec.rb
 0.1 spec/architecture/demo_reset_tables_guard_spec.rb
 0.3 spec/architecture/demo_restrictions_guard_spec.rb

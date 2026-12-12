@@ -15,7 +15,7 @@ require 'rails_helper'
 RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:organisation) { create(:organisation, :conversations_enabled, name: 'Nord GmbH') }
+  let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:seat_role) { in_org { create(:role, organisation: organisation) } }
   let(:admin_role) { in_org { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) } }
   let(:paula) { member('Paula', 'Admin', role: admin_role) }
@@ -26,7 +26,6 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
   around { |example| with_test_queue_adapter { example.run } }
 
   before do
-    switch_conversations(on: false)
     Prosopite.pause
     allow(Conversations::LiveSignal).to receive(:call)
   end
@@ -124,6 +123,38 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
       expect([open, waiting, nobody].flat_map { |each| proposals(each) }).to be_empty
       expect(mails.map { |mail| mail[:user] }).to eq([ada])
       expect(named(mails.sole)).to contain_exactly(alone.id, marked.id)
+    end
+
+    it 'stays in the organisation it was started for, also for a person who is alone in two' do
+      south = create(:organisation, name: 'Sued AG')
+      here = alone_in(ada, title: 'Hier')
+      in_org(south) { create(:membership, user: ada, organisation: south, role: create(:role, organisation: south)) }
+      there = conversation_with(ada, title: 'Dort', org: south)
+
+      mails = run_job
+
+      expect(named(mails.sole)).to eq([here.id])
+      expect(proposals(here).size).to eq(1)
+      expect(proposals(there)).to be_empty
+    end
+
+    # The read names its organisation by itself: the tenant the job sets around it is
+    # the second guard, not the only one.
+    it 'asks for the rows of one organisation, each person\'s together in the order of their conversations' do
+      dora = member('Dora', 'Dritte')
+      south = create(:organisation, name: 'Sued AG')
+      in_org(south) { create(:membership, user: ada, organisation: south, role: create(:role, organisation: south)) }
+      conversation_with(ada, title: 'Dort', org: south)
+      four = Array.new(4) { |i| conversation_with(ben, title: "Nr. #{i}") }.sort_by(&:id).reverse
+      in_org do
+        four.zip([ada, dora, ada, dora]).each { |each, user| create(:conversation_participant, conversation: each, user: user) }
+      end
+      set_active(ben, false)
+
+      rows = ActsAsTenant.without_tenant { ConversationAloneSpells.alone(organisation_id: organisation.id) }
+
+      expected = four.zip([ada, dora, ada, dora]).map { |each, user| [user.id, each.id] }.sort
+      expect(rows.map { |row| [row.user_id, row.conversation_id] }).to eq(expected)
     end
 
     it 'leaves out a conversation in which the candidate has a participant row' do
@@ -235,7 +266,7 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
     end
 
     it 'writes nothing for a candidate of another organisation' do
-      other = create(:organisation, :conversations_enabled)
+      other = create(:organisation)
       stranger = member('Sven', 'Fremd', other)
 
       expect(run_job(candidate: stranger)).to be_empty
@@ -250,16 +281,6 @@ RSpec.describe Conversations::SuccessorProposalJob, :ci_guard, type: :job do
 
       expect(proposals(conversation)).to be_empty
       expect(enqueued_jobs).to be_empty
-    end
-
-    it 'writes nothing where conversations are off, and writes once they are on' do
-      organisation.update_columns(conversations_enabled: false)
-      expect(run_job).to be_empty
-      expect(proposals(conversation)).to be_empty
-
-      switch_conversations(on: true)
-      expect(run_job.size).to eq(1)
-      expect(proposals(conversation).size).to eq(1)
     end
   end
 

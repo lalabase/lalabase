@@ -19,8 +19,7 @@ module Conversations
   # * no clock runs: stop (an earlier run decided already);
   # * the person does not read the conversation any more
   #   (Conversation.visible_to), or a gate of Conversations::MailGate is shut
-  #   (conversations switched off in the organisation, the answer "never", the
-  #   conversation muted): close without a mail;
+  #   (the answer "never", the conversation muted): close without a mail;
   # * the in-app row is read, or no post of others is newer than the read mark
   #   and the last mail: close without a mail;
   # * the clock follows the oldest post the mail would carry when the person

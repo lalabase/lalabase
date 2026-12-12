@@ -15,9 +15,6 @@ module Organisations
   # its page is the list alone, and an address that names a lane leads on to the
   # page of the conversation or of the form.
   #
-  # Behind the switch (ConversationsSwitch): with conversations switched off every
-  # action answers 404, also a request sent by hand.
-  #
   # Who reads is Conversation.visible_to and nothing else. The list is
   # policy_scope(Conversation); one conversation is found THROUGH that scope, so
   # a conversation somebody does not take part in answers like one that does not
@@ -35,7 +32,6 @@ module Organisations
   # list, the page asks the list's own address with live=1
   # (conversation-list-live) and gets the list alone, through the same rule.
   class ConversationsController < BaseController
-    include ConversationsSwitch
     include Pageable
     include ViewportSwitchable
     include InboxLane

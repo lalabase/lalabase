@@ -4,25 +4,22 @@ require 'rails_helper'
 
 # What: Conversations::AcrossOrganisations, the read of the page "all messages" above the
 #       organisations (GET /conversations): the conversations of a person as ONE list, across
-#       the organisations in which conversations are on.
+#       their organisations.
 # Why:  that page has no organisation, and a conversation is read through its rule alone
 #       (Conversation.visible_to), inside the tenant. Pinned: a row only for a conversation
-#       the person reads now, in an organisation that is on; the newest post first, whatever
-#       organisation it is in; a page cut after the merge; `org` narrows and names nothing
-#       else; every read of a conversation under the tenant of its organisation, and none
-#       left behind for the view: a row is plain values and accounts, no conversation.
+#       the person reads now; the newest post first, whatever organisation it is in; a page
+#       cut after the merge; `org` narrows and names nothing else; every read of a
+#       conversation under the tenant of its organisation, and none left behind for the
+#       view: a row is plain values and accounts, no conversation.
 RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
   let(:user) { create(:user) }
   let(:colleague) { create(:user) }
-  let(:north) { create(:organisation, :conversations_enabled, name: 'Nordwind GmbH') }
-  let(:south) { create(:organisation, :conversations_enabled, name: 'Suedhang AG') }
-  # A member here as well, but conversations are off: it contributes nothing.
-  let(:quiet) { create(:organisation, name: 'Mittelweg KG') }
+  let(:north) { create(:organisation, name: 'Nordwind GmbH') }
+  let(:south) { create(:organisation, name: 'Suedhang AG') }
 
   before do
-    switch_conversations(on: false)
     Prosopite.pause do
-      [north, south, quiet].each do |organisation|
+      [north, south].each do |organisation|
         ActsAsTenant.with_tenant(organisation) { create(:membership, user: user, organisation: organisation, active: true) }
       end
     end
@@ -48,11 +45,10 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
     result.rows.map(&:title)
   end
 
-  it 'lists the conversations of every organisation that is on, the newest post first' do
+  it 'lists the conversations of every organisation, the newest post first' do
     conversation_in(north, title: 'Nord, alt', ago: 3.hours)
     conversation_in(south, title: 'Sued, neu', ago: 1.hour)
     conversation_in(north, title: 'Nord, mittel', ago: 2.hours)
-    conversation_in(quiet, title: 'Aus')
 
     result = read
 
@@ -60,16 +56,6 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
     expect(result.rows.map { |row| row.organisation.name }).to eq(['Suedhang AG', 'Nordwind GmbH', 'Nordwind GmbH'])
     expect(result.organisations).to eq([{ id: north.id, name: 'Nordwind GmbH' }, { id: south.id, name: 'Suedhang AG' }])
     expect(result.page.count).to eq(3)
-  end
-
-  it 'lists an organisation that was switched on, and every active one under the instance switch' do
-    conversation_in(quiet, title: 'Aus')
-    expect(titles(read)).to eq([])
-
-    switch_conversations(on: true)
-
-    expect(titles(read)).to eq(['Aus'])
-    expect(read.organisations.pluck(:name)).to eq(['Mittelweg KG', 'Nordwind GmbH', 'Suedhang AG'])
   end
 
   it 'has no row for a conversation the person does not read now' do
@@ -144,8 +130,8 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
     end
 
     it 'refuses everything that names no organisation of the list, with one error' do
-      foreign = create(:organisation, :conversations_enabled, name: 'Fremd AG')
-      left = create(:organisation, :conversations_enabled, name: 'Ehemals GmbH')
+      foreign = create(:organisation, name: 'Fremd AG')
+      left = create(:organisation, name: 'Ehemals GmbH')
       Prosopite.pause do
         ActsAsTenant.with_tenant(left) { create(:membership, user: user, organisation: left, active: false) }
       end
@@ -153,7 +139,7 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
 
       # The loop is the example's: one read per value.
       Prosopite.pause do
-        [foreign.id, left.id, quiet.id, SecureRandom.uuid, 'not-an-id', [north.id], { id: north.id }, 7].each do |org|
+        [foreign.id, left.id, SecureRandom.uuid, 'not-an-id', [north.id], { id: north.id }, 7].each do |org|
           expect { read(org: org) }.to raise_error(described_class::UnknownOrganisation), org.inspect
         end
       end
@@ -278,20 +264,6 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
       ActiveSupport::Notifications.unsubscribe(sub)
     end
 
-    it 'reads nothing in an organisation that is off' do
-      conversation_in(quiet, title: 'Aus')
-      tenants = []
-      sub = ActiveSupport::Notifications.subscribe('sql.active_record') do |*, payload|
-        tenants << ActsAsTenant.current_tenant if payload[:sql].include?('"conversations"')
-      end
-
-      read
-
-      expect(tenants).not_to include(quiet)
-    ensure
-      ActiveSupport::Notifications.unsubscribe(sub)
-    end
-
     it 'reads no more statements for more rows of an organisation' do
       conversation_in(north, title: 'Eins')
       conversation_in(south, title: 'Zwei')
@@ -308,6 +280,8 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
   # organisations its token reaches with every project, narrowed in the statement that
   # finds the organisations, so no other one is loaded or searched.
   describe 'the reach of a token (reach:)' do
+    # A third organisation of the person.
+    let(:quiet) { create(:organisation, name: 'Mittelweg KG') }
     let(:project) { ActsAsTenant.with_tenant(south) { create(:project, organisation: south) } }
 
     def reach(by_organisation)
@@ -321,15 +295,17 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
       [result, loaded, searched]
     end
 
-    # Conversations are on in all three, and the person reads one in each.
+    # The person reads one conversation in each of the three.
     before do
-      quiet.update!(conversations_enabled: true)
+      Prosopite.pause do
+        ActsAsTenant.with_tenant(quiet) { create(:membership, user: user, organisation: quiet, active: true) }
+      end
       conversation_in(north, title: 'Nord', ago: 3.hours)
       conversation_in(south, title: 'Sued', ago: 2.hours)
       conversation_in(quiet, title: 'Mitte', ago: 1.hour)
     end
 
-    it 'reads every organisation that is on without a reach, as before' do
+    it 'reads every organisation without a reach, as before' do
       without, unnamed = Prosopite.pause { [read(reach: nil), read] }
 
       expect(titles(without)).to eq(%w[Mitte Sued Nord])
@@ -385,18 +361,15 @@ RSpec.describe Conversations::AcrossOrganisations, :ci_guard do
       expect(titles(described_class.call(user: user, per_page: 2, page: 2, reach: both))).to eq(['Nord'])
     end
 
-    it 'still asks the switch and the active membership inside the reach' do
+    it 'still asks the active membership inside the reach' do
       all_three = reach(north.id => nil, south.id => nil, quiet.id => nil)
       expect(read(reach: all_three).organisations.pluck(:name)).to eq(['Mittelweg KG', 'Nordwind GmbH', 'Suedhang AG'])
-
-      quiet.update!(conversations_enabled: false)
-      expect(titles(read(reach: all_three))).to eq(%w[Sued Nord])
 
       # A reach built by hand keeps naming an organisation its owner was deactivated in.
       Membership.find_by!(user: user, organisation: north).update!(active: false)
       result, loaded, searched = observed(reach: all_three)
 
-      expect([titles(result), loaded, searched]).to eq([['Sued'], [south.id], [south.id]])
+      expect([titles(result), loaded, searched]).to eq([%w[Mitte Sued], [quiet.id, south.id], [quiet.id, south.id]])
     end
 
     it 'answers no row and no organisation, and reads nothing, for a reach that holds none with every project' do

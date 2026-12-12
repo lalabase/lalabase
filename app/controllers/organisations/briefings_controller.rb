@@ -15,7 +15,7 @@ class Organisations::BriefingsController < Organisations::BaseController
   def show
     # A guest of a conversation (Role.guest_for: no seat, no right when it is made) is not offered
     # the overview, so the start of the organisation leads them to what they were invited to: the
-    # list of the conversations, or the inbox where conversations are off here. A guest who was
+    # list of the conversations. A guest who was
     # given the times sees the overview's row in the sidebar and keeps the page. Only the guest
     # role: a member whose role grants nothing keeps the overview and its empty state.
     return redirect_to(guest_start_path) if guest_without_overview?
@@ -82,10 +82,6 @@ class Organisations::BriefingsController < Organisations::BaseController
   # What the address asks of the assistant panel travels along (ASSISTANT_PARAMETERS).
   def guest_start_path
     carried = request.query_parameters.slice(*ASSISTANT_PARAMETERS).select { |_key, value| value.is_a?(String) }
-    if Conversations.enabled_in?(current_organisation)
-      organisation_conversations_path(current_organisation, carried)
-    else
-      organisation_notifications_path(current_organisation, carried)
-    end
+    organisation_conversations_path(current_organisation, carried)
   end
 end

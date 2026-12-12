@@ -6,8 +6,7 @@
 # that read the membership just before a removal committed. They open nothing
 # (Conversation.visible_to asks for an active membership), and
 # Conversations::AloneSweepJob ends them with the step of the end of a
-# membership, whatever the switch of the conversations says: who reads is a
-# rule of the data.
+# membership: who reads is a rule of the data.
 #
 # A read of the system, across the organisations, and nobody's. It lives
 # beside the models for the reason ConversationAloneSpells gives.

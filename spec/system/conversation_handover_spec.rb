@@ -13,7 +13,7 @@ require 'rails_helper'
 #        page. Eva, a second admin, started two conversations with Ben: one with Ben
 #        alone (it is handed over) and one Dora reads as well (two others stay
 #        without Ben, so it is no row of the list).
-RSpec.describe 'Handing over the conversations', :conversations_on, type: :system do
+RSpec.describe 'Handing over the conversations', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:admin_role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:member_role) { create(:role, organisation: organisation) }

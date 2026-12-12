@@ -17,8 +17,6 @@ RSpec.describe 'The rows of the sidebar inside an organisation', type: :request 
   let(:user) { create(:user) }
   let!(:project) { ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation) } }
 
-  before { switch_conversations(on: true) }
-
   after { ActsAsTenant.current_tenant = nil }
 
   def role_with(*grants, admin: false)
@@ -150,13 +148,6 @@ RSpec.describe 'The rows of the sidebar inside an organisation', type: :request 
       expect(hairlines.first['class'].split).to contain_exactly('mx-3', 'my-2', 'border-cream-300')
     end
 
-    it 'leaves the messages out while conversations are off, and nothing else moves' do
-      switch_conversations(on: false)
-      every_row_member
-
-      expect(rows(sidebar)).to eq([field, overview, notifications, assistant, '|', times, meetings, people])
-    end
-
     it 'puts the hairline right after the messages when there is no assistant' do
       organisation.update!(assistant_enabled: false)
       every_row_member
@@ -230,6 +221,23 @@ RSpec.describe 'The rows of the sidebar inside an organisation', type: :request 
       expect(block.at_css(%(a.sidebar-row[href="#{notifications_href}"] turbo-frame#nav_notifications_count))).to be_present
       expect(block.css('a.sidebar-row__across').map { |link| link['href'] })
         .to contain_exactly(all_inboxes_path, all_conversations_path, all_people_path)
+    end
+
+    # The inbox and the conversations are two lists of one kind in two rows: the sidebar
+    # says which of them is open.
+    {
+      'the inbox' => [:organisation_notifications_path, { state_filters: %w[read unread] }, :organisation_notifications_path],
+      'the list of the conversations' => [:organisation_conversations_path, {}, :organisation_conversations_path],
+      'the form of a new conversation' => [:new_organisation_conversation_path, {}, :organisation_conversations_path]
+    }.each do |label, (page, parameters, marked)|
+      it "marks the row of #{label}, and no other" do
+        every_row_member
+
+        get public_send(page, organisation, **parameters)
+
+        expect(response).to have_http_status(:ok)
+        expect(Nokogiri::HTML(response.body).css('#sidebar a.sidebar-row--active').pluck('href')).to eq([public_send(marked, organisation)])
+      end
     end
 
     it 'draws the assistant row open while the panel is open' do

@@ -8,9 +8,9 @@
 # What a row opens is not decided here: Inbox::LaneKind answers it (a ticket inline, an
 # object with a display of its own in a nested frame, a card for an event without one).
 #
-# A conversation is not shown in the lane of an inbox. Where conversations are switched on
-# in an organisation they have a list with a lane of their own
-# (Organisations::ConversationsController#index), and an inbox lists no row about one
+# A conversation is not shown in the lane of an inbox. Conversations have a list with a
+# lane of their own (Organisations::ConversationsController#index), and an inbox lists no
+# row about one
 # (Inbox::ListedElsewhere). An address of an inbox that still names one is a door to that
 # list: a row about a conversation (?notification=), ?conversation=<id> and
 # ?new=conversation, the form that starts one, as a bookmark or an open tab keeps them.
@@ -23,9 +23,6 @@
 #     answers a row that does not exist (#load_inbox_pane_context).
 #   - A row or a conversation the person does not read is found by neither, so no answer
 #     names it: it gets what an id that names nothing gets.
-# Where conversations are off the three name nothing, as before conversations existed
-# (#lane_conversations_on?: the organisation of the inbox; above the organisations, the
-# person).
 #
 # The list of an organisation's conversations has the same lane without the rows: it
 # includes this module for the two loaders that need no notification
@@ -117,9 +114,8 @@ module InboxLane
     # not see, a ticket of a lost area say, is no row to select.
     notification = requested_lane_row
     return unless notification
-    # Nor is a row that is listed in a place of its own here (a row about a conversation
-    # where conversations are on): it is no row of this inbox, and its lane is the one of
-    # a row that does not exist.
+    # Nor is a row that is listed in a place of its own (a row about a conversation): it
+    # is no row of this inbox, and its lane is the one of a row that does not exist.
     return if Inbox::ListedElsewhere.row?(notification)
 
     @selected_notification = notification
@@ -164,7 +160,7 @@ module InboxLane
     @pane_state = LANE_STATES.fetch(@lane_kind.body)
   end
 
-  # Whether the address names a lane at all: a row, or (switched on) one of the two the
+  # Whether the address names a lane at all: a row, or one of the two the
   # inbox used to show without a row, a conversation and the form that starts one.
   def inbox_lane_requested?
     params[:notification].present? || conversation_lane_param? || compose_lane_param?
@@ -219,21 +215,12 @@ module InboxLane
     @requested_lane_row = lane_rows.find_by(id: params[:notification])
   end
 
-  # The parameter is read first: an address without it asks no switch.
   def conversation_lane_param?
-    params[:conversation].is_a?(String) && params[:conversation].present? && lane_conversations_on?
+    params[:conversation].is_a?(String) && params[:conversation].present?
   end
 
   def compose_lane_param?
-    params[:new] == NEW_CONVERSATION && lane_conversations_on?
-  end
-
-  # Whether conversations are on where the lane stands: in the inbox of one organisation,
-  # that organisation's switch (Conversations.enabled_in?). The inbox above the
-  # organisations asks the person instead (AllInboxesController#lane_conversations_on?);
-  # what it opens there it finds through the organisations that are on.
-  def lane_conversations_on?
-    Conversations.enabled_in?(current_organisation)
+    params[:new] == NEW_CONVERSATION
   end
 
   # The conversation of a row, found through the read rule under the lane's organisation:
@@ -241,8 +228,8 @@ module InboxLane
   # else leave the lane missing, whatever the row names. No "what was new" block: a
   # conversation has no activities, and its own page says what is new. The bundle the
   # list draws for the row is kept, so the redrawn row keeps its look.
-  # Not reached while a row about a conversation is listed elsewhere wherever it has a
-  # kind (#load_inbox_pane_context answers the missing lane first).
+  # Not reached: a row about a conversation is listed elsewhere in every organisation
+  # (#load_inbox_pane_context answers the missing lane first).
   def load_conversation_lane
     conversation = policy_scope(Conversation).find_by(id: @lane_kind.conversation_id)
     return unless conversation
@@ -324,9 +311,10 @@ module InboxLane
   end
 
   # What the seam of the list takes for the organisation this request works in (the
-  # lane's, above the organisations too): its id while a row about a conversation is
-  # listed in a place of its own there, else nothing. The inbox of an organisation asks
-  # the same for its list, its numbers and its actions on everything. Reads no row.
+  # lane's, above the organisations too): its id, as a row about a conversation is
+  # listed in a place of its own there; nothing without an organisation. The inbox of an
+  # organisation asks the same for its list, its numbers and its actions on everything.
+  # Reads no row.
   def listed_elsewhere_here
     Inbox::ListedElsewhere.organisation_ids(organisations: [current_organisation].compact)
   end

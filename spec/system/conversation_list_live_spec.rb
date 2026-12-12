@@ -24,7 +24,7 @@ require 'rails_helper'
 # The broadcast of the count is a job (Notifications::BroadcastService). The
 # examples hold the jobs on the test adapter and run the broadcasts once the
 # write is done, as the worker would.
-RSpec.describe 'The open list of conversations follows what others write', :conversations_on, type: :system do
+RSpec.describe 'The open list of conversations follows what others write', type: :system do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:role) { create(:role, organisation: organisation, title: Role::ACCOUNT_ADMIN_TITLE) }
   let(:ada) { create(:user, first_name: 'Ada', last_name: 'Autorin') }

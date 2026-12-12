@@ -208,6 +208,17 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
       expect(html.at_css('turbo-frame#ticket_pane form#new_conversation_form')).to be_present
     end
 
+    # The form is the one thing "new" names; a page that says anything else there is the
+    # inbox, as without the word.
+    it 'leads nobody anywhere for another word at the place of the form' do
+      ['ticket', 'conversations', '1', ''].each do |other|
+        get inbox_of(nord, new: other)
+        expect(response).to have_http_status(:ok), other
+        get inbox_above(new: other)
+        expect(response).to have_http_status(:ok), other
+      end
+    end
+
     # A phone says so in its address, and the list of the conversations leads a phone on to
     # the page of the conversation or of the form. A door that swallowed the word would
     # show the phone the wide page first.
@@ -398,6 +409,25 @@ RSpec.describe 'The doors of an inbox to the conversations', :ci_guard, :real_tr
 
       get inbox_above
       expect(response).to redirect_to(organisation_notifications_path(nord))
+    end
+
+    # The address of the form may be a kept one, opened after the last membership ended:
+    # there is no organisation to write in, and no list of conversations to lead to.
+    it 'leads a reader without an organisation where such a person belongs, over no list of conversations' do
+      [nord, sued].each { |org| in_org(org) { Membership.find_by(user: reader, organisation: org).update!(active: false) } }
+      expect(reader.reload.active_organisations.to_a).to eq([])
+
+      get all_inboxes_path(new: 'conversation')
+      led_over = []
+      while response.redirect? && led_over.size < 5
+        led_over << URI(response.location).path
+        break if led_over.last == select_organisation_path
+
+        follow_redirect!
+      end
+
+      expect(led_over.last).to eq(select_organisation_path)
+      expect(led_over.grep(/conversations/)).to eq([])
     end
 
     it 'leads a reader whose one organisation never had conversations switched on into the list of that organisation as well' do

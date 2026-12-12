@@ -223,6 +223,23 @@ RSpec.describe 'The rows of the sidebar inside an organisation', type: :request 
         .to contain_exactly(all_inboxes_path, all_conversations_path, all_people_path)
     end
 
+    # The inbox and the conversations are two lists of one kind in two rows: the sidebar
+    # says which of them is open.
+    {
+      'the inbox' => [:organisation_notifications_path, { state_filters: %w[read unread] }, :organisation_notifications_path],
+      'the list of the conversations' => [:organisation_conversations_path, {}, :organisation_conversations_path],
+      'the form of a new conversation' => [:new_organisation_conversation_path, {}, :organisation_conversations_path]
+    }.each do |label, (page, parameters, marked)|
+      it "marks the row of #{label}, and no other" do
+        every_row_member
+
+        get public_send(page, organisation, **parameters)
+
+        expect(response).to have_http_status(:ok)
+        expect(Nokogiri::HTML(response.body).css('#sidebar a.sidebar-row--active').pluck('href')).to eq([public_send(marked, organisation)])
+      end
+    end
+
     it 'draws the assistant row open while the panel is open' do
       every_row_member
       # A request header, as in assistant_panel_spec: the jar does not exist before the first request.

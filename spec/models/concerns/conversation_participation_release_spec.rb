@@ -212,12 +212,16 @@ RSpec.describe 'ConversationParticipationRelease', :ci_guard, type: :model do
   end
 
   describe 'the live signal' do
+    # One of the two conversations holds a message already, so the two entries stand at
+    # different positions: each signal has to name its own.
     it 'goes out once per entry, after the outermost commit' do
+      in_org { create(:conversation_post, conversation: second, user: creator) }
       ActiveRecord::Base.transaction do
         releasing { membership_of(leaver).destroy! }
         expect(Conversations::LiveSignal).not_to have_received(:call)
       end
 
+      expect(entries.pluck(:conversation_id, :position)).to contain_exactly([first.id, 1], [second.id, 2])
       entries.each do |entry|
         expect(Conversations::LiveSignal).to have_received(:call)
           .with(conversation_id: entry.conversation_id, position: entry.position)

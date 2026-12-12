@@ -277,15 +277,23 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, type: :request do
     [doc.css('.inbox-row').pluck('data-notification-id').include?(row.id), doc.at_css('#inbox_unread_count').text.strip.to_i]
   end
 
+  # The number at "Nachrichten" in the sidebar of an inbox page, or :closed.
+  def messages_number
+    return :closed unless response.ok?
+
+    Nokogiri::HTML5(response.body).at_css('#nav_messages_count')['data-notification-count-listener-count-value'].to_i
+  end
+
   # Where the row of `person` stands: listed and counted on each surface of an
   # inbox, the web and a token. The web lists such a row nowhere (the conversation
-  # has a list of its own, Inbox::ListedElsewhere); the token inbox lists it while
-  # its reader reads the conversation.
+  # has a list of its own, Inbox::ListedElsewhere) and counts it at "Nachrichten";
+  # the token inbox lists it. Both while its reader reads the conversation.
   def inbox_surfaces(person, row, pat)
     surfaces = {}
     sign_in User.find(person.id)
     get organisation_notifications_path(north, state_filters: every_state)
     surfaces['the inbox of the organisation'] = inbox_listing(row)
+    surfaces['the number at "Nachrichten"'] = messages_number
     get stats_organisation_notifications_path(north), headers: { 'Accept' => 'application/json' }
     surfaces['the numbers of that inbox'] = response.ok? ? response.parsed_body['unread_count'] : :closed
     get all_inboxes_path(state_filters: every_state)
@@ -430,10 +438,11 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, type: :request do
     # The inbox above the organisations reads in a transaction of its own (repeatable
     # read), which cannot open inside the transaction of a spec.
     context 'in the inboxes', :real_transactions do
-      it 'lists and counts no inbox row about it, over the web and over a token, beside the rows of the token inbox while they still read' do
+      it 'lists and counts no inbox row about it, over the web and over a token, beside the number at "Nachrichten" and the rows of the token inbox while they still read' do
         rows = { author => row_of(author), reader => row_of(reader) }
         tokens = rows.keys.index_with { |person| token_for(person) }
         reading = { 'the inbox of the organisation' => [false, 0], 'the numbers of that inbox' => 0,
+                    'the number at "Nachrichten"' => 1,
                     'the inbox above the organisations' => [false, 0], 'the token inbox' => [true, 1] }
         rows.each do |person, row|
           expect(inbox_surfaces(person, row, tokens.fetch(person))).to eq(reading), "while #{person.first_name} reads"
@@ -443,13 +452,15 @@ RSpec.describe 'A conversation nobody reads', :ci_guard, type: :request do
         go!(way)
 
         gone = { 'the inbox of the organisation' => [false, 0], 'the numbers of that inbox' => 0,
+                 'the number at "Nachrichten"' => 0,
                  'the inbox above the organisations' => [false, 0], 'the token inbox' => [false, 0] }
         expect(inbox_surfaces(reader, rows.fetch(reader), tokens.fetch(reader))).to eq(gone)
         next if way == :erasure
 
         # The organisation is closed to the last reader as a whole.
         expect(inbox_surfaces(author, rows.fetch(author), tokens.fetch(author)))
-          .to eq(gone.merge('the inbox of the organisation' => :closed, 'the numbers of that inbox' => :closed))
+          .to eq(gone.merge('the inbox of the organisation' => :closed, 'the numbers of that inbox' => :closed,
+                            'the number at "Nachrichten"' => :closed))
       end
     end
 

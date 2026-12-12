@@ -343,6 +343,44 @@ RSpec.describe Conversations::AloneSweepJob, :ci_guard, type: :job do
     end
   end
 
+  describe 'the batch of a run' do
+    def marked(conversations, user) = conversations.map { |each| row(each, user).alone_notified_at.present? }
+
+    it 'begins at most BATCH spells and the rest at the next run; and ends at most BATCH' do
+      stub_const("#{described_class}::BATCH", 2)
+      three = Array.new(3) { |i| conversation_with(ada, ben, title: "Nr. #{i}") }.sort_by(&:id)
+      set_active(ben, false)
+
+      expect(named(sweep.sole)).to eq(three.first(2).map(&:id))
+      expect(marked(three, ada)).to eq([true, true, false])
+      expect(named(sweep.sole)).to eq([three.last.id])
+      expect(marked(three, ada)).to all(be(true))
+
+      set_active(ben, true)
+      expect(sweep).to be_empty
+      expect(marked(three, ada).tally).to eq(true => 1, false => 2)
+      expect(sweep).to be_empty
+      expect(marked(three, ada)).to all(be(false))
+    end
+
+    # One mail per person and run: a batch that cut across two people would tell each
+    # of them in two mails, an hour apart.
+    it 'hands on the conversations of one person together, whatever conversations stand between them' do
+      stub_const("#{described_class}::BATCH", 2)
+      dora = member('Dora', 'Dritte')
+      four = Array.new(4) { |i| conversation_with(ben, title: "Nr. #{i}") }.sort_by(&:id)
+      of = { ada => four.values_at(0, 2), dora => four.values_at(1, 3) }
+      in_org { of.each { |user, theirs| theirs.each { |each| create(:conversation_participant, conversation: each, user: user) } } }
+      set_active(ben, false)
+
+      mails = Array.new(2) { sweep.sole }
+
+      expect(mails.map { |mail| [mail[:user], named(mail)] })
+        .to match_array(of.map { |user, theirs| [user, theirs.map(&:id)] })
+      expect(sweep).to be_empty
+    end
+  end
+
   describe 'the messages nobody else read' do
     def write_as(user, body) = in_org { create(:conversation_post, conversation: Conversation.find(conversation.id), user: user, body: body) }
 

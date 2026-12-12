@@ -866,6 +866,22 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
       expect(frame.text).not_to include('Boss')
     end
 
+    # Paul is an account admin there: Conversations::Recipients offers those to anybody who asks,
+    # a colleague of a project it would leave out by itself.
+    it 'names nobody of an organisation the person was deactivated in, named as `from`' do
+      own, pauls = [ben, paul].map { |user| Membership.find_by!(user_id: user.id, organisation_id: other_organisation.id) }
+      in_org(other_organisation) { pauls.update!(role: own.role) }
+      sign_in ben
+      before = recipients_frame(recipient_ids: [paul.id], from: other_organisation.id)
+      expect(before.at_css('[data-conversation-dropped]').text).to include('Paul Krause')
+      own.update!(active: false)
+
+      frame = recipients_frame(recipient_ids: [paul.id], from: other_organisation.id)
+
+      expect(frame.at_css('[data-conversation-dropped]')).to be_nil
+      expect(frame.text).not_to include('Krause')
+    end
+
     it 'reads the recipients under the tenant of the organisation of the route' do
       sign_in ben
       tenants = []
@@ -1001,14 +1017,18 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
       expect(response.body).not_to include('<html')
     end
 
-    it 'draws a refused form of the lane above the organisations with "In" on this organisation' do
+    it 'draws a refused form of the lane above the organisations with "In" on this organisation, ' \
+       'a choice among the ones the person is active in and no other' do
       in_org(other_organisation) { create(:membership, user: ben, organisation: other_organisation, active: true) }
+      left = create(:organisation, name: 'Ehemals GmbH')
+      in_org(left) { create(:membership, user: ben, organisation: left, active: false) }
+      create(:organisation, name: 'Fremd AG')
       sign_in ben
       start(lane: 'above', recipient_ids: [])
 
       expect(response).to have_http_status(:unprocessable_content)
       select = Nokogiri::HTML(response.body).at_css('turbo-frame#ticket_pane select#conversation_in')
-      expect(select.css('option').map(&:text)).to include('Nord GmbH', 'Süd GmbH')
+      expect(select.css('option').pluck('value').compact_blank).to eq([organisation.id, other_organisation.id])
       expect(select.at_css('option[selected]')['value']).to eq(organisation.id)
     end
 

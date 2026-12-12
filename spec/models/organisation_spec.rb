@@ -502,6 +502,19 @@ RSpec.describe Organisation, type: :model do
     end
   end
 
+  # Conversations are on in every organisation; the column that used to switch them
+  # waits for its removal. A model that still selects it would fail on every read the
+  # moment a migration drops it, so both classes over the table have to ignore it
+  # first. Nothing is said about the database: this holds before and after the drop.
+  describe 'the former switch of the conversations (conversations_enabled)' do
+    [Organisation, Admin::Organisation].each do |model|
+      it "is no attribute of #{model}" do
+        expect(model.column_names).not_to include('conversations_enabled')
+        expect(model.new).not_to respond_to(:conversations_enabled)
+      end
+    end
+  end
+
   # GDPR org-level AI opt-in (audit 2026-07-03, item 1.2). The DB default and
   # the legacy-seam gate are the two model-level halves of the contract; the
   # factory seam is covered in spec/services/lalabase/llm/factory_spec.rb.

@@ -17,6 +17,9 @@
 # names the saved ticket, so the person attaches the files to it instead of creating
 # the ticket a second time.
 class TicketDocumentSync
+  # Loads Actors::ActorError, which stands in the file of BaseActor (see FileUploads::Batch).
+  Actors::BaseActor.name
+
   # @return [Array<TicketDocument>] the documents created this run (possibly empty)
   def self.call(ticket:, remove_document_ids: nil, document_files: nil)
     new(ticket: ticket, remove_document_ids: remove_document_ids, document_files: document_files).call
@@ -36,8 +39,6 @@ class TicketDocumentSync
 
     created
   rescue ActiveRecord::RecordInvalid => e
-    # The answer draws the ticket again: without the documents just rolled back.
-    @ticket.ticket_documents.reset
     raise Actors::ActorError.new(
       I18n.t('services.file_uploads.refusals.files_not_saved', reason: e.record.errors.full_messages.to_sentence),
       code: :files_not_saved

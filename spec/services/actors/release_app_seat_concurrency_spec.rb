@@ -31,49 +31,32 @@ RSpec.describe Actors::ReleaseAppSeat, :app_seats, :ci_guard do
     give_seat(account, person, by: owner)
   end
 
-  def release(pid_to: nil)
-    ActiveRecord::Base.connection_pool.with_connection do
-      pid_to&.push(backend_pid)
-      described_class.call(account: Account.find(account.id), person: User.find(person.id), current_user: User.find(owner.id))
-    end
+  def release
+    described_class.call(account: Account.find(account.id), person: User.find(person.id), current_user: User.find(owner.id))
   end
 
-  def erase(pid_to: nil)
-    ActiveRecord::Base.connection_pool.with_connection do
-      pid_to&.push(backend_pid)
-      ActsAsTenant.with_tenant(organisation) { User.find(person.id).soft_delete_and_anonymize! }
-    end
+  def erase
+    ActsAsTenant.with_tenant(organisation) { User.find(person.id).soft_delete_and_anonymize! }
   end
 
-  # Holds the thread marked `first` inside its transaction, after it removed the
-  # seat and before it commits, until `resume` is fed; `removed` says it got there.
+  # Holds the run :first inside its transaction, after it removed the seat and
+  # before it commits, until `resume` is fed; `removed` says it got there.
   def hold_the_first_after_its_delete(receiver, method_name, removed:, resume:)
-    allow(receiver).to receive(method_name).and_wrap_original do |original, *arguments, **options|
-      if Thread.current[:first]
-        removed << true
-        resume.pop
-      end
-      original.call(*arguments, **options)
-    end
+    hold(receiver, method_name, :first, removed, resume, before: true)
   end
 
   # Starts the second run once the first holds the deleted row, and lets the first
   # commit only after the second is seen waiting for that row's lock.
   def race(first_run, second_run, removed:, resume:)
-    first = Thread.new do
-      Thread.current[:first] = true
-      first_run.call
-    end
+    first, = in_thread(:first, &first_run)
     Timeout.timeout(10) { removed.pop }
-    second_pid = Queue.new
-    second = Thread.new { second_run.call(second_pid) }
+    second, second_pid = in_thread(:second, &second_run)
 
-    expect(waiting_for_lock?(Timeout.timeout(10) { second_pid.pop })).to be(true)
+    expect(waiting_for_lock?(second_pid)).to be(true)
     resume << true
     [first.join(15)&.value, second.join(15)&.value]
   ensure
-    resume.push(true)
-    [first, second].each { |thread| thread&.join(2) || thread&.kill }
+    stop([first, second], [second_pid], resume)
   end
 
   def released_lines
@@ -85,7 +68,7 @@ RSpec.describe Actors::ReleaseAppSeat, :app_seats, :ci_guard do
     resume = Queue.new
     hold_the_first_after_its_delete(AppSeats::Event, :record!, removed: removed, resume: resume)
 
-    result, = race(-> { release }, ->(pid) { erase(pid_to: pid) }, removed: removed, resume: resume)
+    result, = race(-> { release }, -> { erase }, removed: removed, resume: resume)
 
     expect(result).to be_success
     expect(AppSeat.where(user_id: person.id)).to be_empty
@@ -97,7 +80,7 @@ RSpec.describe Actors::ReleaseAppSeat, :app_seats, :ci_guard do
     resume = Queue.new
     hold_the_first_after_its_delete(AppSeats::Event, :create!, removed: removed, resume: resume)
 
-    _, result = race(-> { erase }, ->(pid) { release(pid_to: pid) }, removed: removed, resume: resume)
+    _, result = race(-> { erase }, -> { release }, removed: removed, resume: resume)
 
     expect(result).not_to be_success
     expect(result.code).to eq(:not_assigned)

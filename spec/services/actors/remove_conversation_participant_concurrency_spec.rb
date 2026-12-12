@@ -13,7 +13,7 @@ require 'rails_helper'
 # the person joins the other conversation of the invitation and not this one.
 #
 # The removal is held inside its transaction until the example releases it; the
-# acceptance is watched in pg_stat_activity, never timed with a sleep.
+# acceptance is watched by the pid of its backend (LockWaits), never timed with a sleep.
 RSpec.describe Actors::RemoveConversationParticipant, 'against an acceptance', :ci_guard do
   self.use_transactional_tests = false
 
@@ -59,51 +59,12 @@ RSpec.describe Actors::RemoveConversationParticipant, 'against an acceptance', :
     end
   end
 
+  # A run under the tenant (LockWaits#in_thread) that has to succeed.
   def in_thread(name)
-    Thread.new do
-      Thread.current[:conversation_run] = name
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          result = yield
-          raise "#{name} failed: #{result.errors.inspect}" unless result.success?
-        end
-      end
+    super(name, tenant: organisation) do
+      result = yield
+      raise "#{name} failed: #{result.errors.inspect}" unless result.success?
     end
-  end
-
-  # Holds the run named `name` after `method` of `target` returned, inside its
-  # transaction, until `release` is fed.
-  def hold(target, method, name, ready, release)
-    allow(target).to receive(method).and_wrap_original do |original, **arguments, &block|
-      answer = original.call(**arguments, &block)
-      if Thread.current[:conversation_run] == name
-        ready << true
-        release.pop
-      end
-      answer
-    end
-  end
-
-  def waiting_query(timeout: 10)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      query = ActiveRecord::Base.connection.select_value(<<~SQL.squish)
-        SELECT query FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-        LIMIT 1
-      SQL
-      return query if query
-      return nil if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
-  def cancel_lock_waits
-    ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-      SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-    SQL
   end
 
   it 'lets the acceptance that waited for the removal join the other conversation, and not this one' do
@@ -112,28 +73,25 @@ RSpec.describe Actors::RemoveConversationParticipant, 'against an acceptance', :
     release = Queue.new
     hold(Conversations::EndParticipation, :call, :remove, ready, release)
 
-    removal = in_thread(:remove) do
+    removal, removal_pid = in_thread(:remove) do
       described_class.call(conversation: Conversation.find(conversation.id), person: leaver, current_user: creator)
     end
     Timeout.timeout(10) { ready.pop }
-    acceptance = in_thread(:accept) do
+    acceptance, acceptance_pid = in_thread(:accept) do
       Actors::AcceptInvitation.new(invitation: Invitation.find(invitation.id), current_user: leaver).call
     end
 
     # The statement that reads the conversations of the invitation (its text
     # is cut short there: the columns of both tables come first).
-    expect(waiting_query).to match(/\ASELECT "conversation_invitations"\./)
+    expect(waiting_statement(acceptance_pid)).to match(/\ASELECT "conversation_invitations"\./)
 
     release << true
-    [removal, acceptance].each { |thread| raise 'a run did not end' unless thread.join(20) }
-    [removal, acceptance].each(&:value)
+    values_of(removal, acceptance)
 
     expect(Conversation.visible_to(leaver).pluck(:id)).to eq([other.id])
     expect(ConversationPost.where(subject_user_id: leaver.id, system_event: 'invitation_accepted')
                            .pluck(:conversation_id)).to eq([other.id])
   ensure
-    cancel_lock_waits
-    release&.<< true
-    [removal, acceptance].compact.each { |thread| thread.join(5) || thread.kill }
+    stop([removal, acceptance], [removal_pid, acceptance_pid], release)
   end
 end

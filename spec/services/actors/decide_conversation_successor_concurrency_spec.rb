@@ -59,14 +59,8 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
 
   def membership_of(user) = Membership.find_by!(user_id: user.id, organisation_id: organisation.id)
 
-  def in_thread(name, &)
-    Thread.new do
-      Thread.current[:conversation_run] = name
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation, &)
-      end
-    end
-  end
+  # A run under the tenant (LockWaits#in_thread).
+  def in_thread(name, &) = super(name, tenant: organisation, &)
 
   def accept_in_thread
     in_thread(:accept) do
@@ -89,51 +83,11 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
     end
   end
 
-  # Holds the run named `name` after `method` of `target` returned, inside its
-  # transaction, until `release` is fed.
-  def hold(target, method, name, ready, release)
-    allow(target).to receive(method).and_wrap_original do |original, *arguments, **options, &block|
-      answer = original.call(*arguments, **options, &block)
-      if Thread.current[:conversation_run] == name
-        ready << true
-        release.pop
-      end
-      answer
-    end
-  end
-
-  def waiting_query(timeout: 10)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      query = ActiveRecord::Base.connection.select_value(<<~SQL.squish)
-        SELECT query FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-        LIMIT 1
-      SQL
-      return query if query
-      return nil if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
-  def cancel_lock_waits
-    ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-      SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-    SQL
-  end
-
-  def finish(*threads)
-    threads.each { |thread| raise 'a run did not end' unless thread.join(20) }
-    threads.map(&:value)
-  end
-
   def cleo_rows = ConversationParticipant.where(conversation_id: conversation.id, user_id: cleo.id).count
   def proposals = ConversationSuccessorProposal.where(conversation_id: conversation.id).order(:created_at)
 
-  def expect_conversation_lock_wait
-    expect(waiting_query).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
+  def expect_conversation_lock_wait(pid)
+    expect(waiting_statement(pid)).to match(/FROM "conversations"/).and match(/FOR NO KEY UPDATE/)
   end
 
   describe 'beside "+ Person" of the same person' do
@@ -142,22 +96,20 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
       release = Queue.new
       hold(Conversations::ReadLeftRow, :call, :accept, ready, release)
 
-      accepting = accept_in_thread
+      accepting, accepting_pid = accept_in_thread
       Timeout.timeout(10) { ready.pop }
-      adding = add_in_thread
-      expect_conversation_lock_wait
+      adding, adding_pid = add_in_thread
+      expect_conversation_lock_wait(adding_pid)
 
       release << true
-      accepted, added = finish(accepting, adding)
+      accepted, added = values_of(accepting, adding)
 
       expect(accepted).to be_success
       expect(added.code).to eq(:already_participant)
       expect(cleo_rows).to eq(1)
       expect(proposals.map(&:decision)).to eq(['accepted'])
     ensure
-      cancel_lock_waits
-      release&.<< true
-      [accepting, adding].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([accepting, adding], [accepting_pid, adding_pid], release)
     end
 
     it 'lets the add in first, which ends the proposal, and refuses the agreement that waited for it' do
@@ -165,13 +117,13 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
       release = Queue.new
       hold(Conversations::ReadLeftRow, :call, :add, ready, release)
 
-      adding = add_in_thread
+      adding, adding_pid = add_in_thread
       Timeout.timeout(10) { ready.pop }
-      accepting = accept_in_thread
-      expect_conversation_lock_wait
+      accepting, accepting_pid = accept_in_thread
+      expect_conversation_lock_wait(accepting_pid)
 
       release << true
-      added, accepted = finish(adding, accepting)
+      added, accepted = values_of(adding, accepting)
 
       expect(added).to be_success
       expect(accepted.code).to eq(:not_alone)
@@ -179,9 +131,7 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
       expect(proposals).to be_empty
       expect(ConversationPost.where(conversation_id: conversation.id, system_event: described_class::SYSTEM_EVENT)).to be_empty
     ensure
-      cancel_lock_waits
-      release&.<< true
-      [adding, accepting].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([adding, accepting], [adding_pid, accepting_pid], release)
     end
   end
 
@@ -191,22 +141,20 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
       release = Queue.new
       hold(Conversations::ReadLeftRow, :call, :accept, ready, release)
 
-      accepting = accept_in_thread
+      accepting, accepting_pid = accept_in_thread
       Timeout.timeout(10) { ready.pop }
-      proposing = propose_in_thread
-      expect_conversation_lock_wait
+      proposing, proposing_pid = propose_in_thread
+      expect_conversation_lock_wait(proposing_pid)
 
       release << true
-      accepted, proposed = finish(accepting, proposing)
+      accepted, proposed = values_of(accepting, proposing)
 
       expect(accepted).to be_success
       expect(proposed).to be_nil
       expect(cleo_rows).to eq(1)
       expect(proposals.map { |each| [each.candidate_id, each.decision] }).to eq([[cleo.id, 'accepted']])
     ensure
-      cancel_lock_waits
-      release&.<< true
-      [accepting, proposing].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([accepting, proposing], [accepting_pid, proposing_pid], release)
     end
 
     it 'lets the job in first; the agreement finds its proposal replaced and lets nobody in' do
@@ -214,22 +162,20 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
       release = Queue.new
       hold(ConversationSuccessorProposal, :create!, :propose, ready, release)
 
-      proposing = propose_in_thread
+      proposing, proposing_pid = propose_in_thread
       Timeout.timeout(10) { ready.pop }
-      accepting = accept_in_thread
-      expect_conversation_lock_wait
+      accepting, accepting_pid = accept_in_thread
+      expect_conversation_lock_wait(accepting_pid)
 
       release << true
-      proposed, accepted = finish(proposing, accepting)
+      proposed, accepted = values_of(proposing, accepting)
 
       expect(proposed&.id).to eq(conversation.id)
       expect(accepted.code).to eq(:proposal_gone)
       expect(cleo_rows).to eq(0)
       expect(proposals.map { |each| [each.candidate_id, each.decision] }).to eq([[dora.id, nil]])
     ensure
-      cancel_lock_waits
-      release&.<< true
-      [proposing, accepting].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([proposing, accepting], [proposing_pid, accepting_pid], release)
     end
 
     # The job itself, not only the rule it calls: each row is written in a
@@ -241,21 +187,19 @@ RSpec.describe Actors::DecideConversationSuccessor, 'against another write', :ci
       release = Queue.new
       hold(ConversationSuccessorProposal, :create!, :job, ready, release)
 
-      running = in_thread(:job) { Conversations::SuccessorProposalJob.perform_now(organisation.id, dora.id, paula.id) }
+      running, running_pid = in_thread(:job) { Conversations::SuccessorProposalJob.perform_now(organisation.id, dora.id, paula.id) }
       Timeout.timeout(10) { ready.pop }
-      accepting = accept_in_thread
-      expect_conversation_lock_wait
+      accepting, accepting_pid = accept_in_thread
+      expect_conversation_lock_wait(accepting_pid)
 
       release << true
-      accepted = finish(running, accepting).last
+      accepted = values_of(running, accepting).last
 
       expect(accepted.code).to eq(:proposal_gone)
       expect(cleo_rows).to eq(0)
       expect(proposals.map { |each| [each.candidate_id, each.decision] }).to eq([[dora.id, nil]])
     ensure
-      cancel_lock_waits
-      release&.<< true
-      [running, accepting].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([running, accepting], [running_pid, accepting_pid], release)
     end
   end
 end

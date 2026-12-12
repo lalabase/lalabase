@@ -18,6 +18,37 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ## [Unreleased]
 
+### Changed
+
+- Tickets, comments and documents take files up to a limit; before, they had none of their
+  own. A file may be at most 50 MB. One save of a ticket or of a comment takes at most 20 new
+  files, a document version is one file, and everything sent with one save, files and text,
+  may be at most 116 MB. Over a limit nothing is stored and the answer names the limit: a
+  comment stays in its field with what was typed and chosen, a new ticket or document keeps
+  its text in the form. Without JavaScript a save over 116 MB ends on a page that says the
+  request is too large. Files that are stored already stay as they are, larger ones too. The
+  codebase import, pictures inside a text and profile pictures keep the limits they had.
+
+### Fixed
+
+- A comment whose files could not be stored was saved without them. A comment and its files
+  are saved together now or not at all, and a comment that could not be saved stays in its
+  field: before, its text was gone, and a failed edit ended in an error.
+- A new ticket was saved although one of its files could not be stored, and the form came
+  back without a word, so the ticket was easily created a second time. The files are checked
+  before the ticket is saved now. Where a file is refused only after that, the answer says
+  that the ticket is saved and its files are not.
+
+### Upgrade notes
+
+- The limits for the files of tickets, comments and documents are part of the code, there is
+  no setting for them. A reverse proxy of your own has to let a request of 116 MB through,
+  otherwise it refuses first, with a page of its own (nginx: `client_max_body_size`, 1 MB
+  unless you set it). The Caddy of `compose.yml` sets no limit, there is nothing to do.
+  The codebase import sends its archive, up to 1 GB, to `/rails/active_storage/`: leave that
+  path a larger limit if you use the import. Every refusal writes one line to the log,
+  `[UploadLimits] upload refused: ...`, with the numbers and without the name of the file.
+
 ## [2026.12.2] - 2026-12-12
 
 <!-- drafted from 1b40cbb604d1efa30bb68dd185a17fc8a279dbd4 -->

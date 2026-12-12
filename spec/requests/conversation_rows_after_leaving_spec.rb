@@ -6,10 +6,11 @@ require 'rails_helper'
 #        longer reads (the participant row is gone): the inbox of the
 #        organisation and the inbox above the organisations do not list it, a
 #        kept address of the row (open, show, the lane) answers like a missing
-#        one, and no action on the kept id changes it. Beside each: the same
-#        request while the person still takes part (a row about a conversation
-#        is listed in the list of the conversations, never in an inbox list:
-#        there it is counted, and its address opens).
+#        one, and no action on the kept id changes it. Beside each list and the
+#        open address: the same request while the person still takes part (a
+#        row about a conversation is listed in the list of the conversations,
+#        never in an inbox list: there it is counted, and its address opens).
+#        The lane of a kept id is the missing lane for a participant as well.
 # Why:   the rule is Notification.readable (conversation_row_access_spec.rb
 #        asks every reader); this file asks the doors a browser uses, with the
 #        ids and the links somebody kept from before.
@@ -92,13 +93,28 @@ RSpec.describe 'Inbox pages for a conversation row after leaving', :ci_guard, ty
       response.body
     end
 
-    it 'does not list it after the person left' do
+    # The count of the organisation in the sidebar of the page (everything unread).
+    def count_at(body, name)
+      link = Nokogiri::HTML(body).css('[data-all-inboxes-nav] nav a').find { |a| a.text.squish.sub(/ \d+\z/, '') == name }
+      expect(link).to be_present
+      link.text.squish[/ (\d+)\z/, 1]
+    end
+
+    it 'counts the row of a participant at its organisation, and lists it only under the conversations' do
+      body = inbox
+
+      expect(listed?(body)).to be false
+      expect(count_at(body, 'Nord GmbH')).to eq('1')
+    end
+
+    it 'does not list it after the person left, and counts nothing' do
       leave!
 
       body = inbox
 
       expect(listed?(body)).to be false
       expect(body).not_to include(row.id)
+      expect(count_at(body, 'Nord GmbH')).to be_nil
     end
 
     it 'answers a row action on the kept id like a missing row' do

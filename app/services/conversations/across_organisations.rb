@@ -38,8 +38,7 @@
 module Conversations
   class AcrossOrganisations
     # `org` names no organisation the list can show: a malformed id, a missing or foreign
-    # organisation, a deactivated membership, an organisation in which conversations are
-    # off. One answer for all of them.
+    # organisation, a deactivated membership. One answer for all of them.
     class UnknownOrganisation < StandardError; end
 
     # rows: the rows of the page shown. organisations: [{ id:, name: }], the organisations

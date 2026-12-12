@@ -7,8 +7,8 @@ require 'rails_helper'
 #        client showed.
 # Why:   a conversation is correspondence between the people in it. Over a
 #        token it is read by the same rule as in the web (Conversation.visible_to),
-#        behind the switch of its organisation, and only by a token that reaches
-#        that organisation with every project. Everything else is one 404: an
+#        and only by a token that reaches its organisation with every project.
+#        Everything else is one 404: an
 #        answer that told a foreign conversation from a missing one, or a number
 #        that counted one, would be the leak.
 RSpec.describe 'API V1 conversations', :ci_guard, type: :request do

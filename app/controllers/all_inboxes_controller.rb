@@ -336,9 +336,9 @@ class AllInboxesController < ApplicationController
   # must describe ONE snapshot: a row created and removed between these reads
   # must not leave a phantom row on screen carrying the original (current) stamp.
   #
-  # A row about a conversation is no row of this list in an organisation where
-  # conversations have a place of their own (Inbox::ListedElsewhere). The query
-  # names those organisations once per request (`listed_elsewhere`) for the seam
+  # A row about a conversation is no row of this list: it stands under the
+  # conversations (Inbox::ListedElsewhere). The query names the organisations
+  # of the reach once per request (`listed_elsewhere`) for the seam
   # of the list, and counts twice per organisation: `unread` (everything, for the
   # level rows of the sidebar) and `unread_listed` (what this list shows, for the
   # pill and the select of the organisations). The stamp leaves such rows out too.

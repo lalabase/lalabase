@@ -1877,9 +1877,9 @@ RSpec.describe 'Conversations of an organisation', :ci_guard, type: :request do
     end
 
     # Without Rack::Attack in front (an instance may run without it, and in the public demo
-    # its bucket loads nobody) the first to load the user is the route of the conversations.
-    # It has to leave the session clock alone as well: until the review of the switch per
-    # organisation it loaded the user before the controller said so, and a live load kept an
+    # its bucket loads nobody) the first to load the user is the controller of the
+    # conversations. It has to leave the session clock alone as well: once the route of the
+    # conversations loaded the user before the controller said so, and a live load kept an
     # abandoned page signed in.
     it 'leaves the session alone for a live load also without Rack::Attack in front' do
       allow(Rack::Attack).to receive(:enabled).and_return(false)

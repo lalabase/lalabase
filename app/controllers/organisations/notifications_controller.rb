@@ -944,10 +944,9 @@ class Organisations::NotificationsController < Organisations::BaseController
   end
 
   # The number at "Ungelesen" of the list head: the unread rows the list of the
-  # notifications shows. Where a message has a place of its own in this
-  # organisation, that is the notifications number of the navigation
-  # (Notifications::UnreadSplit, which asks Inbox::ListedElsewhere); where it has
-  # none, everything unread, as before. An action asks after its own write.
+  # notifications shows: the notifications number of the navigation
+  # (Notifications::UnreadSplit, which cuts by the type Inbox::ListedElsewhere
+  # names). An action asks after its own write.
   def list_unread_count
     sidebar_unread.notifications_count
   end

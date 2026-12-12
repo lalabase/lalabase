@@ -80,6 +80,34 @@ RSpec.describe LockWaits do
     end
   end
 
+  # A run prints nothing itself (an example may expect what it raised), so the
+  # scaffolding has to say it: an example whose run died before its lock fails
+  # with "execution expired", and nobody could tell why from the log.
+  describe 'a run that raised', :real_transactions do
+    def example_that_fails_with(failure)
+      run, pid = in_thread { raise 'the reason of the run' }
+      ended?(run, within: 10)
+      raise failure if failure
+    ensure
+      stop([run], [pid], nil)
+    end
+
+    it 'is named beside the failure of its example, and does not replace it' do
+      expect { expect { example_that_fails_with('the failure of the example') }.to raise_error('the failure of the example') }
+        .to output(/A run raised .*#{File.basename(__FILE__)}.*the reason of the run \(RuntimeError\)/).to_stderr
+    end
+
+    it 'is not named when the example passed' do
+      expect { example_that_fails_with(nil) }.not_to output.to_stderr
+    end
+
+    it 'raises in the example what kept it from a connection' do
+      allow(ActiveRecord::Base.connection_pool).to receive(:with_connection).and_raise(ActiveRecord::ConnectionTimeoutError)
+
+      expect { in_thread { :never } }.to raise_error(ActiveRecord::ConnectionTimeoutError)
+    end
+  end
+
   describe 'the place' do
     let(:support) { 'spec/support/lock_waits.rb' }
     let(:own) { [support, 'spec/architecture/lock_waiter_by_pid_guard_spec.rb'] }

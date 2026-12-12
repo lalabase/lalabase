@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'English'
+
 # The scaffolding of the specs where two connections race, in one place: a run
 # in a thread on a connection of its own, a hold that keeps a run inside its
 # transaction until the example lets it go, the question whether a backend
@@ -32,22 +34,26 @@ module LockWaits
   # Runs the block as the run `name` in a thread, on a connection of its own,
   # under `tenant` when one is given. Answers the thread and the pid of its
   # backend. The value of the thread is the block's; what the block raised is
-  # read there too (Thread#value), not printed. An error of a class named in
-  # `answering` is the value of the thread instead: a deadlock an example wants
-  # to name in an expectation.
+  # read there too (Thread#value), not printed; #stop names it when the example
+  # failed. An error of a class named in `answering` is the value of the thread
+  # instead: a deadlock an example wants to name in an expectation. A run that
+  # ends before it has a connection raises here what kept it from one.
   def in_thread(name = nil, tenant: nil, answering: [], &block)
-    pid = Queue.new
+    started = Queue.new
     thread = Thread.new do
       Thread.current[RUN] = name
       Thread.current.report_on_exception = false
       ActiveRecord::Base.connection_pool.with_connection do
-        pid << backend_pid
+        started << backend_pid
         tenant ? ActsAsTenant.with_tenant(tenant, &block) : block.call
       end
     rescue *Array(answering) => e
       e
+    ensure
+      started.close
     end
-    [thread, Timeout.timeout(10) { pid.pop }]
+    pid = Timeout.timeout(10) { started.pop } || raise(thread.value)
+    [thread, pid]
   end
 
   # Holds the run named `name` inside its transaction until `release` is fed:
@@ -121,14 +127,25 @@ module LockWaits
 
   # The teardown of a race, for an ensure: ends the lock waits of `pids`, feeds
   # `release` and joins the threads (one that does not end is killed). What a
-  # run raised is dropped here, or it would replace the failure that led here.
+  # run raised is not raised here, or it would replace the failure that led here.
+  # It may be the reason of that failure, so it is printed beside it.
   def stop(threads, pids, release)
+    failure = $ERROR_INFO
     cancel_lock_waits(*pids)
     release&.<< true
     threads.compact.each { |thread| ended?(thread, within: 5) || thread.kill }
+    threads.compact.each { |thread| name_error_of(thread, failure) } if failure
   end
 
   private
+
+  # Prints what the run raised, unless it is the failure of the example itself.
+  # A thread that ended with an error has the status nil.
+  def name_error_of(thread, failure)
+    thread.value if thread.status.nil?
+  rescue StandardError => e
+    warn "A run raised #{e.full_message(highlight: false, order: :top)}" unless e.equal?(failure)
+  end
 
   def await_release(ready, release)
     ready << true

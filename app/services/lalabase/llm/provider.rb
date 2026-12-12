@@ -14,7 +14,17 @@ module Lalabase
     # custom-base-URL backend: Azure / LiteLLM / self-hosted). Anthropic raises
     # NotSupportedError for #embed (no embedding model).
     class Provider
-      class Error < StandardError; end
+      class Error < StandardError
+        # The HTTP status of the answer this error was made from
+        # (#http_status_error), nil for an error that came another way.
+        attr_reader :http_status
+
+        def initialize(message = nil, http_status: nil)
+          super(message)
+          @http_status = http_status
+        end
+      end
+
       class NotSupportedError < Error; end
       class AuthError       < Error; end
       class RateLimitError  < Error; end
@@ -50,6 +60,37 @@ module Lalabase
           @result = result || {}
         end
       end
+
+      # What an answer with an HTTP error status means for a caller: ONE table for
+      # every provider that reads the status itself (the OpenAI family from the
+      # errors of its HTTP client, Vertex from its raw answers), read through
+      # #http_status_error. AnthropicProvider maps the classes its SDK raises.
+      #
+      # The rule: a 4xx is the provider refusing what was asked
+      # (RequestRefusedError: a model the key does not reach, a region that is not
+      # served, a used-up balance, a parameter the model does not take; waiting
+      # changes nothing). Anything else is the provider failing (Error: later may
+      # work). Listed here is what the rule gets wrong: the key itself, and the 4xx
+      # that the vendors' own clients ask again (408 and 409, beside 429).
+      #
+      # Until 2026-12-12 OpenAiProvider knew 400, 401 and 429, in six rescues with
+      # two different lists, and every other status left as an error of the HTTP
+      # client: a chat on a model the key may not use (404) was told "an unexpected
+      # error occurred" where the same mistake on Anthropic read "refused".
+      #
+      # A caller's copy hangs on each class (key rejected, try again later, look at
+      # the access). Guards: provider_spec.rb (one example per status) and
+      # open_ai_provider_http_errors_spec.rb (every call of the client, every status).
+      HTTP_STATUS_ERRORS = {
+        401 => AuthError,
+        408 => Error,
+        409 => Error,
+        429 => RateLimitError
+      }.freeze
+
+      # How much of a provider's own words an error carries: the sentence that says
+      # what to change, never a page of them.
+      HTTP_ERROR_WORDS_LIMIT = 300
 
       # Fallback embedding dimension when none is configured on the provider
       # (embedding_dims: nil). Historically the hard "1536-lane" invariant
@@ -242,6 +283,36 @@ module Lalabase
         true
       end
 
+      # What a caller logs that must not log the words of an error (the request it
+      # answers carries somebody's text, and a provider can repeat parts of it): the
+      # class, and the HTTP status where the error was made from an answer. Any
+      # error may be asked, also one that is no provider's.
+      def self.error_kind(error)
+        status = error.http_status if error.respond_to?(:http_status)
+        status ? "#{error.class.name} (HTTP #{status})" : error.class.name
+      end
+
+      # What a page that every member reads says about an error of a provider: a
+      # sentence of our own, with the HTTP status where the error was made from an
+      # answer. THE ONE OWNER for a column or a text that is shown (the tooltip of a
+      # failed indexing, the status of a repository index with its history and its
+      # mail). Never the message: it holds the provider's own sentence, which can
+      # name the account of an access the reader knows nothing of, the answer of a
+      # token endpoint, a response printed whole, or the id of a credential. Whose
+      # words a message holds is not asked, the class decides: every Provider::Error,
+      # also one this code worded. The message is for the log.
+      #
+      # @return [String, nil] nil for an error that is none of a provider: the
+      #   caller keeps its own text for it
+      def self.error_for_readers(error)
+        return unless error.is_a?(Error)
+
+        status = error.http_status
+        return I18n.t('services.llm.error_for_readers.answered', status: status) if status
+
+        I18n.t('services.llm.error_for_readers.failed')
+      end
+
       # @return [String] the ROUTING key, e.g. "openai", "anthropic",
       #   "openai_compatible". This keys PROVIDER_CLASSES and AiCredential lookup
       #   and must never drift — do NOT overload it with a display name.
@@ -355,6 +426,100 @@ module Lalabase
                 "Embedding endpoint returned #{dims.inspect} dimensions, expected #{expected}"
         end
         vector
+      end
+
+      # The error for an answer with an HTTP error status: the class by
+      # HTTP_STATUS_ERRORS, the message "<provider> HTTP <status>: <its own words>".
+      #
+      # ⚠️ The message reaches pages (the flash of "ask the AI" prints it on the
+      # organisation's own access, the connection check quotes it) and callers log
+      # it, so it holds the answer and nothing of the request: no key, no address.
+      # Two answers are not quoted either, and their error says its status alone
+      # (#http_error_quoted?). A page every member reads takes no word of it.
+      def http_status_error(status, body)
+        status = status.to_i
+        words = http_error_words(body) if http_error_quoted?(status)
+        http_error_class(status).new(["#{http_error_label} HTTP #{status}", words.presence].compact.join(': '),
+                                     http_status: status)
+      end
+
+      # Whose words an error carries. Not those of an endpoint a customer typed
+      # (#customer_endpoint?): what it writes is anybody's text. And not those of a
+      # 401: what a provider writes about a key can quote the key (OpenAI names its
+      # first and last characters), and what a 401 means needs no sentence.
+      def http_error_quoted?(status)
+        status != 401 && !customer_endpoint?
+      end
+
+      # A provider whose status means something else overrides this, and says why
+      # (GoogleVertexProvider: a 403 is its key).
+      def http_error_class(status)
+        HTTP_STATUS_ERRORS.fetch(status) { (400..499).cover?(status) ? RequestRefusedError : Error }
+      end
+
+      def http_error_label
+        effective_provider_name
+      end
+
+      # The sentence a provider wrote into its answer, in the shapes that are in
+      # use: an `error` object with a `message` (OpenAI, Google), an `error` that is
+      # the sentence, a `message` or a `detail` at the top (Mistral, vLLM, FastAPI),
+      # each also as the first entry of a list (a stream of Google), and the list of a
+      # validation in the place of the sentence (#validation_words). A body that is
+      # no JSON is quoted itself (the page of a gateway). The body is whatever a
+      # server sent: a Hash the client parsed, text, bytes, nothing.
+      def http_error_words(body)
+        answer = body.is_a?(String) ? http_error_text(body) : body
+        answer = answer.first if answer.is_a?(Array)
+        words = answer.is_a?(Hash) ? http_error_sentence(answer) : answer
+        one_line(words) if words.is_a?(String)
+      end
+
+      # What a message may hold of a provider's words: one line without control
+      # characters, cut. The message is a line of a log, the value of a column, where
+      # PostgreSQL refuses a NUL, and text of a flash, which lives in the session
+      # cookie. Characters that only steer the display (an override of the writing
+      # direction, a zero-width space) are left out: they draw nothing and change how
+      # the line reads.
+      def one_line(words)
+        words.dup.force_encoding(Encoding::UTF_8).scrub
+             .gsub(/\p{Cf}/, '').gsub(/[[:cntrl:]]/, ' ').squish[0, HTTP_ERROR_WORDS_LIMIT]
+      end
+
+      # A body that came as text: the answer in it where it is JSON, else the text
+      # itself (the page of a gateway). Text that opens like JSON and does not parse
+      # is neither: a stream hands over the first piece of an answer only, and half
+      # an object is no sentence. Asked of the bytes, whatever encoding they claim.
+      def http_error_text(body)
+        parsed_json(body) || (body unless body.b.lstrip.start_with?('{', '['))
+      end
+
+      def http_error_sentence(answer)
+        error = answer['error']
+        candidates = [(error['message'] if error.is_a?(Hash)), error, answer['message'], answer['detail']]
+        candidates.find { |candidate| candidate.is_a?(String) } ||
+          candidates.lazy.filter_map { |candidate| validation_words(candidate) }.first
+      end
+
+      # The list of a validation (422): the `detail` of FastAPI, or the same one level
+      # down (Mistral wraps it in `message`). Each entry names the field (`loc`) and
+      # what is wrong with it (`msg`). Nothing else of an entry is read: its `input`
+      # is the value that was sent, somebody's text, and the message is logged.
+      def validation_words(value)
+        value = value['detail'] if value.is_a?(Hash)
+        return unless value.is_a?(Array)
+
+        value.filter_map do |entry|
+          next unless entry.is_a?(Hash) && entry['msg'].is_a?(String)
+
+          [Array(entry['loc']).join('.').presence, entry['msg']].compact.join(': ')
+        end.join('; ').presence
+      end
+
+      def parsed_json(text)
+        JSON.parse(text)
+      rescue JSON::ParserError, EncodingError
+        nil
       end
 
       # True for a canonical assistant turn that carries tool calls. tool_calls: []

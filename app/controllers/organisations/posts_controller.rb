@@ -315,7 +315,8 @@ class Organisations::PostsController < Organisations::BaseController
   # Maps a CreateAiPost failure code to the EXISTING ask-AI flash copy (no new locale
   # keys). Any unmapped/unexpected code (e.g. :internal_error from a missing AI user,
   # or a validation failure on the AI post) falls back to the generic ai_fallback —
-  # matching the old broad `rescue StandardError` branch.
+  # matching the old broad `rescue StandardError` branch. So does :provider_refused,
+  # a refusal on an access of the operator: its sentence is not the member's to read.
   def ai_post_error_flash(result)
     case result.code
     when :ai_disabled then t('shared.ai.disabled_member_hint')

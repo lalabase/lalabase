@@ -263,6 +263,134 @@ RSpec.describe ProjectIndexerJob, type: :job do
     end
   end
 
+  # The error of an index is shown: the status box of the repository (also drawn
+  # again over a stream), the history of its runs, and the mail to whoever
+  # connected it. An answer of the embedding provider names the account of the
+  # access, which can be the operator's. Through the real client: only its socket
+  # is replaced.
+  describe 'an answer of the AI provider that is an error' do
+    include LlmHttpStatuses::OpenAiSocket
+
+    let(:words) do
+      'Rate limit reached for text-embedding-3-small in organization org-OPERATOR123 on tokens per min (TPM): Limit 1000000'
+    end
+
+    before do
+      stub_external!
+      real = Lalabase::Llm::OpenAiProvider.new(api_key: 'sk-test-secret', organisation: organisation)
+      allow(Lalabase::Llm::Factory).to receive(:for_embeddings).and_return(real)
+      answer_open_ai_clients_from_the_socket
+      open_ai_answers(:post, '/v1/embeddings', status: 429, body: { error: { message: words } })
+    end
+
+    it 'stores a sentence of our own with the status at the index and in its history, and logs the words' do
+      logged = []
+      allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block&.call) }
+
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::Provider::RateLimitError)
+
+      shown = I18n.t('services.llm.error_for_readers.answered', status: 429)
+      expect(repository.reload.project_index).to have_attributes(status: 'failed', error_message: shown)
+      expect(ProjectIndexRun.where(project_repository: repository).pluck(:status, :error_message)).to eq([['failed', shown]])
+      expect(shown).to include('HTTP 429')
+      expect(logged.join("\n")).to include('org-OPERATOR123')
+    end
+
+    it 'draws the status box without a word of the provider' do
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::Provider::RateLimitError)
+
+      box = ApplicationController.render(
+        Neo::Repository::IndexStatusComponent.new(index: repository.reload.project_index), layout: false
+      )
+      expect(box).to include(ERB::Util.html_escape(I18n.t('services.llm.error_for_readers.answered', status: 429)))
+      expect(box).not_to match(/org-OPERATOR123|Rate limit reached|RateLimitError/)
+    end
+  end
+
+  # The chat half of the indexing can run on Anthropic. Its SDK makes an error of
+  # its own for every status, and until 2026-12-12 the provider handed on the ones
+  # without an arm of their own (a 402 among them) as they came: no Provider::Error,
+  # so the index took class and message, Anthropic's words about the account of the
+  # access. Through the real provider; only the call of the SDK is replaced.
+  describe 'an answer of Anthropic that is an error without an arm of its own' do
+    let(:words) { 'The linked organization org-OPERATOR123 has reached its monthly spend limit' }
+
+    before do
+      stub_external!
+      sdk_error = Anthropic::Errors::APIStatusError.for(
+        url: URI('https://api.anthropic.com/v1/messages'), status: 402, headers: {},
+        body: { type: 'error', error: { type: 'billing_error', message: words } }, request: nil, response: nil
+      )
+      resource = double('messages-resource')
+      allow(resource).to receive(:create).and_raise(sdk_error)
+      allow(Anthropic::Client).to receive(:new).and_return(double('Anthropic::Client', messages: resource))
+      real = Lalabase::Llm::AnthropicProvider.new(api_key: 'sk-ant-test')
+      vision = instance_double(Lalabase::Indexer::VisionGenerator)
+      allow(vision).to receive(:call) { real.chat(messages: [{ role: 'user', content: 'Describe the repository.' }]) }
+      allow(Lalabase::Indexer::VisionGenerator).to receive(:new).and_return(vision)
+    end
+
+    it 'stores a sentence of our own with the status, and logs the words' do
+      logged = []
+      allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block&.call) }
+
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::Provider::RequestRefusedError)
+
+      shown = I18n.t('services.llm.error_for_readers.answered', status: 402)
+      expect(repository.reload.project_index).to have_attributes(status: 'failed', error_message: shown)
+      expect(ProjectIndexRun.where(project_repository: repository).pluck(:status, :error_message)).to eq([['failed', shown]])
+      expect(logged.join("\n")).to include('org-OPERATOR123')
+    end
+  end
+
+  # Two errors of the AI seam are no word of a provider: the state of the
+  # organisation itself. The member can act on them (ask an administrator), so the
+  # index says the sentence the chat says, not "the log of the server says why".
+  describe 'a state of the organisation that stops the AI' do
+    {
+      Lalabase::Llm::QuotaExceededError => 'shared.ai.quota_exhausted_member_hint',
+      Lalabase::Llm::Factory::MissingCredentialError => 'views.organisations.indexing.errors.ai_access_missing'
+    }.each do |klass, key|
+      it "says a sentence that tells whom to ask for #{klass.name.demodulize}" do
+        stub_external!
+        allow(embed_provider).to receive(:embed).and_raise(klass, "internal words about #{organisation.id}")
+
+        expect { described_class.new.perform(repository) }.to raise_error(klass)
+
+        shown = I18n.t(key)
+        expect(shown).not_to match(/translation missing/i)
+        expect(repository.reload.project_index).to have_attributes(status: 'failed', error_message: shown)
+        expect(ProjectIndexRun.where(project_repository: repository).pluck(:error_message)).to eq([shown])
+      end
+    end
+
+    it 'names both languages of the sentence for an access that is missing' do
+      sentences = %i[de en].map { |locale| I18n.t('views.organisations.indexing.errors.ai_access_missing', locale: locale) }
+
+      expect(sentences).to all(be_present)
+      expect(sentences).to all(satisfy { |sentence| !sentence.match?(/translation missing/i) })
+      expect(sentences.uniq.size).to eq(2)
+    end
+
+    # AI switched off while the job ran (after the gate at its start): the index ends
+    # as the gate ends it, with the marker, so switching the AI on brings it back.
+    # A sentence of its own stayed on the index after that, and was no longer true.
+    it 'ends an index like the gate when the AI was switched off under the job' do
+      stub_external!
+      allow(embed_provider).to receive(:embed)
+        .and_raise(Lalabase::Llm::AiDisabledError, "internal words about #{organisation.id}")
+
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::AiDisabledError)
+
+      index = repository.reload.project_index
+      expect(index).to have_attributes(status: 'failed',
+                                       error_message: 'AI features are not enabled for this organisation')
+      expect(Embeddings::ActivationBackfill.revivable_index?(index)).to be(true)
+      expect(ProjectIndexRun.where(project_repository: repository).pluck(:error_message))
+        .to eq(['AI features are not enabled for this organisation'])
+    end
+  end
+
   describe 'ensure_index' do
     it 'creates a fresh ProjectIndex when none exists' do
       repository.project_index&.destroy
@@ -325,8 +453,11 @@ RSpec.describe ProjectIndexerJob, type: :job do
       expect { described_class.new.perform(repository) }
         .to raise_error(Lalabase::Llm::Provider::Error)
 
-      expect(repository.reload.project_index.status).to eq('failed')
-      expect(repository.reload.project_index.error_message).to include('embed boom')
+      # The message of a provider's error is for the log: the column is shown and
+      # says a sentence of our own (Lalabase::Llm::Provider.error_for_readers).
+      expect(repository.reload.project_index).to have_attributes(
+        status: 'failed', error_message: I18n.t('services.llm.error_for_readers.failed')
+      )
     end
 
     it 'flips to failed when VisionGenerator raises (e.g. provider auth)' do
@@ -384,13 +515,15 @@ RSpec.describe ProjectIndexerJob, type: :job do
       stub_external!
     end
 
-    it 'redacts the access token if a provider error message happens to contain it' do
+    # An error that is none of a provider: its message is what the column stores,
+    # so the redaction is what keeps the token out. (The message of a provider's
+    # error never reaches the column at all.)
+    it 'redacts the access token if an error message happens to contain it' do
       allow(embed_provider).to receive(:embed)
-        .and_raise(Lalabase::Llm::Provider::Error,
-                   "auth failed using token #{token} (please rotate)")
-      expect { described_class.new.perform(repository) }
-        .to raise_error(Lalabase::Llm::Provider::Error)
+        .and_raise(RuntimeError, "auth failed using token #{token} (please rotate)")
+      expect { described_class.new.perform(repository) }.to raise_error(RuntimeError)
       saved = repository.reload.project_index.error_message.to_s
+      expect(saved).to include('auth failed using token').and include('please rotate')
       expect(saved).not_to include(token)
     end
 

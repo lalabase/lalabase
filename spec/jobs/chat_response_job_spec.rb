@@ -810,6 +810,34 @@ RSpec.describe ChatResponseJob, type: :job do
       end
     end
 
+    # The examples above hand the job the error itself. This one hands the real
+    # provider an answer (spec/support/llm_http_statuses.rb replaces the socket alone),
+    # so the copy hangs on what a status really becomes: until 2026-12-12 a 404 of an
+    # OpenAI access left the client as its own error and read "an unexpected error".
+    context 'when an own OpenAI access answers that the key does not reach the model' do
+      include LlmHttpStatuses::OpenAiSocket
+
+      before do
+        allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
+        organisation.update!(ai_provider: AiCredential::PROVIDER_OPENAI, ai_access_token: "sk-#{'a' * 48}")
+        answer_open_ai_clients_from_the_socket
+        refusal = { error: { message: 'The model `gpt-x` does not exist or you do not have access to it.' } }
+        open_ai_answers(:post, '/v1/chat/completions', status: 404, body: refusal)
+        open_ai_answers(:post, '/v1/embeddings', status: 404, body: refusal)
+      end
+
+      it 'names the own access, and keeps the words of the provider for the log' do
+        logged = []
+        allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block&.call) }
+
+        answer = answer_for(chat)
+
+        expect(answer).to eq(copy('own_access_refused'))
+        expect(answer).not_to include('gpt-x')
+        expect(logged.join("\n")).to include('provider refused the request: openai HTTP 404: The model `gpt-x`')
+      end
+    end
+
     context 'when the organisation runs on the operator\'s credential' do
       # No own token: the failure is the operator's to fix, and telling the member
       # about an account they cannot reach would be noise at best.

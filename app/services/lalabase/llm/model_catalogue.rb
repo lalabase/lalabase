@@ -122,11 +122,11 @@ module Lalabase
 
       # Breadth on purpose, as in ConnectionCheck: a hand-typed endpoint and a
       # malformed key fail in ways no provider maps, and a settings page must still be
-      # drawn. The class goes to the log, the page says only that the list is missing.
+      # drawn. The class and the status go to the log, the page says only that the list is missing.
       def fetch_models(provider)
         Array(provider.chat_models).select { |model| model.id.present? }.uniq(&:id)
       rescue StandardError => e
-        Rails.logger.warn("[ModelCatalogue] organisation #{@organisation.id}: #{e.class}")
+        Rails.logger.warn("[ModelCatalogue] organisation #{@organisation.id}: #{Provider.error_kind(e)}")
         nil
       end
 

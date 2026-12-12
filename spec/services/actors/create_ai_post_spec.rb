@@ -214,36 +214,114 @@ RSpec.describe Actors::CreateAiPost, type: :service do
       expect(result.code).to eq(:invalid_key)
     end
 
-    it 'maps a chat Faraday::ClientError → :provider_error and preserves the message' do
-      allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
-      allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(provider)
-      allow(provider).to receive(:chat).and_raise(Faraday::ClientError.new('boom 502'))
-      result = call
-      expect(result.code).to eq(:provider_error)
-      expect(result.errors.first).to include('boom 502')
-    end
-
-    # The providers map a vendor 400 to RequestRefusedError (a Provider::Error,
-    # no longer a Faraday::ClientError). It must stay the handled provider error,
+    # A request the provider refused is RequestRefusedError, whichever provider and
+    # whichever status (Provider::HTTP_STATUS_ERRORS). It must stay a handled code,
     # not fall through to :internal_error (or raise in development and test).
-    it 'maps a chat RequestRefusedError → :provider_error and preserves the message' do
+    #
+    # Whose access refused decides what the code carries. The controller prints the
+    # message of :provider_error on the page of the member who asked. On the
+    # organisation's own access that is the provider's sentence about their own
+    # account. On an access of the operator it would be a sentence about the
+    # operator's: Vertex repeats the path of the request, with the project and the
+    # region, and OpenAI names the account and its limits.
+    def refuse_with(message)
       allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
       allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(provider)
-      allow(provider).to receive(:chat).and_raise(Lalabase::Llm::Provider::RequestRefusedError.new('HTTP 400: refused'))
-      result = nil
-      expect { result = call }.not_to change(Post.where(ticket: ticket), :count)
-      expect(result.code).to eq(:provider_error)
-      expect(result.errors.first).to include('HTTP 400: refused')
+      allow(provider).to receive(:chat).and_raise(Lalabase::Llm::Provider::RequestRefusedError.new(message))
     end
 
-    it 'keeps an OpenAI 400 the handled provider error end to end (real provider, stubbed client)' do
+    context 'on an access of the operator' do
+      # No token of its own: Factory.own_chat_access? is asked for real, the code
+      # follows the branch the request took.
+      it 'maps a chat RequestRefusedError → :provider_refused and hands on none of the provider\'s words' do
+        refuse_with('Vertex AI HTTP 404: Publisher Model projects/operator-project/locations/europe-west3 was not found')
+        result = nil
+        expect { result = call }.not_to change(Post.where(ticket: ticket), :count)
+
+        expect(result).not_to be_success
+        expect(result.code).to eq(:provider_refused)
+        expect(result.errors.join(' ')).not_to match(/operator-project|europe-west3|Publisher|404/)
+      end
+
+      it 'still logs what the provider wrote' do
+        allow(Rails.logger).to receive(:error)
+        refuse_with('openai HTTP 404: no such model')
+
+        call
+
+        expect(Rails.logger).to have_received(:error).with('AI API error: openai HTTP 404: no such model')
+      end
+    end
+
+    # A package of the operator governs the chat, and the organisation still holds
+    # a token of its own from before: the request took the operator's access. Whose
+    # access it was is the factory's answer, not whether a token is there.
+    context 'on a package of the operator, with a token of its own left over' do
+      before do
+        organisation.update!(ai_provider: AiCredential::PROVIDER_OPENAI, ai_access_token: "sk-#{'a' * 48}")
+        allow(Lalabase::Llm::Factory).to receive(:own_chat_access?).and_return(false)
+      end
+
+      it 'hands on none of the provider\'s words' do
+        refuse_with('openai HTTP 404: the account org-OPERATOR123 has no model gpt-x')
+
+        result = call
+
+        expect(result.code).to eq(:provider_refused)
+        expect(result.errors.join(' ')).not_to match(/org-OPERATOR123|gpt-x|404/)
+        expect(Lalabase::Llm::Factory).to have_received(:own_chat_access?).with(organisation, utility: false)
+      end
+    end
+
+    context 'on the own access of the organisation' do
+      before { organisation.update!(ai_provider: AiCredential::PROVIDER_OPENAI, ai_access_token: "sk-#{'a' * 48}") }
+
+      it 'maps a chat RequestRefusedError → :provider_error and preserves the message' do
+        refuse_with('HTTP 400: refused')
+        result = nil
+        expect { result = call }.not_to change(Post.where(ticket: ticket), :count)
+        expect(result.code).to eq(:provider_error)
+        expect(result.errors.first).to include('HTTP 400: refused')
+      end
+
+      # End to end through the real provider: the error of the HTTP client as its
+      # middleware raises it, with the answer. A 404 is what OpenAI answers for a model
+      # the key does not reach; until 2026-12-12 only a 400 was mapped, and the 404
+      # reached this actor as an error of the HTTP client, its message the address.
+      { 400 => Faraday::BadRequestError, 404 => Faraday::ResourceNotFound,
+        403 => Faraday::ForbiddenError, 422 => Faraday::UnprocessableContentError }.each do |status, client_error|
+        it "keeps an OpenAI #{status} the handled provider error, with the provider's sentence and no address" do
+          fake_client = instance_double(OpenAI::Client)
+          allow(OpenAI::Client).to receive(:new).and_return(fake_client)
+          allow(fake_client).to receive(:chat).and_raise(
+            client_error.new({ status: status, headers: {}, body: { 'error' => { 'message' => 'what OpenAI wrote' } },
+                               request: { method: :post, url: URI('https://api.openai.com/v1/chat/completions') } })
+          )
+          allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
+          real_provider = Lalabase::Llm::OpenAiProvider.new(api_key: 'sk-test')
+          allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(real_provider)
+
+          result = call
+
+          expect(result.code).to eq(:provider_error)
+          expect(result.errors.first).to eq("openai HTTP #{status}: what OpenAI wrote")
+        end
+      end
+    end
+
+    # A failing provider (5xx) is no refusal: as before it is not a handled code
+    # here, and the controller answers with the generic fallback.
+    it 'leaves an OpenAI 503 to the unexpected arm, as a provider error and no error of the HTTP client' do
       fake_client = instance_double(OpenAI::Client)
       allow(OpenAI::Client).to receive(:new).and_return(fake_client)
-      allow(fake_client).to receive(:chat).and_raise(Faraday::BadRequestError.new('the server responded with status 400'))
+      allow(fake_client).to receive(:chat).and_raise(Faraday::ServerError.new({ status: 503, headers: {}, body: nil }))
       allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
       real_provider = Lalabase::Llm::OpenAiProvider.new(api_key: 'sk-test')
       allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:ask_ai_post, anything).and_return(real_provider)
-      expect(call.code).to eq(:provider_error)
+
+      expect { call }.to raise_error(Lalabase::Llm::Provider::Error, 'openai HTTP 503') { |error|
+        expect(error.class).to eq(Lalabase::Llm::Provider::Error)
+      }
     end
 
     it 'writes no post on any provider failure' do

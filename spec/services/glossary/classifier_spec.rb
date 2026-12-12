@@ -528,6 +528,18 @@ RSpec.describe Glossary::Classifier, :ci_guard do
       expect(Rails.logger).not_to have_received(:error).with(a_string_including('Sensoren'))
     end
 
+    # A refusal has one class for every status (Provider::HTTP_STATUS_ERRORS).
+    it 'logs the status beside the class where the error was made from an answer, still without its text' do
+      allow(Rails.logger).to receive(:error)
+      refusal = Lalabase::Llm::Provider::RequestRefusedError.new('Quarnix liefert die Sensoren', http_status: 404)
+      allow(provider).to receive(:chat).and_raise(refusal)
+
+      expect { classify }.to raise_failure('provider_error')
+      expect(Rails.logger).to have_received(:error)
+        .with(a_string_ending_with('failed: Lalabase::Llm::Provider::RequestRefusedError (HTTP 404)'))
+      expect(Rails.logger).not_to have_received(:error).with(a_string_including('Sensoren'))
+    end
+
     # The provider raises when the limit came before any text, and the call was
     # billed all the same (Meetings::BaseLlmService books it too).
     it 'books a call cut before any text and raises provider_error' do

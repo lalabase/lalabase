@@ -550,9 +550,9 @@ RSpec.describe 'Inbox above the organisations (System)', type: :system do
       expect(page).to have_css("#{composer} [data-collapse-target='button']:not(.hidden)", wait: 10)
       within(composer) { click_on 'Kommentar' }
       editor = "#{composer} lexxy-editor[name='post[content]'] .lexxy-editor__content"
-      expect(page).to have_css(editor, wait: 10)
-      page.execute_script("document.querySelector(\"#{editor}\").focus()")
-      find(editor).send_keys('Antwort von oben')
+      # The click took the cursor along: the keys go to whatever has the focus.
+      expect(page).to have_css("#{editor}:focus", wait: 10)
+      page.driver.browser.action.send_keys('Antwort von oben').perform
       within(composer) { find("button[type='submit']").click }
       expect(page).to have_css('#ticket_pane', text: 'Antwort von oben', wait: 10)
       # The answer is several streams, one per frame (posts_controller#create): the
@@ -706,9 +706,9 @@ RSpec.describe 'Inbox above the organisations (System)', type: :system do
       expect(page).to have_css("#{composer} [data-collapse-target='button']:not(.hidden)", wait: 10)
       within(composer) { click_on 'Kommentar' }
       editor = "#{composer} lexxy-editor[name='post[content]'] .lexxy-editor__content"
-      expect(page).to have_css(editor, wait: 10)
-      page.execute_script("document.querySelector(\"#{editor}\").focus()")
-      find(editor).send_keys('Antwort zum neuen Ticket')
+      # The click took the cursor along: the keys go to whatever has the focus.
+      expect(page).to have_css("#{editor}:focus", wait: 10)
+      page.driver.browser.action.send_keys('Antwort zum neuen Ticket').perform
       within(composer) { find("button[type='submit']").click }
       expect(page).to have_css('#ticket_pane', text: 'Antwort zum neuen Ticket', wait: 10)
       expect(page).to have_css("#{composer} [data-collapse-target='button']:not(.hidden)", wait: 10)

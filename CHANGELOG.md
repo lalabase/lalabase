@@ -64,10 +64,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   deactivated, or an invitation ran out) sees a notice above the reply field instead of
   writing into the void, with "Add person", and gets one mail about it (#416).
 - Before a member leaves, they can hand their conversations over. "Prepare handover" in
-  the "···" of the list shows the conversations in which at most one person would be left without them,
-  and each row opens the participants to add somebody. An account admin can ask a member to
-  do so on the members page; the member gets a notification that leads to that list. The
-  admin learns neither which conversations those are nor how many (#418).
+  the "···" of the list shows the conversations in which at most one person would be left
+  without them, and each row opens the participants to add somebody. An account admin can ask
+  a member to do so on the members page; the member gets a notification that leads to that
+  list. The admin learns neither which conversations those are nor how many (#418).
 - An account admin can propose a successor for the conversations in which somebody is alone
   (members page, "···"). The person who is alone agrees or declines, above the reply field; a
   mail tells them about it. Whoever joins reads the whole history. The admin gets no answer
@@ -179,10 +179,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   `recipient_ids[]`, its first message (`body`, plain text) and optionally `title` and
   `project_id`, and answers its head as `GET /api/v1/conversations/:id` does. The
   recipients are notified as from the browser. With an `Idempotency-Key` a retry starts
-  no second conversation. Only for a token that reaches the organisation
-  with all its projects; everything else answers 404, a
-  read-only token may list but not start. Capabilities `conversations.recipients` and
-  `conversations.create`, API version 1.20.0 (#379).
+  no second conversation. Only for a token that reaches the organisation with all its
+  projects; everything else answers 404, a read-only token may list but not start.
+  Capabilities `conversations.recipients` and `conversations.create`, API version 1.20.0
+  (#379).
 - The assistant reads a whole meeting: notes and transcript in pages, and a search that
   answers the passages holding the words, where it read only the first 8,000 characters of
   each before (#385).
@@ -367,10 +367,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   log has them in every case. An endpoint an organisation typed itself is named with the
   status alone. A Vertex access says the same for a 404 and a 422, which read as a failed
   call before (#444).
-- An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
-  the provider, and the status of a repository index quoted Anthropic's answer for them.
-  A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried
-  again, and the index says the sentence above (#444).
+- The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
+  fulfil the request, with the HTTP status, where the provider answered with an error. It
+  quoted the error of the HTTP client before, with the address of the provider. The
+  provider's own sentence is in the log (#444).
 - The status of a repository index, the history of its runs and the mail about a failed
   index say the same sentence where the AI provider failed. They quoted the error before,
   for a Vertex access with Google's own answer. Where the failure came without an answer
@@ -383,10 +383,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   at its start, so the index runs again once the AI is switched on. The history of the
   runs shows such a sentence whole; it cuts a technical text after 120 characters, as it
   cut every text before (#444).
-- The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
-  fulfil the request, with the HTTP status, where the provider answered with an error. It
-  quoted the error of the HTTP client before, with the address of the provider. The
-  provider's own sentence is in the log (#444).
+- An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
+  the provider, and the status of a repository index quoted Anthropic's answer for them.
+  A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried
+  again, and the index says the sentence above (#444).
 - A notification setting that was saved twice in the same moment (two tabs, a second click)
   left two rows for one event and channel. The settings page could then show another answer
   than the one a notification was delivered by, and a later save of that setting was refused
@@ -491,8 +491,7 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   about new messages has carried, two indexes for it (built concurrently), the proposed
   successors of a conversation, the table `push_subscriptions`, and a switch of conversations
   per organisation that one migration adds and the last one removes again. They run by
-  themselves when the container starts. A pending invitation linked to a conversation gets a
-  new link; send it again by e-mail (#374), (#388), (#395), (#396), (#397), (#409), (#420),
+  themselves when the container starts (#374), (#388), (#395), (#396), (#397), (#409), (#420),
   (#421), (#440).
 - Conversations are on in every organisation after the update, and nothing switches them off.
   Members find "Nachrichten" / "Messages" in the sidebar. A member whose role takes a seat can
@@ -515,9 +514,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   Nothing of the notification's text, its people or its subject goes along. It goes only to
   the hosts of `LALABASE_PUSH_HOSTS`, by default `push.lalabase.com`, and only once a client
   has signed up for push. To send nothing, switch "Push notifications" off in the admin
-  settings. To use another push relay, set `LALABASE_PUSH_HOSTS` to its host (a comma list,
-  `host` or `host:port`); an address on a host no longer listed gets nothing. An empty value
-  means the default host, so it does not switch push off (#420).
+  settings (`push_delivery_enabled`). To use another push relay, set the new, optional
+  `LALABASE_PUSH_HOSTS` to its host (a comma list, `host` or `host:port`); an address on a
+  host no longer listed gets nothing. An empty value means the default host, so it does not
+  switch push off (#420).
 - `push.lalabase.com` is the push relay of the Lalabase project. It passes the push on to
   Apple's push service (APNs). The relay sees the IP address of the server, the device
   address, the time and the id of the notification; Apple sees the device address, the time
@@ -527,8 +527,6 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   relay host directly, or switch push off.
 - Pushes go out one at a time for the whole instance, in the worker threads of the other jobs
   (`config/queue.yml`). A relay that does not answer holds one thread; the other pushes wait.
-- New: the setting `push_delivery_enabled` (on unless switched off in the admin settings)
-  and the optional environment variable `LALABASE_PUSH_HOSTS`.
 - The OpenAI client no longer writes the error answers of a provider to standard output
   (`log_errors` in `config/initializers/open_ai.rb`): the whole answer stood there, also
   the characters of a key that a provider quotes when it refuses one. The application's

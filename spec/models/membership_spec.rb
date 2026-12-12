@@ -101,6 +101,65 @@ RSpec.describe Membership, type: :model do
     end
   end
 
+  # Whether the role of a membership takes a seat: the one statement of the rule
+  # that who may invite a guest, who can be proposed as a successor and who is
+  # named "(Gast)" all ask. A membership without a role is in neither scope.
+  describe 'the role that takes a seat' do
+    let(:other_organisation) { create(:organisation) }
+
+    def membership_in(org, role:)
+      ActsAsTenant.with_tenant(org) do
+        create(:membership, user: create(:user), organisation: org, role: role, role_decided: true)
+      end
+    end
+
+    def seat_role_of(org) = ActsAsTenant.with_tenant(org) { create(:role, organisation: org, billable: true) }
+
+    let!(:seated) { membership_in(organisation, role: seat_role_of(organisation)) }
+    let!(:guest) { membership_in(organisation, role: Role.guest_for(organisation)) }
+    let!(:without_role) { membership_in(organisation, role: nil) }
+    let!(:seated_elsewhere) { membership_in(other_organisation, role: seat_role_of(other_organisation)) }
+    let!(:guest_elsewhere) { membership_in(other_organisation, role: Role.guest_for(other_organisation)) }
+
+    it 'has a membership without a role to tell the edge by' do
+      expect(without_role.reload.role_id).to be_nil
+    end
+
+    it '.in_seat_role names the memberships of the organisation whose role is billable' do
+      expect(Membership.in_seat_role(organisation.id)).to contain_exactly(seated)
+    end
+
+    it '.in_seatless_role names the memberships of the organisation whose role is not billable' do
+      expect(Membership.in_seatless_role(organisation.id)).to contain_exactly(guest)
+    end
+
+    it 'puts a membership without a role in neither' do
+      both = Membership.in_seat_role(organisation.id).or(Membership.in_seatless_role(organisation.id))
+      expect(both).not_to include(without_role)
+    end
+
+    it 'reads several organisations at once, also named by a subquery' do
+      ids = Organisation.where(id: [organisation.id, other_organisation.id]).select(:id)
+
+      expect(Membership.in_seat_role(ids)).to contain_exactly(seated, seated_elsewhere)
+      expect(Membership.in_seatless_role(ids)).to contain_exactly(guest, guest_elsewhere)
+    end
+
+    it 'answers the same under the tenant of another organisation' do
+      ActsAsTenant.with_tenant(other_organisation) do
+        expect(Membership.in_seat_role(organisation.id)).to contain_exactly(seated)
+        expect(Membership.in_seatless_role(organisation.id)).to contain_exactly(guest)
+      end
+    end
+
+    it 'keeps a deactivated membership: whether it is active is another question' do
+      seated.update!(active: false)
+
+      expect(Membership.in_seat_role(organisation.id)).to contain_exactly(seated)
+      expect(Membership.active.in_seat_role(organisation.id)).to be_empty
+    end
+  end
+
   describe 'callbacks' do
     describe '#assign_default_role' do
       let(:user) { create(:user) }

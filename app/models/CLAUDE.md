@@ -29,7 +29,10 @@ inferred from the directory layout — this map groups them:
   `invitation_spec.rb`.
   ⚠️ **The guest role** (`Role::GUEST_TITLE`, `Role.guest_for(organisation)`, since 2026-12-07,
   P8a of the conversations plan): one per organisation, made on first use, not billable (a guest
-  takes no seat), no right when made, shown as "Gast". `Role#guest_role_fixed` keeps its name and
+  takes no seat), no right when made, shown as "Gast". Whether a membership's role takes a seat is
+  asked of `Membership.in_seat_role` / `.in_seatless_role` (who may invite a guest, who can be
+  proposed as a successor, who is named "(Gast)"; a membership without a role is in neither); the
+  billing counts by the same flag in `Subscriptions::SeatCounter`. `Role#guest_role_fixed` keeps its name and
   its billable flag and never lets it become the default role (a default role without a seat
   would make every member free; `RolesController#set_default` refuses it first). Custom roles
   cannot take the reserved name on creation or rename. A legacy role with this title remains editable. The

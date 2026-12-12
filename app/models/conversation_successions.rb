@@ -12,16 +12,11 @@
 # Entry points: candidates_in, propose!
 class ConversationSuccessions
   # The people who can be proposed in an organisation: its active members whose
-  # role takes a seat (a billable role; never a guest), with an account that is
-  # one. The one place of this rule (Conversations::SuccessorCandidates offers
-  # it, ConversationSuccessorProposal#standing? asks it). Read without the
-  # tenant: the roles are named by the organisation asked about, never through
-  # the tenant of the request.
+  # role takes a seat (Membership.in_seat_role; never a guest), with an account
+  # that is one. The one place of this rule (Conversations::SuccessorCandidates
+  # offers it, ConversationSuccessorProposal#standing? asks it).
   def self.candidates_in(organisation_id)
-    ActsAsTenant.without_tenant do
-      seat_roles = Role.where(organisation_id: organisation_id, billable: true).select(:id)
-      User.where(id: Membership.active.where(organisation_id: organisation_id, role_id: seat_roles).select(:user_id))
-    end
+    User.where(id: Membership.active.in_seat_role(organisation_id).select(:user_id))
   end
 
   # Under the caller's transaction and the tenant of the row's conversation:

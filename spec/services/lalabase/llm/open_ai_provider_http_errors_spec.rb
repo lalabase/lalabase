@@ -116,6 +116,39 @@ RSpec.describe Lalabase::Llm::OpenAiProvider, 'the HTTP status of an answer', :c
 
       expect { provider.connectivity_check }.to raise_error(Lalabase::Llm::Provider::Error, 'openai HTTP 503')
     end
+
+    # A gateway that answers its own page and calls it JSON: the client fails at the
+    # parser before it looks at the status, so the error is no client or server error
+    # of Faraday's. It carries the status all the same, and the table reads it.
+    it 'goes by the status of an answer the client could not parse' do
+      open_ai_answers(:post, '/v1/chat/completions', status: 502, body: '<html>Bad Gateway</html>')
+
+      expect { provider.chat(messages: messages) }.to raise_error(Lalabase::Llm::Provider::Error) { |error|
+        expect(error).not_to be_a(Lalabase::Llm::Provider::RequestRefusedError)
+        expect(error.http_status).to eq(502)
+        expect(error.cause).to be_a(Faraday::ParsingError)
+      }
+    end
+  end
+
+  # The client can write every error answer to standard output, whole
+  # (OpenAI.configuration.log_errors, its MiddlewareErrors). That line would hold what
+  # the message above leaves out on purpose: the characters of a key in the sentence of
+  # a 401, and whatever an endpoint a customer typed chose to write.
+  describe 'what the client writes by itself' do
+    it 'is nothing: its own error log is off' do
+      expect(OpenAI.configuration.log_errors).to be(false)
+    end
+
+    it 'leaves standard output empty for a key that was not taken' do
+      open_ai_answers(:post, '/v1/chat/completions', status: 401, body: {
+                        error: { message: 'Incorrect API key provided: sk-test-********cret.' }
+                      })
+
+      expect do
+        expect { provider.chat(messages: messages) }.to raise_error(Lalabase::Llm::Provider::AuthError)
+      end.not_to output.to_stdout
+    end
   end
 
   describe 'an answer that is no error' do
@@ -192,11 +225,22 @@ RSpec.describe Lalabase::Llm::OpenAiProvider, 'the HTTP status of an answer', :c
       expect(rescues).to eq('open_ai_provider' => 1, 'open_ai_compatible_provider' => 0)
     end
 
+    # A call of the client, as a line of the source shows it: on `client` or on a
+    # client built for one request, with or without the safe navigation.
+    client_call = /\b(?:client|build_client\([^)]*\))&?\.\w/
+
     it 'stands around every call of the client' do
-      client_calls = sources.values.flatten.grep(/\b(?:client|build_client\([^)]*\))\.\w/)
+      client_calls = sources.values.flatten.grep(client_call)
 
       expect(client_calls.size).to be >= calls.size
       expect(client_calls.grep_v(/with_mapped_errors/)).to be_empty
+    end
+
+    it 'knows a call of the client in each of its spellings' do
+      expect(['client.chat(parameters: body)', 'client&.embeddings(parameters: body)',
+              'build_client(request_timeout: 5).models.list', 'build_client(request_timeout: 5)&.models'])
+        .to all(match(client_call))
+      expect(['def client', '@client ||= build_client', 'OpenAI::Client.new('].grep(client_call)).to be_empty
     end
   end
 end

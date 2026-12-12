@@ -357,6 +357,56 @@ RSpec.describe EmbeddingProcessingService do
         end
       end
 
+      # The column is a tooltip for every reader of a note or a meeting
+      # (notes/_note_show, meetings/_search_status), and the message of a provider
+      # error holds the provider's own sentence (Provider#http_status_error).
+      context 'when the provider answers with an error' do
+        let(:words) { 'The model does not exist or org-of-the-access has no access to it' }
+
+        def provider_raises(error)
+          allow(embed_provider).to receive(:embed_with_usage).and_raise(error)
+        end
+
+        it 'stores a sentence of our own with the status, never the words of the provider' do
+          provider_raises(Lalabase::Llm::Provider::RequestRefusedError.new("OpenAI HTTP 404: #{words}", http_status: 404))
+
+          described_class.new(note).process
+
+          stored = note.reload.embedding_creation_error
+          expect(stored).to eq(I18n.t('services.embedding_processing.provider_error', status: 404))
+          expect(stored).to include('HTTP 404')
+          expect(stored).not_to include('org-of-the-access')
+          expect(note.read_attribute(:embeddings_creation_flag)).to be false
+        end
+
+        # Without a status the error was not made from an answer: its message is a
+        # sentence of this code ("google provider requires additional_config[...]").
+        it 'keeps the message of a provider error that came without a status' do
+          provider_raises(Lalabase::Llm::Provider::Error.new("google provider requires additional_config['project_id']"))
+
+          described_class.new(note).process
+
+          expect(note.reload.embedding_creation_error).to eq("google provider requires additional_config['project_id']")
+        end
+
+        it 'keeps the words of the provider in the log' do
+          provider_raises(Lalabase::Llm::Provider::RequestRefusedError.new("OpenAI HTTP 404: #{words}", http_status: 404))
+          logged = []
+          allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block.call) }
+
+          described_class.new(note).process
+
+          expect(logged.join).to include('Error creating embeddings').and include(words)
+        end
+
+        it 'has the sentence in both languages' do
+          sentences = %i[de en].map { |locale| I18n.t('services.embedding_processing.provider_error', status: 404, locale: locale) }
+
+          expect(sentences).to all(include('HTTP 404'))
+          expect(sentences.uniq.size).to eq(2)
+        end
+      end
+
       context 'when TextProcessingService raises an error' do
         before do
           allow_any_instance_of(TextProcessingService).to receive(:split_text_into_fragments)

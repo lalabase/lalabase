@@ -259,12 +259,38 @@ RSpec.describe Lalabase::Llm::Provider do
       expect(error_for(404, nil, provider_name: 'Mistral EU').message).to start_with('Mistral EU HTTP 404')
     end
 
+    # A caller that must not log the provider's words (the request it answers
+    # carries somebody's text) logs the class and this.
+    it 'keeps the status at the error' do
+      statuses = LlmHttpStatuses.table.keys
+
+      expect(statuses.map { |status| error_for(status).http_status }).to eq(statuses)
+      expect(error_for('404').http_status).to eq(404)
+      expect(described_class::Error.new('made by hand').http_status).to be_nil
+      expect(described_class::TruncatedError.new('cut short', result: {}).http_status).to be_nil
+    end
+
+    describe '.error_kind' do
+      it 'names the class and the status of an error made from an answer, and none of its words' do
+        error = error_for(404, { 'error' => { 'message' => 'the words' } })
+
+        expect(described_class.error_kind(error)).to eq('Lalabase::Llm::Provider::RequestRefusedError (HTTP 404)')
+      end
+
+      it 'names the class alone of every other error' do
+        expect(described_class.error_kind(described_class::Error.new('the words'))).to eq('Lalabase::Llm::Provider::Error')
+        expect(described_class.error_kind(Faraday::TimeoutError.new('the words'))).to eq('Faraday::TimeoutError')
+      end
+    end
+
     describe 'the words of the provider' do
       {
         'an error object with a message (OpenAI, Google)' => { 'error' => { 'message' => 'no such model' } },
         'an error that is the sentence itself' => { 'error' => 'no such model' },
         'a message at the top (Mistral, vLLM)' => { 'message' => 'no such model' },
         'a detail at the top (FastAPI)' => { 'detail' => 'no such model' },
+        'a message at the top beside an error that holds no sentence' =>
+          { 'error' => { 'code' => 5 }, 'message' => 'no such model' },
         'the same as text that was not parsed yet' => '{"error":{"message":"no such model"}}',
         'a list that holds the error (a stream of Google)' => [{ 'error' => { 'message' => 'no such model' } }]
       }.each do |shape, body|
@@ -297,6 +323,38 @@ RSpec.describe Lalabase::Llm::Provider do
                   "\xFF\xFE".dup.force_encoding('UTF-8')]
 
         expect { bodies.each { |body| error_for(400, body).message } }.not_to raise_error
+      end
+
+      # The parser raises an encoding error, not a parse error, for text in an
+      # encoding it cannot convert (a gateway page that names UTF-7, UTF-16 cut in
+      # the middle of a character).
+      it 'are read without raising from text in an encoding the parser cannot convert' do
+        bodies = ['+AHs-'.dup.force_encoding('UTF-7'), "\xFF\xFE{".dup.force_encoding('UTF-16LE')]
+        bodies.each { |body| expect { JSON.parse(body) }.to raise_error(EncodingError) }
+
+        expect(bodies.map { |body| error_for(502, body).class }.uniq).to eq([described_class::Error])
+        expect(bodies.map { |body| error_for(502, body).message }).to all(start_with('base HTTP 502'))
+      end
+
+      # The message is a line of a log and the value of a column
+      # (embedding_creation_error): a line break in it writes a second log line in
+      # the provider's words, and PostgreSQL refuses a NUL.
+      it 'are one line without control characters, whatever the provider sent' do
+        sentence = "bad \u0000 input\r\nsecond line\twith\u0007a bell\u001b[31m"
+
+        expect(error_for(400, { 'error' => { 'message' => sentence } }).message)
+          .to eq('base HTTP 400: bad input second line with a bell [31m')
+        expect(error_for(502, "a page\nof two lines\u0000").message).to eq('base HTTP 502: a page of two lines')
+      end
+
+      # A stream hands the wrapper the first piece of an answer only.
+      it 'are left out when the body is a piece of JSON that does not parse' do
+        pieces = ['{"error":{"message":', '[{"error"', '  {"error": {"mess']
+
+        expect(pieces.map { |body| error_for(404, body).message }.uniq).to eq(['base HTTP 404'])
+        expect(error_for(404, 'no JSON at all {').message).to eq('base HTTP 404: no JSON at all {')
+        expect(error_for(404, { 'error' => { 'message' => '[gpt-x] is no model of this account' } }).message)
+          .to eq('base HTTP 404: [gpt-x] is no model of this account')
       end
 
       # OpenAI answers a key it does not take with the key's first and last characters

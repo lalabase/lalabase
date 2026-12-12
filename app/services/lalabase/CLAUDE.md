@@ -421,13 +421,24 @@ Important:
    (`#http_error_class`). Anthropic maps the classes its SDK raises (`#mapped_error`) and
    still lets a 409 pass. Until then the OpenAI family knew 400, 401 and 429, in six rescues
    with two lists, and a chat on a model the key may not use (404) read "an unexpected error".
-   ⚠️ The message of such an error reaches pages (`flash.posts.ai_error` prints it, the
-   connection check quotes it) and every caller logs it: "<provider> HTTP <status>: <the
-   provider's sentence>", no key and no address. The status alone for an endpoint a customer
-   typed (`Provider#customer_endpoint?`) and for a 401: what a provider writes about a key
-   can quote the key (OpenAI names its first and last characters). ⚠️ A failure without an answer (a timeout, a refused connection, an address
-   that is not public) is no status and stays the HTTP client's error in the OpenAI family:
-   `CustomerDescriptionGenerator` and its job ask again by that class. Guards:
+   ⚠️ The message of such an error holds the provider's own sentence: "<provider> HTTP
+   <status>: <sentence>", one line without control characters, cut at 300, no key and no
+   address. The status alone for an endpoint a customer typed (`Provider#customer_endpoint?`)
+   and for a 401: what a provider writes about a key can quote the key (OpenAI names its
+   first and last characters). Who may read the sentence: the log, the connection check
+   (its reader configures the access), and "ask the AI" on the organisation's OWN access
+   only (`Actors::CreateAiPost#refusal`; on an operator's access the code is
+   `:provider_refused` and the page says the fallback text). A column a page shows takes a
+   sentence of ours with the status (`EmbeddingProcessingService#stored_error_text`, a
+   tooltip for every reader of a note or a meeting). A caller that logs no words, because
+   they can repeat the request, logs `Provider.error_kind(error)`: the class and the status
+   the error carries (`Error#http_status`). The vendor client's own error log is off
+   (`config/initializers/open_ai.rb`): it wrote every error answer to standard output, whole.
+   ⚠️ Not in the table: an answer whose status is no error (a 200 with an `error` object, an
+   `error` event inside a stream, a 3xx or a 204), read as before. ⚠️ A failure without an
+   answer (a timeout, a refused connection, an address that is not public) is no status and
+   stays the HTTP client's error in the OpenAI family: `CustomerDescriptionGenerator` and
+   its job ask again by that class. Guards:
    `provider_spec.rb` (one example per status), `open_ai_provider_http_errors_spec.rb` (every
    call through the real client with every status; `spec/support/llm_http_statuses.rb`
    replaces the socket alone), "HTTP error mapping" in `google_vertex_provider_spec.rb`.

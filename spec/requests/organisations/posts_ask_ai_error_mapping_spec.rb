@@ -90,15 +90,38 @@ RSpec.describe 'Organisations::Posts ask_ai code→flash mapping', type: :reques
       expect(flash[:alert]).to eq(I18n.t('flash.posts.ai_invalid_key'))
     end
 
-    # The one provider error whose message is printed on the page. Every provider
-    # raises it for a request it refused (Provider::HTTP_STATUS_ERRORS); the message is
-    # the provider's own sentence, never an address or a key (Provider#http_status_error).
-    it 'chat RequestRefusedError → ai_error with the message interpolated' do
-      allow(Lalabase::Llm::Factory).to receive(:build).and_return(provider)
-      allow(provider).to receive(:chat)
-        .and_raise(Lalabase::Llm::Provider::RequestRefusedError.new('openai HTTP 404: no such model'))
-      ask_ai
-      expect(flash[:alert]).to eq(I18n.t('flash.posts.ai_error', error: 'openai HTTP 404: no such model'))
+    # The one provider error whose message is printed on the page, and only where
+    # the organisation runs on its own access: the provider's sentence is about
+    # their account then. Every provider raises this class for a request it refused
+    # (Provider::HTTP_STATUS_ERRORS).
+    context 'when the provider refuses the request' do
+      before do
+        allow(Lalabase::Llm::Factory).to receive(:build).and_return(provider)
+        allow(provider).to receive(:chat).and_raise(
+          Lalabase::Llm::Provider::RequestRefusedError.new('openai HTTP 404: no such model in org-of-the-access')
+        )
+      end
+
+      it 'prints the provider\'s sentence on the own access of the organisation' do
+        organisation.update!(ai_provider: AiCredential::PROVIDER_OPENAI, ai_access_token: "sk-#{'a' * 48}")
+
+        ask_ai
+
+        expect(flash[:alert])
+          .to eq(I18n.t('flash.posts.ai_error', error: 'openai HTTP 404: no such model in org-of-the-access'))
+      end
+
+      # A sentence about an access of the operator names the operator's account
+      # (a project, a region, a limit) to a member of any organisation on it.
+      it 'says that the AI could not be used and nothing of the provider\'s sentence on an access of the operator' do
+        expect { ask_ai }.to change { post_count }.by(1)
+
+        expect(flash[:alert]).to eq(I18n.t('flash.posts.ai_fallback'))
+        follow_redirect!
+        expect(response.body).to include(CGI.escapeHTML(I18n.t('flash.posts.ai_fallback')))
+        expect(response.body).not_to include('org-of-the-access')
+        expect(response.body).not_to include('HTTP 404')
+      end
     end
   end
 

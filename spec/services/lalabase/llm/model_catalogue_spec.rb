@@ -111,6 +111,18 @@ RSpec.describe Lalabase::Llm::ModelCatalogue do
       expect(Rails.logger).to have_received(:warn)
         .with("[ModelCatalogue] organisation #{organisation.id}: Lalabase::Llm::Provider::Error")
     end
+
+    # A refusal has one class for every status (Provider::HTTP_STATUS_ERRORS), so
+    # the class alone no longer says what the endpoint answered.
+    it 'logs the status beside the class where the error was made from an answer' do
+      stub_probe(Lalabase::Llm::Provider::RequestRefusedError.new('words of the endpoint', http_status: 404))
+      allow(Rails.logger).to receive(:warn)
+
+      catalogue
+
+      expect(Rails.logger).to have_received(:warn)
+        .with("[ModelCatalogue] organisation #{organisation.id}: Lalabase::Llm::Provider::RequestRefusedError (HTTP 404)")
+    end
   end
 
   describe "an endpoint of the customer's own" do

@@ -160,6 +160,11 @@ de:
     embedding_reprocessing:
       jobs_started: "%{count} Embedding-Jobs erfolgreich gestartet"
       quota_exhausted: "KI-Kontingent aufgebraucht — die Neuindexierung pausiert und wird nach Budget-Erhöhung oder Monatsreset fortgesetzt."
+    # What the embedding_creation_error column says when a provider answered with an
+    # error status (EmbeddingProcessingService#stored_error_text): the column is a tooltip
+    # for every reader of a note or a meeting, the provider's own words stay in the log.
+    embedding_processing:
+      provider_error: "Der KI-Anbieter hat die Anfrage zum Indexieren nicht erfüllt (HTTP %{status})."
     summary_processing:
       ai_unavailable: "AI-Service nicht verfügbar"
       summary_error: "Fehler beim Erstellen der Zusammenfassung"

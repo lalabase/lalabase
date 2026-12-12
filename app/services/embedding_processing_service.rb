@@ -455,9 +455,22 @@ class EmbeddingProcessingService
     if record.respond_to?(:embedding_creation_error) && record.respond_to?(:embeddings_creation_flag)
       record.update_columns(
         embeddings_creation_flag: false,
-        embedding_creation_error: error.message
+        embedding_creation_error: stored_error_text(error)
       )
     end
     Rails.logger.error "Error creating embeddings for #{record.class.name} with ID #{record.id}: #{error.message}"
+  end
+
+  # ⚠️ The column is shown: a tooltip for every reader of a note or a meeting
+  # (notes/_note_show, meetings/_search_status). An error made from a provider's answer
+  # (Provider#http_status_error, it carries the status) holds the provider's own
+  # sentence, which can name the account of an access the reader knows nothing of. So
+  # the column takes a sentence of our own with the status, and the log line above keeps
+  # the words. Every other error says a sentence of this code and stays as it is.
+  def stored_error_text(error)
+    status = error.http_status if error.respond_to?(:http_status)
+    return error.message unless status
+
+    I18n.t('services.embedding_processing.provider_error', status: status)
   end
 end

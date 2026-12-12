@@ -14,7 +14,17 @@ module Lalabase
     # custom-base-URL backend: Azure / LiteLLM / self-hosted). Anthropic raises
     # NotSupportedError for #embed (no embedding model).
     class Provider
-      class Error < StandardError; end
+      class Error < StandardError
+        # The HTTP status of the answer this error was made from
+        # (#http_status_error), nil for an error that came another way.
+        attr_reader :http_status
+
+        def initialize(message = nil, http_status: nil)
+          super(message)
+          @http_status = http_status
+        end
+      end
+
       class NotSupportedError < Error; end
       class AuthError       < Error; end
       class RateLimitError  < Error; end
@@ -273,6 +283,15 @@ module Lalabase
         true
       end
 
+      # What a caller logs that must not log the words of an error (the request it
+      # answers carries somebody's text, and a provider can repeat parts of it): the
+      # class, and the HTTP status where the error was made from an answer. Any
+      # error may be asked, also one that is no provider's.
+      def self.error_kind(error)
+        status = error.http_status if error.respond_to?(:http_status)
+        status ? "#{error.class.name} (HTTP #{status})" : error.class.name
+      end
+
       # @return [String] the ROUTING key, e.g. "openai", "anthropic",
       #   "openai_compatible". This keys PROVIDER_CLASSES and AiCredential lookup
       #   and must never drift — do NOT overload it with a display name.
@@ -391,14 +410,16 @@ module Lalabase
       # The error for an answer with an HTTP error status: the class by
       # HTTP_STATUS_ERRORS, the message "<provider> HTTP <status>: <its own words>".
       #
-      # ⚠️ The message reaches pages (the flash of "ask the AI" prints it, the
-      # connection check quotes it) and every caller logs it, so it holds the
-      # answer and nothing of the request: no key, no address. Two answers are not
-      # quoted either, and their error says its status alone (#http_error_quoted?).
+      # ⚠️ The message reaches pages (the flash of "ask the AI" prints it on the
+      # organisation's own access, the connection check quotes it) and callers log
+      # it, so it holds the answer and nothing of the request: no key, no address.
+      # Two answers are not quoted either, and their error says its status alone
+      # (#http_error_quoted?). A page every member reads takes no word of it.
       def http_status_error(status, body)
         status = status.to_i
         words = http_error_words(body) if http_error_quoted?(status)
-        http_error_class(status).new(["#{http_error_label} HTTP #{status}", words.presence].compact.join(': '))
+        http_error_class(status).new(["#{http_error_label} HTTP #{status}", words.presence].compact.join(': '),
+                                     http_status: status)
       end
 
       # Whose words an error carries. Not those of an endpoint a customer typed
@@ -426,12 +447,22 @@ module Lalabase
       # no JSON is quoted itself (the page of a gateway). The body is whatever a
       # server sent: a Hash the client parsed, text, bytes, nothing.
       def http_error_words(body)
-        answer = body.is_a?(String) ? (parsed_json(body) || body) : body
+        answer = body.is_a?(String) ? http_error_text(body) : body
         answer = answer.first if answer.is_a?(Array)
         words = answer.is_a?(Hash) ? http_error_sentence(answer) : answer
         return unless words.is_a?(String)
 
-        words.dup.force_encoding(Encoding::UTF_8).scrub.squish[0, HTTP_ERROR_WORDS_LIMIT]
+        # One line without control characters: the message is a line of a log and
+        # the value of a column, and PostgreSQL refuses a NUL.
+        words.dup.force_encoding(Encoding::UTF_8).scrub.gsub(/[[:cntrl:]]/, ' ').squish[0, HTTP_ERROR_WORDS_LIMIT]
+      end
+
+      # A body that came as text: the answer in it where it is JSON, else the text
+      # itself (the page of a gateway). Text that opens like JSON and does not parse
+      # is neither: a stream hands over the first piece of an answer only, and half
+      # an object is no sentence. Asked of the bytes, whatever encoding they claim.
+      def http_error_text(body)
+        parsed_json(body) || (body unless body.b.lstrip.start_with?('{', '['))
       end
 
       def http_error_sentence(answer)

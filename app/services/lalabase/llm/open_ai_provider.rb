@@ -321,6 +321,11 @@ module Lalabase
       # came. ⚠️ CustomerDescriptionGenerator and its job ask again by the class of
       # the first two; mapping them means changing those callers with it.
       #
+      # ⚠️ Not seen here, and read as before: an answer whose status is no error.
+      # A 200 that holds an `error` object, an `error` event inside a stream that
+      # began with 200, a 3xx or a 204 the client hands on without a result. The
+      # table is asked for a status from 400 on and for nothing else.
+      #
       # A new call of the client goes through here. Guard:
       # spec/services/lalabase/llm/open_ai_provider_http_errors_spec.rb.
       def with_mapped_errors

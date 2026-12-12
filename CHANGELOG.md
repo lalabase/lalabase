@@ -68,10 +68,16 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - An OpenAI or OpenAI-compatible access said "an unexpected error" for every request the
   provider refused with another status than 400, 401 or 429: a chat on a model the key does
   not reach (404), a used-up balance (402), a region or project the key may not use (403).
-  Such an answer now reads as refused, with the provider's status and its own sentence, in
-  the chat, in "ask the AI" and in the connection test, as an Anthropic access already said
-  it. An endpoint an organisation typed itself is named with the status alone. A Vertex
-  access says the same for a 404 and a 422, which read as a failed call before.
+  Such an answer now reads as refused, as an Anthropic access already said it: the chat
+  names the access to check, and the connection test quotes the provider's status and its
+  own sentence. "Ask the AI" quotes them where the access is the organisation's own, the
+  log has them in every case. An endpoint an organisation typed itself is named with the
+  status alone. A Vertex access says the same for a 404 and a 422, which read as a failed
+  call before.
+- The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
+  fulfil the request, with the HTTP status, where the provider answered with an error. It
+  quoted the error of the HTTP client before, with the address of the provider. The
+  provider's own sentence is in the log.
 
 ### Upgrade notes
 
@@ -94,6 +100,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - New: the setting `push_delivery_enabled` (on unless switched off in the admin settings)
   and the optional environment variable `LALABASE_PUSH_HOSTS`.
 - One migration, the table `push_subscriptions`. It runs by itself when the container starts.
+- The OpenAI client no longer writes the error answers of a provider to standard output
+  (`log_errors` in `config/initializers/open_ai.rb`): the whole answer stood there, also
+  the characters of a key that a provider quotes when it refuses one. The application's
+  log names the provider, the HTTP status and the provider's sentence instead (for a
+  refused key and for an endpoint an organisation typed, the status alone).
 - A new recurring job in `config/recurring.yml`, run by Solid Queue like the others:
   `push_subscription_purge` (daily). It removes the subscriptions whose token ended and those
   whose address failed for 14 days in a row.

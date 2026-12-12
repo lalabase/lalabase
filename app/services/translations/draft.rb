@@ -91,9 +91,9 @@ module Translations
       # the reason the gate would have said.
       result(:unavailable, availability: organisation.ai_available_for?(:draft_translation))
     rescue StandardError => e
-      # The class only, never the text: the text of a provider error can repeat
+      # The class and the status, never the text: the text of a provider error can repeat
       # parts of the request, and the request is somebody's unsent message.
-      Rails.logger.error "#{self.class.name}: the provider call failed: #{e.class.name}"
+      Rails.logger.error "#{self.class.name}: the provider call failed: #{Lalabase::Llm::Provider.error_kind(e)}"
       result(:failed)
     end
 

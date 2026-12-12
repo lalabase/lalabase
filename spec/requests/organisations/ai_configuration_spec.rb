@@ -440,7 +440,7 @@ RSpec.describe 'Organisations::AiConfigurations', type: :request do
         end
 
         it 'takes the name as text when the endpoint lists nothing' do
-          stub_ai_model_list(Faraday::ResourceNotFound.new('404'))
+          stub_ai_model_list(Lalabase::Llm::Provider::RequestRefusedError.new('llm HTTP 404', http_status: 404))
 
           get organisation_ai_configuration_path(organisation)
 

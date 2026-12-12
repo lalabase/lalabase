@@ -159,10 +159,11 @@ module Glossary
       provider_failure('provider_error', e)
     end
 
-    # The class only, never the text: the text of a provider error can repeat
+    # The class and the status, never the text: the text of a provider error can repeat
     # parts of the request, and the request carries the organisation's texts.
     def provider_failure(code, error)
-      Rails.logger.error "#{self.class.name}: the provider call for run #{run&.id} failed: #{error.class.name}"
+      Rails.logger.error "#{self.class.name}: the provider call for run #{run&.id} failed: " \
+                         "#{Lalabase::Llm::Provider.error_kind(error)}"
       raise Failure.new(code: code)
     end
 

@@ -138,6 +138,18 @@ RSpec.describe Translations::Draft, :ci_guard do
       expect(logged.join).not_to include('Lieferung')
     end
 
+    # A refusal has one class for every status (Provider::HTTP_STATUS_ERRORS).
+    it 'logs the status beside the class where the error was made from an answer, still without its text' do
+      refusal = Lalabase::Llm::Provider::RequestRefusedError.new("echo of the request: #{draft}", http_status: 422)
+      allow(provider).to receive(:chat).and_raise(refusal)
+      logged = []
+      allow(Rails.logger).to receive(:error) { |line = nil, &block| logged << (line || block.call) }
+
+      expect(translate.status).to eq(:failed)
+      expect(logged.join).to end_with('failed: Lalabase::Llm::Provider::RequestRefusedError (HTTP 422)')
+      expect(logged.join).not_to include('Lieferung')
+    end
+
     it 'fails when no credential serves the call' do
       allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:draft_translation, organisation)
                                                             .and_raise(Lalabase::Llm::Factory::MissingCredentialError)

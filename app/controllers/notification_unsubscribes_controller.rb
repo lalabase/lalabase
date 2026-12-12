@@ -44,7 +44,9 @@ class NotificationUnsubscribesController < ApplicationController
       return redirect_to unsubscribe_address, notice: t('flash.notification_unsubscribes.conversation_mail_off')
     end
 
-    return render_error(t('flash.notification_unsubscribes.processing_error')) unless switch_event_off
+    # A page and no #render_error: the button is a Turbo form, and Turbo draws no
+    # answer that is plain text.
+    return redirect_to(unsubscribe_address, alert: t('flash.notification_unsubscribes.processing_error')) unless switch_event_off
 
     redirect_to unsubscribe_address,
                 notice: t('flash.notification_unsubscribes.unsubscribed', event_type: event_title)

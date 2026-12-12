@@ -162,6 +162,21 @@ RSpec.describe 'The unsubscribe link of a notification mail', :ci_guard, :conver
       expect(response.body).not_to include(event.humanize)
     end
 
+    # The button is a Turbo form, and Turbo draws no answer that is plain text: the person
+    # would press it and see nothing.
+    it 'says so on the page when the event could not be switched off' do
+      address = unsubscribe_notifications_path(token: token_for(reader, event), locale: 'de')
+      allow(Notifications::UpdatePreferencesService).to receive(:call).and_return({ success: false, error: 'down' })
+
+      patch address
+      expect(response).to redirect_to(address)
+
+      follow_redirect!
+      expect(response.body).to include(I18n.t('flash.notification_unsubscribes.processing_error', locale: :de))
+      expect(response.body).to include(I18n.t("#{page_scope}.unsubscribe", locale: :de))
+      expect(response.body).not_to include('data-testid="unsubscribe-state"')
+    end
+
     # Two saves of one moment can leave two rows for one event (the unique index takes a
     # NULL for distinct). Every delivery goes by the one written last, so the page has to.
     describe 'while two rows stand for it' do

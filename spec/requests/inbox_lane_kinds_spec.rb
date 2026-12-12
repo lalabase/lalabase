@@ -555,6 +555,25 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
         expect(response.body).not_to include(ticket_page(elsewhere), elsewhere.id, 'Geheimprojekt')
       end
 
+      # The loader knows the project the ticket is in now before it asks the policy. The whole
+      # page (the shell, the list, the lane) is drawn with that in reach and names none of it.
+      it 'names nothing of that project on the whole page either, not only in the lane' do
+        moved = event_row('ticket_moved_out', secondary: ticket, parameters: { 'ticket_title' => ticket.title })
+        address = organisation_notifications_path(organisation, state_filters: %w[read unread], notification: moved.id)
+        get address
+        expect(Nokogiri::HTML(response.body).at_css('#ticket_pane turbo-frame#ticket_display_frame').text).to include('Login bricht ab')
+        ActsAsTenant.with_tenant(organisation) { ticket.update_column(:project_id, elsewhere.id) }
+
+        get address
+
+        expect(response).to have_http_status(:ok)
+        page = Nokogiri::HTML(response.body)
+        expect(page.at_css("#inbox_master_list [data-notification-id='#{moved.id}']")).to be_present
+        expect(page.at_css('#ticket_pane .inbox-lane-notice__title').text)
+          .to eq(I18n.t('views.organisations.notifications.pane.unauthorized_title'))
+        expect(response.body).not_to include(elsewhere.id, 'Geheimprojekt')
+      end
+
       it 'names nothing of it in the head an action on the open row draws again' do
         moved = event_row('ticket_moved_out', secondary: ticket, parameters: { 'ticket_title' => ticket.title })
         referer = "http://www.example.com#{organisation_notifications_path(organisation, state_filters: %w[read unread], notification: moved.id)}"
@@ -602,6 +621,30 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
       expect(card.at_css('.inbox-lane-notice__title').text).to eq('Several tickets in Portal')
       expect(card.at_css('.inbox-lane-notice__body').text).to include('1 ticket deleted')
       expect(card.at_css('a').text).to eq('Go to project')
+    end
+
+    # The sentence names the other project of a move, and a project is named by its members.
+    it 'shows a project name written like markup as text' do
+      row = bulk_row('tickets_bulk_moved', 'count' => 2, 'target' => '<b id="lager">Lager</b>')
+
+      card = lane(row).at_css('[data-inbox-event-card="bulk"]')
+
+      expect(card.at_css('.inbox-lane-notice__body').text).to include('2 Tickets nach „<b id="lager">Lager</b>“ verschoben')
+      expect(card.at_css('b')).to be_nil
+    end
+
+    it 'draws the card for a count that is no number, and for a payload whose parameters are missing or no hash' do
+      row = bulk_row('tickets_bulk_deleted', 'count' => 'viele')
+      shapes = [row.payload, row.payload.except('parameters'), row.payload.merge('parameters' => %w[count 2])]
+
+      shapes.each do |payload|
+        row.update_column(:payload, payload)
+
+        card = lane(row).at_css('[data-inbox-event-card="bulk"]')
+
+        expect(card.at_css('.inbox-lane-notice__title').text).to eq('Mehrere Tickets in Portal')
+        expect(card.at_css('.inbox-lane-notice__body').text).to start_with('Kai Kollege · 0 Tickets gelöscht · ')
+      end
     end
   end
 
@@ -975,6 +1018,28 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
       expect(found.size).to eq(1)
       expect(found.first).to include('Kai Kollege', I18n.t('views.organisations.notifications.event_short.ticket_commented'))
       expect(found.first).not_to include('Protokoll Kickoff')
+    end
+
+    # S4d: the row of a ticket event is filed under the project. Its lane shows the ticket,
+    # and its block still lists the project's unread events, as for a note: the rows filed
+    # under the ticket itself belong to the ticket's own row.
+    it 'lists the events of the project for the ticket of a project event, and no row filed under that ticket' do
+      ticket = ActsAsTenant.with_tenant(organisation) { create(:ticket, project: project, organisation: organisation, title: 'Login bricht ab') }
+      ActsAsTenant.with_tenant(organisation) do
+        create(:notification, recipient: user, actor: colleague, organisation: organisation, project: project,
+                              notifiable: ticket, event_type: 'ticket_commented', channel: 'in_app', state: :delivered)
+      end
+      event_row('member_added', parameters: { 'user_name' => 'Mia Neu' }, created_at: 2.hours.ago)
+      newest = event_row('ticket_created', secondary: ticket, parameters: { 'ticket_title' => ticket.title }, created_at: 1.hour.ago)
+
+      doc = lane(newest)
+      found = lines(doc)
+
+      expect(doc.at_css('turbo-frame#ticket_display_frame').text).to include('Login bricht ab')
+      expect(found.size).to eq(2)
+      expect(found[0]).to include('Kai Kollege', 'Login bricht ab')
+      expect(found[1]).to include('Kai Kollege', I18n.t('views.organisations.notifications.pane.event_card.member_added.what'), 'Mia Neu')
+      expect(found.join).not_to include(I18n.t('views.organisations.notifications.event_short.ticket_commented'))
     end
   end
 

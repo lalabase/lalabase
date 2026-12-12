@@ -296,6 +296,24 @@ RSpec.describe Inbox::LaneKind do
       expect(kind.bulk_run.parameters).to eq('count' => 2)
     end
 
+    # Nothing holds a payload to a shape. The feed's sentence reads the parameters by name,
+    # so anything but a hash there would raise in the card and take the lane with it.
+    {
+      'no parameters' => ->(payload) { payload.except('parameters') },
+      'a list as its parameters' => ->(payload) { payload.merge('parameters' => %w[count 2]) },
+      'a word as its parameters' => ->(payload) { payload.merge('parameters' => 'count') }
+    }.each do |shape, change|
+      it "hands on no parameters for a payload with #{shape}" do
+        notification = project_row('tickets_bulk_changed', parameters: { 'count' => 2 })
+        notification.update_column(:payload, change.call(notification.payload))
+
+        kind = described_class.for(Notification.find(notification.id))
+
+        expect(kind.card).to eq('bulk')
+        expect(kind.bulk_run.parameters).to eq({})
+      end
+    end
+
     it 'maps every action to one card key' do
       expect(described_class.card_for('member_added')).to eq('member_added')
       expect(described_class.card_for('tickets_bulk_moved')).to eq('bulk')

@@ -78,6 +78,11 @@ module Lalabase
       (bytes.to_f / 1.megabyte).ceil
     end
 
+    # The two sizes the text of a refused body names, in the flash and on public/413.html.
+    def request_numbers
+      { file_mb: megabytes(MAX_FILE_BYTES), request_mb: megabytes(MAX_REQUEST_BYTES) }
+    end
+
     # One event and one warning line per refusal, the same shape for every layer, so
     # the limits can be read against what was refused once they are live. Facts only:
     # no file name and no content.

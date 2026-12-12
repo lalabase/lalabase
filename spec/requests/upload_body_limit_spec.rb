@@ -17,6 +17,8 @@ require 'rails_helper'
 # length, which writes. Where the boundary lies (one byte over and exactly at the limit):
 # spec/lib/lalabase/upload_body_limit_spec.rb.
 RSpec.describe 'Upload body limit', :ci_guard, type: :request do
+  include UploadFiles
+
   let(:limit) { Lalabase::UploadLimits::MAX_REQUEST_BYTES }
   let(:organisation) { create(:organisation) }
   let(:user) { create(:user) }
@@ -49,16 +51,6 @@ RSpec.describe 'Upload body limit', :ci_guard, type: :request do
     yield parsed
   end
 
-  # Paused for Prosopite: the same counts repeat once per door on purpose.
-  def stored
-    Prosopite.pause { stored_counts }
-  end
-
-  def stored_counts
-    { tickets: Ticket.count, posts: Post.count, ticket_documents: TicketDocument.count,
-      post_documents: PostDocument.count, document_versions: DocumentVersion.count, blobs: ActiveStorage::Blob.count }
-  end
-
   # Each door with the request a form of it sends.
   def doors
     {
@@ -89,11 +81,11 @@ RSpec.describe 'Upload body limit', :ci_guard, type: :request do
   it 'refuses a body one byte over the limit at every door before parsing it, and writes nothing' do
     watching_the_parser do |parsed|
       doors.each do |door, (verb, path, params)|
-        before = stored
+        before = stored_rows
         send(verb, path, params: params, headers: page.merge('CONTENT_LENGTH' => (limit + 1).to_s))
 
         expect(response).to have_http_status(:content_too_large), door
-        expect(stored).to eq(before), door
+        expect(stored_rows).to eq(before), door
       end
 
       expect(parsed).to be_empty
@@ -166,11 +158,10 @@ RSpec.describe 'Upload body limit', :ci_guard, type: :request do
   end
 
   it 'writes one warning line and one event per refusal, with the numbers to calibrate the limit by' do
-    events = []
     allow(Rails.logger).to receive(:warn).and_call_original
     path = organisation_project_tickets_path(organisation, project)
 
-    ActiveSupport::Notifications.subscribed(->(*args) { events << args.last }, Lalabase::UploadLimits::EVENT) do
+    events = upload_refusals do
       post path, params: { ticket: { title: 'Neu' } }, headers: page.merge('CONTENT_LENGTH' => (limit + 1).to_s)
     end
 

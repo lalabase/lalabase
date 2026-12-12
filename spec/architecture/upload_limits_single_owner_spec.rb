@@ -30,9 +30,6 @@ require 'rails_helper'
 module UploadLimitsSingleOwnerGuard
   OWNER = 'lib/lalabase/upload_limits.rb'
 
-  DIRECTORIES = %w[app lib config].freeze
-  EXTENSIONS = %w[rb rake erb js].freeze
-
   CARRIER_NAMES = /\b(?:ticket_document_files?|post_document_files?|document_version_file)\b/
 
   # `20.megabytes`, `2.5.gigabytes`, `20 * 1024`, `20*1024`, a number of seven or more digits.
@@ -54,27 +51,8 @@ module UploadLimitsSingleOwnerGuard
      Lalabase::UploadLimits::NON_FILE_ALLOWANCE_BYTES]
   end
 
-  def literal(number)
-    /(?<![\d_])#{number.to_s.chars.join('_?')}(?![\d_])/
-  end
-
-  def files
-    DIRECTORIES.flat_map { |directory| Rails.root.glob("#{directory}/**/*.{#{EXTENSIONS.join(',')}}") }
-               .map { |file| file.relative_path_from(Rails.root).to_s }
-               .sort
-  end
-
   def carrier_files
-    (files - [OWNER]).select { |file| Rails.root.join(file).read.scrub.match?(CARRIER_NAMES) }
-  end
-
-  # "path:line" for every line of the given files that the pattern finds, comments included.
-  def findings(pattern, within)
-    within.flat_map do |file|
-      Rails.root.join(file).each_line.with_index(1).filter_map do |line, number|
-        "#{file}:#{number}" if line.scrub.match?(pattern)
-      end
-    end
+    (SourceScan.files - [OWNER]).select { |file| Rails.root.join(file).read.scrub.match?(CARRIER_NAMES) }
   end
 end
 
@@ -82,8 +60,8 @@ RSpec.describe 'The upload limits have one owner' do
   let(:guard) { UploadLimitsSingleOwnerGuard }
 
   it 'reads the files it promises to read: the owner, and the carriers with their doors' do
-    expect(guard.files).to include(guard::OWNER)
-    expect(guard.files.size).to be > 1000
+    expect(SourceScan.files).to include(guard::OWNER)
+    expect(SourceScan.files.size).to be > 1000
     expect(guard.carrier_files).to include(
       'app/models/ticket_document.rb', 'app/models/post_document.rb', 'app/models/document_version.rb',
       'app/services/actors/save_ticket.rb', 'app/services/actors/save_post_documents.rb',
@@ -95,7 +73,7 @@ RSpec.describe 'The upload limits have one owner' do
 
   it 'spells none of its byte numbers anywhere but in the owner' do
     guard.numbers.each do |number|
-      expect(guard.findings(guard.literal(number), guard.files - [guard::OWNER]))
+      expect(SourceScan.findings(SourceScan.literal(number), SourceScan.files - [guard::OWNER]))
         .to be_empty, "#{number} is a number of Lalabase::UploadLimits (#{guard::OWNER}): read it from there"
     end
   end
@@ -104,8 +82,8 @@ RSpec.describe 'The upload limits have one owner' do
     advice = 'A limit of the upload doors belongs to Lalabase::UploadLimits (' \
              "#{guard::OWNER}); ask it (max_file_bytes, MAX_FILES_PER_REQUEST) instead"
 
-    expect(guard.findings(guard::BYTE_SIZE, guard.carrier_files)).to be_empty, advice
-    expect(guard.findings(guard::LIMIT_CONSTANT, guard.carrier_files)).to be_empty, advice
+    expect(SourceScan.findings(guard::BYTE_SIZE, guard.carrier_files)).to be_empty, advice
+    expect(SourceScan.findings(guard::LIMIT_CONSTANT, guard.carrier_files)).to be_empty, advice
   end
 
   describe 'its patterns' do
@@ -128,9 +106,9 @@ RSpec.describe 'The upload limits have one owner' do
     end
 
     it 'follows the owner: the digits come from its numbers, underscores or not' do
-      expect('52_428_800').to match(guard.literal(52_428_800))
-      expect('52428800').to match(guard.literal(52_428_800))
-      expect('152428800').not_to match(guard.literal(52_428_800))
+      expect('52_428_800').to match(SourceScan.literal(52_428_800))
+      expect('52428800').to match(SourceScan.literal(52_428_800))
+      expect('152428800').not_to match(SourceScan.literal(52_428_800))
     end
   end
 end

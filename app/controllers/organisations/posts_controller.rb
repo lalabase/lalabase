@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 class Organisations::PostsController < Organisations::BaseController
-  # Failures whose text names what the person can change; FileUploads::Batch's and a validation's.
-  SHOWN_FAILURES = %i[too_many_files file_too_large validation_failed].freeze
-
   include ProjectController
   include TicketListColumns
 
@@ -289,14 +286,13 @@ class Organisations::PostsController < Organisations::BaseController
     )
   end
 
-  # A failed save answers with its reason where the person can act on it (a file too
-  # many or too large, a validation), with the general text otherwise (never an
-  # exception's message). A Turbo form stays as it was, with what was typed and chosen,
+  # A failed save answers with its reason (a file too many or too large, a validation),
+  # an unexpected error with the general text: its own is an exception's message. A Turbo form stays as it was, with what was typed and chosen,
   # and the reason comes as a flash; a page without Turbo goes back to the ticket.
   # Until 2026-12-07 a failed comment redirected (the text was gone) and a failed edit
   # rendered a template that does not exist.
   def respond_after_failed_save(result, general)
-    alert = result.code.in?(SHOWN_FAILURES) ? result.errors.to_sentence : general
+    alert = result.code == :internal_error ? general : result.errors.to_sentence
 
     respond_to do |format|
       format.turbo_stream do

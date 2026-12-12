@@ -36,6 +36,7 @@ class PostUpdateService
       success: false,
       resource: post,
       errors: [e.message],
+      code: :internal_error,
       log_message: I18n.t('services.post_update.unexpected_error', error: e.message)
     )
   end

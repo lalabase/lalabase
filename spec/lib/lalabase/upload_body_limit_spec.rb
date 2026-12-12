@@ -30,11 +30,6 @@ RSpec.describe Lalabase::UploadBodyLimit, :ci_guard do
     expect(reached).to eq([tickets_path])
   end
 
-  it 'is two files at the file limit and the room for the rest of the form' do
-    expect(limit).to eq((2 * Lalabase::UploadLimits::MAX_FILE_BYTES) + Lalabase::UploadLimits::NON_FILE_ALLOWANCE_BYTES)
-    expect(Lalabase::UploadLimits.megabytes(limit)).to eq(116)
-  end
-
   it 'leaves every other path alone, whatever its body' do
     ['/api/v1/tickets/t-1/posts', '/org/o-1/projects/p-1/tickets/t-1/create_summary',
      '/org/o-1/projects/p-1/codebase_import_files', '/rails/active_storage/direct_uploads',

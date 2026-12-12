@@ -15,6 +15,8 @@ require 'rails_helper'
 #        Actors::SaveDocumentVersion: without a number, without the document's lock,
 #        without a check of their files. No form sends either; both were doors anyway.
 RSpec.describe 'Nested attributes take no file', :ci_guard, type: :request do
+  include UploadFiles
+
   let(:organisation) { create(:organisation) }
   let(:user) { create(:user) }
   let(:project) { create(:project, organisation: organisation) }
@@ -31,10 +33,6 @@ RSpec.describe 'Nested attributes take no file', :ci_guard, type: :request do
 
   after { ActsAsTenant.current_tenant = nil }
 
-  def upload(name = 'notiz.txt')
-    Rack::Test::UploadedFile.new(StringIO.new('x'), 'text/plain', original_filename: name)
-  end
-
   describe 'a comment' do
     # Without its file the nested entry is an empty document, which its model refuses:
     # such a request (no form sends it) stores nothing at all.
@@ -42,10 +40,10 @@ RSpec.describe 'Nested attributes take no file', :ci_guard, type: :request do
       post_record
 
       post organisation_project_ticket_posts_path(organisation, project, ticket),
-           params: { post: { content: 'Hallo', post_documents_attributes: { '0' => { post_document_file: upload } } } },
+           params: { post: { content: 'Hallo', post_documents_attributes: { '0' => { post_document_file: text_upload } } } },
            headers: turbo
       patch organisation_project_ticket_post_path(organisation, project, ticket, post_record),
-            params: { post: { content: 'Neu', post_documents_attributes: { '0' => { post_document_file: upload } } } },
+            params: { post: { content: 'Neu', post_documents_attributes: { '0' => { post_document_file: text_upload } } } },
             headers: turbo
 
       expect(PostDocument.count).to eq(0)
@@ -53,8 +51,8 @@ RSpec.describe 'Nested attributes take no file', :ci_guard, type: :request do
     end
 
     it 'still removes a file of the comment through the box of the edit form (the control)' do
-      kept = PostDocument.create!(post: post_record, post_document_file: upload('bleibt.txt'))
-      removed = PostDocument.create!(post: post_record, post_document_file: upload('weg.txt'))
+      kept = PostDocument.create!(post: post_record, post_document_file: text_upload(1, 'bleibt.txt'))
+      removed = PostDocument.create!(post: post_record, post_document_file: text_upload(1, 'weg.txt'))
 
       patch organisation_project_ticket_post_path(organisation, project, ticket, post_record),
             params: { post: { content: 'Neu', post_documents_attributes: {
@@ -73,7 +71,7 @@ RSpec.describe 'Nested attributes take no file', :ci_guard, type: :request do
 
       patch organisation_project_document_path(organisation, project, document),
             params: { document: { title: 'Plan', document_versions_attributes: {
-              '0' => { title: 'Nebenbei', document_version_file: upload }
+              '0' => { title: 'Nebenbei', document_version_file: text_upload }
             } } }, headers: turbo
 
       expect(document.document_versions.reload).to eq([current])
@@ -84,7 +82,7 @@ RSpec.describe 'Nested attributes take no file', :ci_guard, type: :request do
     it 'still creates a new document with its first version through the form (the control)' do
       expect do
         post organisation_project_documents_path(organisation, project),
-             params: { document: { document_versions_attributes: { '0' => { title: 'Plan', document_version_file: upload } } } },
+             params: { document: { document_versions_attributes: { '0' => { title: 'Plan', document_version_file: text_upload } } } },
              headers: turbo
       end.to change(Document, :count).by(1).and change(DocumentVersion, :count).by(1)
 

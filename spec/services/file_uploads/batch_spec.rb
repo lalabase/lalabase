@@ -12,18 +12,14 @@ require 'rails_helper'
 #        file refused on the way stood next to files already stored. The writers' own
 #        specs show that a refusal leaves no row; this one holds the rule itself.
 RSpec.describe FileUploads::Batch, :ci_guard do
+  include UploadFiles
+
   def upload(bytes, name = 'plan.pdf')
     file = Tempfile.new(['upload', '.pdf'])
     file.binmode
     file.write('x' * bytes)
     file.rewind
     ActionDispatch::Http::UploadedFile.new(tempfile: file, filename: name, type: 'application/pdf')
-  end
-
-  def blob_of(byte_size, name = 'film.mov')
-    ActiveStorage::Blob.create!(key: SecureRandom.base36(28), filename: name, content_type: 'video/quicktime',
-                                byte_size: byte_size, checksum: Digest::MD5.base64digest('x'), service_name: 'test',
-                                metadata: { identified: true, analyzed: true })
   end
 
   def refusal
@@ -40,11 +36,7 @@ RSpec.describe FileUploads::Batch, :ci_guard do
     expect(described_class.call(context: :post, files: nil)).to eq([])
   end
 
-  {
-    ticket: Lalabase::UploadLimits::MAX_FILES_PER_REQUEST[:ticket],
-    post: Lalabase::UploadLimits::MAX_FILES_PER_REQUEST[:post],
-    document: Lalabase::UploadLimits::MAX_FILES_PER_REQUEST[:document]
-  }.each do |context, max|
+  Lalabase::UploadLimits::MAX_FILES_PER_REQUEST.each do |context, max|
     it "takes #{max} files for a #{context} and refuses one more, all of them" do
       expect(described_class.call(context: context, files: Array.new(max) { upload(1) }).size).to eq(max)
 
@@ -95,8 +87,8 @@ RSpec.describe FileUploads::Batch, :ci_guard do
   it 'measures a signed blob id by the size recorded at its blob' do
     limit = Lalabase::UploadLimits::MAX_FILE_BYTES
 
-    expect(described_class.call(context: :ticket, files: [blob_of(limit).signed_id]).size).to eq(1)
-    expect(refusal { described_class.call(context: :ticket, files: [blob_of(limit + 1).signed_id]) }.code)
+    expect(described_class.call(context: :ticket, files: [blob_claiming(limit).signed_id]).size).to eq(1)
+    expect(refusal { described_class.call(context: :ticket, files: [blob_claiming(limit + 1).signed_id]) }.code)
       .to eq(:file_too_large)
   end
 
@@ -111,10 +103,9 @@ RSpec.describe FileUploads::Batch, :ci_guard do
   end
 
   it 'logs and announces each refusal once, with its numbers and no file name' do
-    events = []
     allow(Rails.logger).to receive(:warn).and_call_original
 
-    ActiveSupport::Notifications.subscribed(->(*args) { events << args.last }, Lalabase::UploadLimits::EVENT) do
+    events = upload_refusals do
       refusal { described_class.call(context: :document, files: [upload(1), upload(1)]) }
     end
 

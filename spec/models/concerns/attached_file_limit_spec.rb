@@ -14,6 +14,8 @@ require 'rails_helper'
 # size, and a file of fifty megabytes per example is a disk to write, not a test. One example
 # keeps the real number, with a blob whose size is recorded and whose bytes do not exist.
 RSpec.describe AttachedFileLimit, :ci_guard do
+  include UploadFiles
+
   let(:organisation) { create(:organisation) }
   let(:project) { create(:project, organisation: organisation) }
   let(:ticket) { create(:ticket, project: project, organisation: organisation) }
@@ -85,9 +87,7 @@ RSpec.describe AttachedFileLimit, :ci_guard do
 
   it 'refuses a signed blob id of a blob above the real limit, read from the blob row' do
     limit = Lalabase::UploadLimits::MAX_FILE_BYTES
-    blob = ActiveStorage::Blob.create!(key: SecureRandom.base36(28), filename: 'film.mov', content_type: 'video/quicktime',
-                                       byte_size: limit + 1, checksum: Digest::MD5.base64digest('x'), service_name: 'test',
-                                       metadata: { identified: true, analyzed: true })
+    blob = blob_claiming(limit + 1)
     version = DocumentVersion.new(document: document, organisation: organisation, title: 'Film')
     version.document_version_file.attach(blob.signed_id)
 
@@ -110,14 +110,11 @@ RSpec.describe AttachedFileLimit, :ci_guard do
 
   it 'logs and announces each refusal with its numbers and no file name' do
     stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
-    events = []
     allow(Rails.logger).to receive(:warn).and_call_original
     record = PostDocument.new(post: post_record, organisation: organisation)
     record.post_document_file.attach(file_of(11))
 
-    ActiveSupport::Notifications.subscribed(->(*args) { events << args.last }, Lalabase::UploadLimits::EVENT) do
-      record.valid?
-    end
+    events = upload_refusals { record.valid? }
 
     expect(events).to eq([{ layer: :model, reason: :file_too_large, limit: 10, byte_size: 11, record: 'PostDocument' }])
     expect(Rails.logger).to have_received(:warn)

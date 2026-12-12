@@ -114,12 +114,11 @@ module Lalabase
     # The flash every form of these doors shows its refusals in, staying until it
     # is closed: the person has to read which limit to keep.
     def turbo_flash
-      numbers = { file_mb: UploadLimits.megabytes(UploadLimits::MAX_FILE_BYTES), request_mb: UploadLimits.megabytes(@limit) }
       message = ErrorPages::LOCALES.map do |locale|
-        I18n.t('services.file_uploads.refusals.body_too_large', locale: locale, **numbers)
+        I18n.t('services.file_uploads.refusals.body_too_large', locale: locale, **UploadLimits.request_numbers)
       end.join(' / ')
       flash = ApplicationController.render(NeoFlashComponent.new(type: :alert, message: message, auto_hide: false), layout: false)
-      stream = %(<turbo-stream action="prepend" target="flash"><template>#{flash}</template></turbo-stream>)
+      stream = ApplicationController.helpers.turbo_stream_action_tag(:prepend, target: 'flash', template: flash)
       ["#{TURBO_STREAM}; charset=utf-8", stream]
     end
 

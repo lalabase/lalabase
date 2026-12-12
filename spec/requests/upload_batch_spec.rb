@@ -14,6 +14,8 @@ require 'rails_helper'
 #        second time. A comment dropped a refused file without a word and kept the rest,
 #        and its own failure after the post was written committed the post.
 RSpec.describe 'Files of one request', :ci_guard, type: :request do
+  include UploadFiles
+
   let(:max) { Lalabase::UploadLimits::MAX_FILES_PER_REQUEST }
   let(:organisation) { create(:organisation) }
   let(:user) { create(:user) }
@@ -33,21 +35,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
   after { ActsAsTenant.current_tenant = nil }
 
   def uploads(count, bytes: 1)
-    Array.new(count) do |index|
-      Rack::Test::UploadedFile.new(StringIO.new('x' * bytes), 'text/plain', original_filename: "teil-#{index + 1}.txt")
-    end
-  end
-
-  # Paused for Prosopite where several files are stored: Active Storage runs its callbacks
-  # once per file (the attachment, the touch of its record), bounded by
-  # Lalabase::UploadLimits::MAX_FILES_PER_REQUEST.
-  def per_file(&) = Prosopite.pause(&)
-
-  def stored
-    Prosopite.pause do
-      { tickets: Ticket.count, posts: Post.count, ticket_documents: TicketDocument.count,
-        post_documents: PostDocument.count, document_versions: DocumentVersion.count, blobs: ActiveStorage::Blob.count }
-    end
+    Array.new(count) { |index| text_upload(bytes, "teil-#{index + 1}.txt") }
   end
 
   # The temporary files Rack writes for the file parts of a body; after the answer every
@@ -60,22 +48,16 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
     yield written
   end
 
-  def refusals(&)
-    events = []
-    ActiveSupport::Notifications.subscribed(->(*args) { events << args.last }, Lalabase::UploadLimits::EVENT, &)
-    events
-  end
-
   def too_many(count)
     I18n.t('services.file_uploads.refusals.too_many_files', count: count, chosen: count + 1, locale: :de)
   end
 
   describe 'a ticket' do
     it 'refuses one file more than allowed: no ticket, no file, no temporary file, the reason in the surface' do
-      before = stored
+      before = stored_rows
 
       watching_temporary_files do |written|
-        events = refusals do
+        events = upload_refusals do
           post organisation_project_tickets_path(organisation, project),
                params: { ticket: { title: 'Neu', ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
         end
@@ -84,7 +66,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
         expect(written.map(&:path)).to all(be_nil)
         expect(events.map { |event| event.slice(:layer, :reason) }).to eq([{ layer: :batch, reason: :too_many_files }])
       end
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(response.media_type).to eq('text/vnd.turbo-stream.html')
       expect(response.body).to include('target="writing_surface"', CGI.escapeHTML(too_many(max[:ticket])), 'Neu')
     end
@@ -100,12 +82,12 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
 
     it 'leaves a stored ticket as it was and shows what was typed' do
       ticket
-      before = stored
+      before = stored_rows
 
       patch organisation_project_ticket_path(organisation, project, ticket),
             params: { ticket: { title: 'Geändert', ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(ticket.reload.title).to eq('Fall')
       expect(response.body).to include('target="writing_surface"', CGI.escapeHTML(too_many(max[:ticket])), 'Geändert')
     end
@@ -120,12 +102,12 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
 
     it 'refuses all files for one over the file limit among small ones, before the ticket is written' do
       stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
-      before = stored
+      before = stored_rows
 
       post organisation_project_tickets_path(organisation, project),
            params: { ticket: { title: 'Neu', ticket_document_files: uploads(1) + uploads(1, bytes: 11) } }, headers: turbo
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(response.body).to include('Nichts gespeichert: teil-1.txt ist 1 MB groß')
     end
 
@@ -155,12 +137,12 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
   describe 'a comment' do
     it 'refuses one file more than allowed: no comment, no file, the reason as a flash, the form kept' do
       ticket
-      before = stored
+      before = stored_rows
 
       post organisation_project_ticket_posts_path(organisation, project, ticket),
            params: { post: { content: 'Hallo', post_document_files: uploads(max[:post] + 1) } }, headers: turbo
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include('target="flash"', CGI.escapeHTML(too_many(max[:post])))
       expect(response.body).not_to include('new-post-composer')
@@ -188,12 +170,12 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
     it 'keeps neither the comment nor its other files when one file is refused' do
       stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
       ticket
-      before = stored
+      before = stored_rows
 
       post organisation_project_ticket_posts_path(organisation, project, ticket),
            params: { post: { content: 'Hallo', post_document_files: uploads(1) + uploads(1, bytes: 11) } }, headers: turbo
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(response.body).to include(CGI.escapeHTML('Nichts gespeichert: teil-1.txt ist 1 MB groß'))
     end
 
@@ -201,26 +183,26 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
       allow(FileUploads::Batch).to(receive(:call).and_wrap_original { |_original, files:, **| files })
       ticket
-      before = stored
+      before = stored_rows
 
       per_file do
         post organisation_project_ticket_posts_path(organisation, project, ticket),
              params: { post: { content: 'Hallo', post_document_files: uploads(1) + uploads(1, bytes: 11) } }, headers: turbo
       end
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include(CGI.escapeHTML('Datei ist zu groß (teil-1.txt, 1 MB)'))
     end
 
     it 'leaves a stored comment as it was when an edit brings one file too many' do
       post_record
-      before = stored
+      before = stored_rows
 
       patch organisation_project_ticket_post_path(organisation, project, ticket, post_record),
             params: { post: { content: 'Neu', post_document_files: uploads(max[:post] + 1) } }, headers: turbo
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(post_record.reload.content.to_plain_text).not_to eq('Neu')
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include(CGI.escapeHTML(too_many(max[:post])))
@@ -229,7 +211,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
 
   describe 'a document' do
     it 'refuses a second file next to the first version: no document, no version, the reason as a flash' do
-      before = stored
+      before = stored_rows
       files = uploads(2)
 
       post organisation_project_documents_path(organisation, project),
@@ -238,7 +220,7 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
              '1' => { title: 'Plan', document_version_file: files.last }
            } } }, headers: turbo
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include('target="flash"', CGI.escapeHTML(too_many(max[:document])))
     end
@@ -246,13 +228,13 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
     it 'refuses a new version over the file limit before the document is locked' do
       stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
       document
-      before = stored
+      before = stored_rows
 
       post create_version_organisation_project_document_path(organisation, project, document),
            params: { document_version: { title: 'Plan v2', document_version_file: uploads(1, bytes: 11).first } },
            headers: turbo
 
-      expect(stored).to eq(before)
+      expect(stored_rows).to eq(before)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include(CGI.escapeHTML('Nichts gespeichert: teil-1.txt ist 1 MB groß'))
     end

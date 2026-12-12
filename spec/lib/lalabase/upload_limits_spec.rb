@@ -8,6 +8,8 @@ require 'rails_helper'
 #        request's files and the validator of each file). A change belongs here, once,
 #        and this spec is where it is noticed.
 RSpec.describe Lalabase::UploadLimits, :ci_guard do
+  include UploadFiles
+
   it 'takes a file of up to 50 MB' do
     expect(described_class::MAX_FILE_BYTES).to eq(50 * 1024 * 1024)
   end
@@ -36,10 +38,9 @@ RSpec.describe Lalabase::UploadLimits, :ci_guard do
   end
 
   it 'announces a refusal as one event and one warning line, with the facts it was given' do
-    events = []
     allow(Rails.logger).to receive(:warn)
 
-    ActiveSupport::Notifications.subscribed(->(*args) { events << args.last }, described_class::EVENT) do
+    events = upload_refusals do
       described_class.announce_refusal(layer: :body, reason: :body_too_large, limit: 3, declared: 4)
     end
 

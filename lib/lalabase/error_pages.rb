@@ -75,10 +75,7 @@ module Lalabase
     # changed limit leaves the checked-in page behind its template, and the guard
     # turns red until the script has run.
     def numbers(key)
-      return {} unless key == :too_large
-
-      { file_mb: UploadLimits.megabytes(UploadLimits::MAX_FILE_BYTES),
-        request_mb: UploadLimits.megabytes(UploadLimits::MAX_REQUEST_BYTES) }
+      key == :too_large ? UploadLimits.request_numbers : {}
     end
   end
 end

@@ -100,12 +100,13 @@ RSpec.describe Inbox::ActivityLine, :ci_guard do
       expect(line.who_did_what).to eq(I18n.t('views.organisations.notifications.pane.event_card.member_added.what'))
     end
 
-    it 'reads the title of the object: a note, a document, a meeting, and nothing else' do
+    it 'reads the title of the object: a note, a document, a meeting, a ticket, and nothing else' do
       expect(event_line('note_created', { 'note_title' => 'Protokoll Kickoff' }).object_title).to eq('Protokoll Kickoff')
       expect(event_line('document_created', { 'document_title' => 'Angebot' }).object_title).to eq('Angebot')
       expect(event_line('meeting_deleted', { 'meeting_title' => 'Kickoff' }).object_title).to eq('Kickoff')
       expect(event_line('member_added', { 'user_name' => 'Mia Neu' }).object_title).to be_nil
-      expect(event_line('ticket_moved_in', { 'ticket_title' => 'Login bricht ab' }).object_title).to be_nil
+      expect(event_line('ticket_moved_in', { 'ticket_title' => 'Login bricht ab' }).object_title).to eq('Login bricht ab')
+      expect(event_line('chat_created', { 'chat_title' => 'Rueckfragen' }).object_title).to be_nil
     end
 
     it 'names what the event is about: a title, a member, a ticket' do

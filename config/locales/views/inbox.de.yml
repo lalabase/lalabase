@@ -145,6 +145,8 @@ de:
               project: Zum Projekt
             default:
               title: In %{project} ist etwas passiert
+            bulk:
+              title: Mehrere Tickets in %{project}
             gone:
               title: Das gibt es nicht mehr
             member_added:

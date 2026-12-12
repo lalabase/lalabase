@@ -1,4 +1,4 @@
-# Map: app/services/notifications (as of 2026-12-11)
+# Map: app/services/notifications (as of 2026-12-12)
 
 Processes OutboxEvents into Notifications. The full chain (Trackable → Activity → OutboxEvent →
 OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md`.
@@ -272,14 +272,25 @@ OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md
   kind icon of every row is `Inbox::RowKind` (by type, and for one project event by the payload's
   object), never by loading the subject, drawn while the person who looks has conversations in one of
   their organisations (`kind_icons:`, `InboxHelper#inbox_conversations_for_viewer?`).
-  Three answers: `:inline` (the ticket, rendered by the inbox as before),
+  Three answers: `:inline` (a ticket, rendered by the inbox as before: the subject of a ticket
+  row, and since S4d (2026-12-12) the ticket of a project event, `ticket_created`,
+  `ticket_moved_in`, `ticket_moved_out`, one way to show a ticket; the head names the project
+  the ticket is in now, "what was new" lists the project's unread events, and a ticket moved out
+  into a project the person cannot read is `:unauthorized`, which names nothing of that project,
+  above the organisations the one `pane_missing`),
   `:frame` (a subject with its own display, currently notes, documents (S4b) and meetings (S4c,
   `meeting_created`, `meeting_moved_in`; `meeting_moved_out` stays a card): the lane holds
   `turbo-frame#ticket_display_frame` with the subject's frame URL as `src`, rendered
   by its own controller under its own policy; the inbox renders and copies none of that),
   `:card` (an event without a display: new member, permissions, a meeting moved out; or the subject
   has been deleted or the activity removed by retention: a “no longer exists” card, never an empty
-  frame). `nil` for a subject without an entry (person, time group, repository, old row attached to
+  frame). Which card is `LaneKind.card_for(action)`, the one mapping of an action to its card: a
+  worded card (`WORDED_CARDS`), the card `bulk` for the five bulk runs (`BULK_ACTIONS`, the keys
+  of `TimelineHelper::BULK_DETAIL_PARAMS`), else `default`. The bulk card says the activity
+  feed's own sentence (`TimelineHelper#timeline_bulk_sentence`), read from the payload's
+  `parameters` (`LaneKind#bulk_run`), not from the activity: it is what the row and the mail of
+  the run already say (the target's name stands in `changes`), and it outlives the retention of
+  activities. `nil` for a subject without an entry (person, time group, repository, old row attached to
   a note): the row leaves the page as before. The registry (`REGISTRY`, class →
   entry) is closed and fail-closed, never `constantize`. A new kind = one row there plus
   its audit (what the display requests and returns when embedded in another page).

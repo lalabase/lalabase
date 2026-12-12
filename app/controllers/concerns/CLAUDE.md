@@ -1,4 +1,4 @@
-# Map: app/controllers/concerns (as of 2026-12-11)
+# Map: app/controllers/concerns (as of 2026-12-12)
 
 > For the ticket **domain** (attribute system, Kanban, actors, pitfalls), also consult
 > `docs/architektur/tickets_lesepfad.md`. This map describes only the **stack**.
@@ -265,7 +265,7 @@ the controller serves pages (`serves_pages?`, true by default). Three consumers:
 
 `InboxLane` (`inbox_lane.rb`, both inbox controllers): since S4a
 (14 November 2026), the lane loader asks `Inbox::LaneKind` what the row opens instead of “is it a ticket”. States:
-`:ticket` (inline), `:kind` (subject with its own display in the inner frame, after
+`:ticket` (inline: a ticket row, and since S4d the ticket of a project event), `:kind` (subject with its own display in the inner frame, after
 `authorize target, :show?`), `:card` (event card), `:unauthorized`, `:non_ticket` (no
 entry), `:missing`. ONE partial (`organisations/notifications/_pane`) renders the first three.
 Two states hold no row: `:compose` (the form that starts a conversation, `_pane_compose`) and,
@@ -299,7 +299,7 @@ answers `:missing` for the three. Where conversations are off they name nothing,
 conversation of a row whose head an action redraws; it lives here because a controller that names
 a conversation model must not also broadcast (conversation guard, refusal 4). For any other object
 it asks the object's own policy first, as the lane does: the head links to the object's page in
-the project it is in now, and a meeting moved into a project the person cannot read gets no head. A note's inner frame is rendered by its own
+the project it is in now, and a meeting or a ticket (since S4d, a project event's ticket opens inline) moved into a project the person cannot read gets no head. A note's inner frame is rendered by its own
 controller and checks the switch above through the referrer, like any fragment.
 Since 2026-12-04 the list of conversations (`Organisations::ConversationsController#index`) is a
 list with a lane as well and includes `InboxLane` for its two loaders without a row:

@@ -228,14 +228,78 @@ RSpec.describe Inbox::LaneKind do
       expect(kind.card_link).to eq([:project, "/org/#{organisation.id}/projects/#{project.id}"])
     end
 
-    it 'keeps a ticket that arrives through a project event on the default card' do
-      ticket = create(:ticket, project: project, organisation: organisation, title: 'Login bricht ab')
-      kind = described_class.for(row_for('ticket_created', secondary: ticket, parameters: { 'ticket_title' => ticket.title }))
+    # S4d: a ticket that arrives through a project event is drawn inline, like a ticket row:
+    # one way to show a ticket in the lane. It is shown where it is now.
+    %w[ticket_created ticket_moved_in ticket_moved_out].each do |action|
+      it "answers the ticket of a #{action} event inline, under the project it is in now" do
+        ticket = create(:ticket, project: project, organisation: organisation, title: 'Login bricht ab')
+        notification = row_for(action, secondary: ticket, parameters: { 'ticket_title' => ticket.title })
+        elsewhere = create(:project, organisation: organisation, name: 'Lager')
+        ticket.update_column(:project_id, elsewhere.id) if action == 'ticket_moved_out'
+        now_in = action == 'ticket_moved_out' ? elsewhere : project
 
+        kind = described_class.for(Notification.find(notification.id))
+
+        expect(kind.target).to eq(ticket)
+        expect(kind.body).to eq(:inline)
+        expect(kind.type_key).to eq('ticket')
+        expect(kind.project).to eq(now_in)
+        expect(kind.full_path).to eq("/org/#{organisation.id}/projects/#{now_in.id}/tickets/#{ticket.id}")
+        expect(kind.card).to be_nil
+        expect(kind.card_link).to be_nil
+        expect(kind.frame_path).to be_nil
+        expect(kind.bulk_run).to be_nil
+      end
+    end
+
+    it 'answers the gone card for a ticket_created event whose ticket was deleted' do
+      ticket = create(:ticket, project: project, organisation: organisation, title: 'Login bricht ab')
+      notification = row_for('ticket_created', secondary: ticket, parameters: { 'ticket_title' => ticket.title })
+      ticket.destroy!
+
+      kind = described_class.for(Notification.find(notification.id))
+
+      expect(kind.target).to be_nil
       expect(kind.body).to eq(:card)
-      expect(kind.card).to eq('default')
-      expect(kind.frame_path).to be_nil
+      expect(kind.card).to eq('gone')
+      expect(kind.full_path).to be_nil
       expect(kind.card_link).to eq([:project, "/org/#{organisation.id}/projects/#{project.id}"])
+    end
+
+    # A bulk run has one card, whose sentence the activity feed writes: the card hands it the
+    # action and the numbers of the row's payload, never the activity's.
+    described_class::BULK_ACTIONS.each do |action|
+      it "answers the bulk card for #{action}, with the payload's numbers and the project as its link" do
+        notification = row_for(action, parameters: { 'count' => 4, 'target' => 'Lager', 'bulk_run_id' => SecureRandom.uuid })
+        notification.update_column(:payload, notification.payload.merge('parameters' => { 'count' => 3, 'target' => 'Halle' }))
+
+        kind = described_class.for(Notification.find(notification.id))
+
+        expect(kind.body).to eq(:card)
+        expect(kind.card).to eq('bulk')
+        expect(kind.card_link).to eq([:project, "/org/#{organisation.id}/projects/#{project.id}"])
+        expect(kind.bulk_run.action).to eq(action)
+        expect(kind.bulk_run.parameters).to eq('count' => 3, 'target' => 'Halle')
+      end
+    end
+
+    it 'names the five bulk actions of the activity feed' do
+      expect(described_class::BULK_ACTIONS).to contain_exactly(
+        'tickets_bulk_changed', 'tickets_bulk_undone', 'tickets_bulk_moved', 'tickets_bulk_moved_in', 'tickets_bulk_deleted'
+      )
+    end
+
+    it 'keeps the bulk card when the activity of the run is gone, reading the payload alone' do
+      kind = described_class.for(project_row('tickets_bulk_deleted', parameters: { 'count' => 2 }))
+
+      expect(kind.card).to eq('bulk')
+      expect(kind.bulk_run.parameters).to eq('count' => 2)
+    end
+
+    it 'maps every action to one card key' do
+      expect(described_class.card_for('member_added')).to eq('member_added')
+      expect(described_class.card_for('tickets_bulk_moved')).to eq('bulk')
+      expect(described_class.card_for('chat_created')).to eq('default')
     end
   end
 
@@ -312,19 +376,21 @@ RSpec.describe Inbox::LaneKind do
 
         expect(kind).not_to be_nil
         expect(kind.body).to eq(:card)
-        expect(kind.card).to be_in(described_class::WORDED_CARDS + [described_class::DEFAULT_CARD, described_class::GONE_CARD])
+        expect(kind.card).to be_in(described_class::WORDED_CARDS + [described_class::DEFAULT_CARD, described_class::BULK_CARD,
+                                                                    described_class::GONE_CARD])
         expect(kind.card_link.last).to start_with("/org/#{organisation.id}/")
       end
 
       it "has an answer for #{action} without its activity" do
         kind = described_class.for(project_row(action))
 
-        expect(kind.card).to be_in(described_class::WORDED_CARDS + [described_class::DEFAULT_CARD, described_class::GONE_CARD])
+        expect(kind.card).to be_in(described_class::WORDED_CARDS + [described_class::DEFAULT_CARD, described_class::BULK_CARD,
+                                                                    described_class::GONE_CARD])
       end
     end
 
-    it 'has a text in both languages for every worded card, the default and the gone card' do
-      keys = described_class::WORDED_CARDS + [described_class::DEFAULT_CARD, described_class::GONE_CARD]
+    it 'has a text in both languages for every worded card, the default, the bulk and the gone card' do
+      keys = described_class::WORDED_CARDS + [described_class::DEFAULT_CARD, described_class::BULK_CARD, described_class::GONE_CARD]
       %i[de en].each do |locale|
         keys.each do |key|
           expect(I18n.exists?("views.organisations.notifications.pane.event_card.#{key}.title", locale, fallback: false))

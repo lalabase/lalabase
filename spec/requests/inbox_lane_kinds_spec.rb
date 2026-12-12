@@ -301,9 +301,9 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
     end
 
     it 'gives an event nobody has worded the default card, with the project in its title' do
-      bulk = event_row('tickets_bulk_changed', parameters: { 'count' => 3 }, event_type: 'tickets_bulk_changed')
+      imported = event_row('codebase_imported')
 
-      card = lane(bulk).at_css('[data-inbox-event-card="default"]')
+      card = lane(imported).at_css('[data-inbox-event-card="default"]')
 
       expect(card.at_css('.inbox-lane-notice__title').text)
         .to eq(I18n.t('views.organisations.notifications.pane.event_card.default.title', project: 'Portal'))
@@ -424,6 +424,184 @@ RSpec.describe 'The lane of the inbox for the kinds of things', :ci_guard, type:
         expect(row.reload).to be_state_queued
         expect(response.body).not_to include(meeting_page(elsewhere), elsewhere.id, 'Geheimprojekt')
       end
+    end
+  end
+
+  # S4d: a ticket created in the project, moved in or moved out is shown inline, like a
+  # ticket row: the inbox renders the ticket itself, under the ticket's own policy.
+  describe 'a row about a ticket of a project event' do
+    let(:ticket) do
+      ActsAsTenant.with_tenant(organisation) do
+        create(:ticket, project: project, organisation: organisation, title: 'Login bricht ab')
+      end
+    end
+    let!(:row) { event_row('ticket_created', secondary: ticket, parameters: { 'ticket_title' => ticket.title }) }
+
+    def ticket_page(in_project = project)
+      organisation_project_ticket_path(organisation, in_project, ticket)
+    end
+
+    def redrawn_row(doc)
+      stream = doc.at_css("turbo-stream[action='replace'][target='notification_#{row.id}']")
+      Nokogiri::HTML.fragment(stream.at_css('template').inner_html)
+    end
+
+    it 'answers the ticket inline in the chrome of the lane, with its reply field and its read timer' do
+      pane = lane(row).at_css('turbo-frame#ticket_pane')
+
+      expect(controller.instance_variable_get(:@pane_state)).to eq(:ticket)
+      expect(pane.at_css('.inbox-lane-head__project').text).to eq('Portal')
+      display = pane.at_css('turbo-frame#ticket_display_frame')
+      expect(display['src']).to be_nil
+      expect(display.text).to include('Login bricht ab')
+      expect(pane.at_css("#new-post-composer-#{ticket.id}")).to be_present
+      expect(pane.at_css('[data-inbox-event-card]')).to be_nil
+      expect(pane.at_css('.inbox-lane-content')['data-controller']).to eq('ticket-pane-links')
+      timer = pane.at_css('[data-controller="pane-mark-read-delay"]')
+      expect(timer['data-pane-mark-read-delay-url-value']).to eq(mark_read_organisation_notification_path(organisation, row))
+      link = pane.at_css('#inbox_pane_status_pills a.inbox-lane-actions__open')
+      expect(link['href']).to eq(ticket_page)
+      expect(link.text.squish).to eq(I18n.t('views.organisations.notifications.pane.open_full_view'))
+    end
+
+    %w[ticket_moved_in ticket_moved_out].each do |action|
+      it "answers the ticket of #{action} inline as well" do
+        moved = event_row(action, secondary: ticket, parameters: { 'ticket_title' => ticket.title })
+
+        pane = lane(moved).at_css('turbo-frame#ticket_pane')
+
+        expect(pane.at_css('turbo-frame#ticket_display_frame').text).to include('Login bricht ab')
+        expect(pane.at_css("#new-post-composer-#{ticket.id}")).to be_present
+      end
+    end
+
+    it 'shows the title of the ticket on the row of one event, and the project on a bundle' do
+      expect(redrawn_row(lane(row)).at_css('.inbox-row__title').text).to eq('Login bricht ab')
+
+      event_row('member_added', parameters: { 'user_name' => 'Mia Neu' }, created_at: 2.hours.ago)
+
+      expect(redrawn_row(lane(row)).at_css('.inbox-row__title').text).to eq('Portal')
+    end
+
+    # A ticket moved into another project the reader may read: the lane follows it, as it
+    # follows a moved meeting. The head names the project it is in now.
+    it 'follows a ticket that moved out into a project the reader may read' do
+      elsewhere = ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation, name: 'Lager') }
+      moved = event_row('ticket_moved_out', secondary: ticket, parameters: { 'ticket_title' => ticket.title })
+      ActsAsTenant.with_tenant(organisation) { ticket.update_column(:project_id, elsewhere.id) }
+
+      pane = lane(moved).at_css('turbo-frame#ticket_pane')
+
+      expect(pane.at_css('.inbox-lane-head__project').text).to eq('Lager')
+      expect(pane.at_css('#inbox_pane_status_pills a.inbox-lane-actions__open')['href']).to eq(ticket_page(elsewhere))
+      expect(pane.at_css('turbo-frame#ticket_display_frame').text).to include('Login bricht ab')
+    end
+
+    it 'answers the gone card once the ticket is deleted' do
+      expect(lane(row).at_css('turbo-frame#ticket_display_frame')).to be_present
+      ActsAsTenant.with_tenant(organisation) { ticket.destroy! }
+
+      pane = lane(row).at_css('turbo-frame#ticket_pane')
+
+      card = pane.at_css('[data-inbox-event-card="gone"]')
+      expect(card.at_css('.inbox-lane-notice__body').text).to include('Login bricht ab')
+      expect(card.css('a').map { |a| a['href'] }).to eq([organisation_project_path(organisation, project)])
+      expect(pane.at_css('turbo-frame#ticket_display_frame')).to be_nil
+    end
+
+    context 'for a person who may read the tickets of this project only' do
+      let(:role) { create(:role, organisation: organisation) }
+      let(:elsewhere) { ActsAsTenant.with_tenant(organisation) { create(:project, organisation: organisation, name: 'Geheimprojekt') } }
+      let(:third) { create(:user, first_name: 'Tom', last_name: 'Dritter') }
+
+      before do
+        ActsAsTenant.with_tenant(organisation) do
+          create(:project_permission, user: user, project: project, tickets_access: 'read_write')
+          create(:membership, user: third, organisation: organisation, role: role, active: true)
+          create(:membership, user: colleague, organisation: organisation, role: role, active: true)
+          create(:post, ticket: ticket, user: colleague, organisation: organisation, content: '<div>Fuer alle sichtbar</div>')
+          create(:post, ticket: ticket, user: colleague, organisation: organisation, is_private: true,
+                        visible_to_user_id: third.id, content: '<div>Nur fuer Dritte</div>')
+        end
+      end
+
+      it 'shows no private comment of somebody else, beside the public one, in the lane and in its timeline' do
+        doc = lane(row)
+        expect(doc.at_css('turbo-frame#ticket_display_frame').text).to include('Login bricht ab')
+        expect(response.body).not_to include('Nur fuer Dritte')
+
+        timeline = doc.at_css('turbo-frame[id^="ticket-timeline-"]')
+        get timeline['src'], headers: { 'Turbo-Frame' => timeline['id'] }
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('Fuer alle sichtbar')
+        expect(response.body).not_to include('Nur fuer Dritte')
+      end
+
+      it 'answers the ticket while it is in that project' do
+        expect(lane(row).at_css('turbo-frame#ticket_display_frame').text).to include('Login bricht ab')
+      end
+
+      it 'answers "no access" for a ticket moved out into a project the reader cannot read, and names nothing of it' do
+        moved = event_row('ticket_moved_out', secondary: ticket, parameters: { 'ticket_title' => ticket.title })
+        expect(lane(moved).at_css('turbo-frame#ticket_display_frame')).to be_present
+        ActsAsTenant.with_tenant(organisation) { ticket.update_column(:project_id, elsewhere.id) }
+
+        pane = lane(moved).at_css('turbo-frame#ticket_pane')
+
+        expect(controller.instance_variable_get(:@pane_state)).to eq(:unauthorized)
+        expect(pane.at_css('.inbox-lane-notice__title').text)
+          .to eq(I18n.t('views.organisations.notifications.pane.unauthorized_title'))
+        expect(pane.at_css('turbo-frame#ticket_display_frame')).to be_nil
+        expect(response.body).not_to include(ticket_page(elsewhere), elsewhere.id, 'Geheimprojekt')
+      end
+
+      it 'names nothing of it in the head an action on the open row draws again' do
+        moved = event_row('ticket_moved_out', secondary: ticket, parameters: { 'ticket_title' => ticket.title })
+        referer = "http://www.example.com#{organisation_notifications_path(organisation, state_filters: %w[read unread], notification: moved.id)}"
+        stream = { 'Accept' => 'text/vnd.turbo-stream.html', 'Referer' => referer }
+        patch mark_read_organisation_notification_path(organisation, moved), headers: stream
+        expect(Nokogiri::HTML(response.body).at_css('turbo-stream[target="inbox_pane_status_pills"] a.inbox-lane-actions__open')['href'])
+          .to eq(ticket_page)
+        ActsAsTenant.with_tenant(organisation) { ticket.update_column(:project_id, elsewhere.id) }
+
+        patch mark_unread_organisation_notification_path(organisation, moved), headers: stream
+
+        expect(response).to have_http_status(:ok)
+        expect(moved.reload).to be_state_queued
+        expect(response.body).to include('inbox_master_list')
+        expect(response.body).not_to include(ticket_page(elsewhere), elsewhere.id, 'Geheimprojekt')
+      end
+    end
+  end
+
+  # S4d: a bulk run over several tickets gets one card, in the activity feed's own sentence.
+  describe 'a row about a bulk run' do
+    def bulk_row(action, parameters)
+      event_row(action, parameters: parameters, event_type: 'tickets_bulk_changed')
+    end
+
+    it 'answers the bulk card with the sentence of the feed, from the payload, and the project as its link' do
+      row = bulk_row('tickets_bulk_moved', 'count' => 4, 'target' => 'Lager', 'changes' => 'nach Lager verschoben')
+
+      pane = lane(row).at_css('turbo-frame#ticket_pane')
+
+      card = pane.at_css('[data-inbox-event-card="bulk"]')
+      expect(card.at_css('.inbox-lane-notice__title').text).to eq('Mehrere Tickets in Portal')
+      expect(card.at_css('.inbox-lane-notice__body').text).to start_with('Kai Kollege · 4 Tickets nach „Lager“ verschoben · ')
+      expect(card.css('a').map { |a| [a['href'], a['target']] }).to eq([[organisation_project_path(organisation, project), '_top']])
+      expect(pane.at_css('#inbox_pane_status_pills a')).to be_nil
+      expect(pane.at_css('turbo-frame#ticket_display_frame')).to be_nil
+    end
+
+    it 'says it in English for a reader who reads English' do
+      user.update!(language_preference: 'en')
+      row = bulk_row('tickets_bulk_deleted', 'count' => 1, 'numbers' => '#7')
+
+      card = lane(row).at_css('[data-inbox-event-card="bulk"]')
+
+      expect(card.at_css('.inbox-lane-notice__title').text).to eq('Several tickets in Portal')
+      expect(card.at_css('.inbox-lane-notice__body').text).to include('1 ticket deleted')
+      expect(card.at_css('a').text).to eq('Go to project')
     end
   end
 

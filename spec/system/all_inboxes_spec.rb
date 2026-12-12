@@ -674,6 +674,53 @@ RSpec.describe 'Inbox above the organisations (System)', type: :system do
       expect(page).to have_css('#sidebar [data-sidebar-header] summary', text: 'Nordwind GmbH')
     end
 
+    # S4d: a row about a ticket created in a project of the second organisation opens that
+    # ticket inline, as a ticket row does. Real clicks, a comment from the lane, real time
+    # for the 5 s read.
+    it 'opens the ticket of a project event inline; a comment from the lane lands and the row turns read' do
+      colleague = create(:user, first_name: 'Kai', last_name: 'Kollege')
+      project = south_ticket.project
+      created_row = project_event_row(south, project, 'ticket_created', recipient: user, actor: colleague, secondary: south_ticket,
+                                                                        parameters: { 'ticket_title' => 'Karton leer' },
+                                                                        created_at: 20.minutes.ago)
+
+      visit organisation_notifications_path(north, state_filters: %w[read unread])
+      expect(page).to have_css('.inbox-row', text: 'Regal wackelt')
+
+      visit all_inboxes_path(state_filters: %w[read unread], view_mode: 'chronological')
+      row = "[data-notification-item='#{created_row.id}']"
+      expect(page).to have_css("#{row} .inbox-row__title", text: 'Karton leer')
+      expect(page).to have_css("#{row} .inbox-row--unread [data-unread-marker]", visible: :all)
+      rows = all('.inbox-row').size
+      wait_for_stimulus("#{row} a.inbox-row__link", 'inbox-master-item')
+      find("#{row} a.inbox-row__link").click
+
+      expect(page).to have_css('#ticket_pane .inbox-lane-content', text: 'Karton leer')
+      expect(page).to have_no_css('#ticket_pane [data-inbox-event-card]')
+      expect(page).to have_css('#ticket_pane .inbox-lane-head__project', text: /versand/i)
+      expect(page).to have_current_path(%r{\A/inbox\?.*notification=#{created_row.id}})
+      expect(page).to have_css('.inbox-row', count: rows)
+
+      # A comment written in the lane shows in its timeline.
+      composer = "#new-post-composer-#{south_ticket.id}"
+      expect(page).to have_css("#{composer} [data-collapse-target='button']:not(.hidden)", wait: 10)
+      within(composer) { click_on 'Kommentar' }
+      editor = "#{composer} lexxy-editor[name='post[content]'] .lexxy-editor__content"
+      expect(page).to have_css(editor, wait: 10)
+      page.execute_script("document.querySelector(\"#{editor}\").focus()")
+      find(editor).send_keys('Antwort zum neuen Ticket')
+      within(composer) { find("button[type='submit']").click }
+      expect(page).to have_css('#ticket_pane', text: 'Antwort zum neuen Ticket', wait: 10)
+      expect(page).to have_css("#{composer} [data-collapse-target='button']:not(.hidden)", wait: 10)
+      expect(ActsAsTenant.with_tenant(south) { Post.where(ticket: south_ticket).count }).to eq(2)
+
+      # The 5 s read, in real time: the dot of the open row goes.
+      expect(page).to have_no_css("#{row} .inbox-row--unread", wait: 10)
+      expect(page).to have_css('#inbox_pane_status_pills', text: I18n.t('views.organisations.notifications.actions.mark_unread'))
+      expect(created_row.reload.read_at).to be_present
+      expect(page).to have_css('#ticket_pane .inbox-lane-content', text: 'Karton leer')
+    end
+
     # S4b: a document of the second organisation in the lane of this page. Its preview and the
     # way back load into the lane's inner frame, under /org/<south>/, and the page stays /inbox.
     it 'opens a document of the second organisation; its preview and the way back stay in the lane' do

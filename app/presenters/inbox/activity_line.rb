@@ -18,11 +18,12 @@ module Inbox
     include Notifications::Constants
     include ActionView::Helpers::DateHelper
 
-    # The parameters that carry the TITLE of the event's object (ProjectTrackable).
+    # The parameters that carry the TITLE of the event's object (ProjectTrackable): a
+    # note, a document, a meeting, a ticket created in or moved into or out of the project.
     # A row that stands for one such event shows it instead of the project's name.
-    OBJECT_TITLE_KEYS = %w[note_title document_title meeting_title].freeze
+    OBJECT_TITLE_KEYS = %w[note_title document_title meeting_title ticket_title].freeze
     # Every parameter that names what an event on a project is about, titles first.
-    OBJECT_NAME_KEYS = (OBJECT_TITLE_KEYS + %w[ticket_title user_name chat_title folder_name view_name]).freeze
+    OBJECT_NAME_KEYS = (OBJECT_TITLE_KEYS + %w[user_name chat_title folder_name view_name]).freeze
 
     def initialize(notification)
       @notification = notification

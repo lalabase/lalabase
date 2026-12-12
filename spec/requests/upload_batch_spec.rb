@@ -193,6 +193,22 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(response.body).to include(organisation_project_ticket_path(organisation, project, saved))
     end
 
+    it 'names an error of the ticket itself once, next to the files that were fine' do
+      patch organisation_project_ticket_path(organisation, project, ticket),
+            params: { ticket: { title: '', ticket_document_files: uploads(1) } }, headers: turbo
+
+      expect(surface.css('.writing-surface__errors li').size).to eq(1)
+      expect(TicketDocument.count).to eq(0)
+    end
+
+    it 'names the reason of a refused edit on the page of a form without Turbo' do
+      patch organisation_project_ticket_path(organisation, project, ticket),
+            params: { ticket: { title: 'Neu', ticket_document_files: uploads(max[:ticket] + 1) } }, headers: page
+
+      expect(response).to redirect_to(organisation_project_tickets_path(organisation, project, ticket_id: ticket.id))
+      expect(flash[:alert]).to eq(too_many(max[:ticket]))
+    end
+
     it 'says so when an edit fails unexpectedly, in the surface and without the text of the exception' do
       ticket
       allow(TicketDocumentSync).to receive(:call).and_raise(IOError, 'disk /srv/storage is full')
@@ -269,6 +285,24 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(response.body).to include(CGI.escapeHTML('Datei ist zu groß (teil-1.txt, 1 MB)'))
     end
 
+    it 'answers an unexpected error with the general text of the action, never with its own' do
+      post_record
+      allow(Actors::SavePostDocuments).to receive(:call).and_raise(IOError, 'disk /srv/storage is full')
+
+      post organisation_project_ticket_posts_path(organisation, project, ticket),
+           params: { post: { content: 'Hallo', post_document_files: uploads(1) } }, headers: turbo
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(I18n.t('flash.posts.create_error', locale: :de))
+      expect(response.body).not_to include('disk /srv/storage')
+
+      patch organisation_project_ticket_post_path(organisation, project, ticket, post_record),
+            params: { post: { content: 'Neu', post_document_files: uploads(1) } }, headers: turbo
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(I18n.t('flash.posts.update_error', locale: :de))
+      expect(response.body).not_to include('disk /srv/storage')
+      expect(Post.where(ticket: ticket)).to eq([post_record])
+    end
+
     it 'leaves a stored comment as it was when an edit brings one file too many' do
       post_record
       before = stored_rows
@@ -299,9 +333,24 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(response.body).to include('target="flash"', CGI.escapeHTML(too_many(max[:document])))
     end
 
+    it 'refuses the first version over the file limit: no document' do
+      stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
+      before = stored_rows
+
+      post organisation_project_documents_path(organisation, project),
+           params: { document: { document_versions_attributes: {
+             '0' => { title: 'Plan', document_version_file: uploads(1, bytes: 11).first }
+           } } }, headers: turbo
+
+      expect(stored_rows).to eq(before)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('Nichts gespeichert: teil-1.txt ist 1 MB groß')
+    end
+
     it 'refuses a new version over the file limit before the document is locked' do
       stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
       document
+      expect_any_instance_of(Document).not_to receive(:lock!)
       before = stored_rows
 
       post create_version_organisation_project_document_path(organisation, project, document),

@@ -40,6 +40,16 @@ RSpec.describe Lalabase::UploadBodyLimit, :ci_guard do
     end
   end
 
+  it 'still refuses, in plain text, where public/413.html is missing' do
+    allow(Lalabase::ErrorPages).to receive(:path).with('413').and_return(Rails.public_path.join('no-such-page.html'))
+
+    status, headers, body = answer(tickets_path, CONTENT_LENGTH: (limit + 1).to_s)
+
+    expect(status).to eq(413)
+    expect(headers['content-type']).to eq('text/plain')
+    expect(headers['content-length']).to eq(body.join.bytesize.to_s)
+  end
+
   describe 'a body without a length' do
     it 'is refused at an upload door: its size is not known before it is read' do
       status, headers, = answer(tickets_path, HTTP_TRANSFER_ENCODING: 'chunked')
@@ -77,6 +87,16 @@ RSpec.describe Lalabase::UploadBodyLimit, :ci_guard do
       ['/org/o-1/projects/p-1/tickets/t-1/create_summary', '/org/o-1/projects/p-1/tickets/t-1/posts/c-1/edit',
        '/org/o-1/projects/p-1/documents/d-1/destroy_version', '/org/o-1/projects/p-1/tickets/t-1/subtasks',
        '/api/v1/projects/p-1/tickets'].each { |path| expect(pattern).not_to match(path), path }
+    end
+
+    it 'are read once, and again once they were forgotten (a reload in development)' do
+      first = described_class.door_pattern
+      expect(described_class.door_pattern).to equal(first)
+
+      described_class.forget_doors!
+
+      expect(described_class.door_pattern).to eq(first)
+      expect(described_class.door_pattern).not_to equal(first)
     end
 
     it 'raise when an action has no route, instead of leaving the limit silently' do

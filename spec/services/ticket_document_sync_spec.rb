@@ -7,6 +7,8 @@ require 'rails_helper'
 # documents, create one per uploaded file, refresh the association cache, and
 # RETURN the created documents (the actor schedules their processing jobs).
 RSpec.describe TicketDocumentSync do
+  include UploadFiles
+
   let(:organisation) { create(:organisation) }
   let(:project) do
     ActsAsTenant.current_tenant = organisation
@@ -60,6 +62,22 @@ RSpec.describe TicketDocumentSync do
 
     expect(result).to eq([])
     expect(TicketDocument.find_by(id: doc.id)).to be_nil
+  end
+
+  # The removals and the new files are one transaction: with a file refused, the document
+  # marked for removal is still there, and the form lists what is stored.
+  it 'keeps the document marked for removal when a new file is refused, and names the reason' do
+    marked = create(:ticket_document, ticket: ticket, organisation: organisation)
+    stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 1)
+
+    expect { described_class.call(ticket: ticket, remove_document_ids: [marked.id], document_files: [text_upload(2)]) }
+      .to raise_error(Actors::ActorError) { |error|
+        expect(error.code).to eq(:files_not_saved)
+        expect(error.message).to include('notiz.txt')
+      }
+
+    expect(TicketDocument.where(ticket: ticket)).to eq([marked])
+    expect(ticket.ticket_documents.to_a).to eq([marked])
   end
 
   it 'ignores unknown removal ids without raising' do

@@ -202,6 +202,7 @@ jobs:
           spec/components/neo/column_picker_component_spec.rb
           spec/components/neo/buttons/button_component_spec.rb
           spec/components/neo_info_tag_component_spec.rb
+          spec/components/neo_checkbox_component_spec.rb
           spec/components/neo/users/avatar_component_spec.rb
           spec/components/neo/users/name_component_spec.rb
           spec/components/neo_activity_timeline_component_spec.rb

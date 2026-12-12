@@ -1,6 +1,6 @@
 /* An on/off setting as a box with a tick (NeoCheckboxComponent). The box is the
  * one of the lists (F11 of the Belegungstabelle: the classes of
- * TimeSessionsHelper::TIME_LIST_CHECKBOX_CLASSES, drawn by the forms plugin, ink
+ * NeoCheckboxComponent::TICK_CLASSES, drawn by the forms plugin, ink
  * while on); this file sets only its place in the row and the text beside it.
  *
  * The row is the label: the box first, level with the first line, then the

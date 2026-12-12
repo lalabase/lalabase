@@ -105,14 +105,9 @@ class ConversationPolicy < ApplicationPolicy
     Membership.active.exists?(organisation_id: organisation_id, user_id: user_id)
   end
 
-  # An active membership whose role is billable, read from the tables now. A
-  # membership without a role takes no seat either. Role is tenanted: the roles
-  # are named by the organisation asked about, never through the tenant of the
-  # request, which may be another organisation's.
+  # An active membership whose role takes a seat (Membership.in_seat_role, the
+  # one statement of that rule), read from the tables now.
   def seat_holder?(organisation_id)
-    billable_roles = ActsAsTenant.without_tenant do
-      Role.where(organisation_id: organisation_id, billable: true).select(:id)
-    end
-    Membership.active.where(organisation_id: organisation_id, user_id: user.id, role_id: billable_roles).exists?
+    Membership.active.in_seat_role(organisation_id).exists?(user_id: user.id)
   end
 end

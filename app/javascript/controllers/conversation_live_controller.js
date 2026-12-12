@@ -1,6 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { announce, arrivals, markArrived, mergePosts, newestPost, noticeText, retryable, unseenAfter } from "conversation_live"
 import { jumpTo } from "jump_to"
+import { Unreachable, asPage, overTheNetwork } from "page_request"
 
 // Keeps an open conversation up to date without a post ever travelling on a
 // stream. The stream of the conversation (Conversations::LiveChannel, which
@@ -74,19 +75,6 @@ const FIRST_RETRY_MS = 1000
 const LAST_RETRY_MS = 30_000
 // How long a sent reply holds signals back while its answer is on the way
 const ANSWER_WAIT_MS = 3000
-
-// A request that failed on the network (fetch, or reading the body), as
-// opposed to an error of this controller's own code.
-class Unreachable extends Error {}
-
-async function overTheNetwork(step) {
-  try {
-    return await step()
-  } catch (error) {
-    if (error?.name === "AbortError") throw error
-    throw new Unreachable(String(error?.message || error), { cause: error })
-  }
-}
 
 export default class extends Controller {
   static targets = ["signal", "notice"]
@@ -214,10 +202,7 @@ export default class extends Controller {
       const url = new URL(this.urlValue, window.location.origin)
       url.searchParams.set("after", request.after)
       url.searchParams.set("live", "1")
-      const response = await overTheNetwork(() => fetch(url, {
-        signal: request.abort.signal, credentials: "same-origin", redirect: "manual",
-        headers: { Accept: STREAM, "X-Requested-With": "XMLHttpRequest" }
-      }))
+      const response = await overTheNetwork(() => fetch(url, asPage({ accept: STREAM, signal: request.abort.signal })))
       if (!this.current(request)) return
       // A redirect was not followed and is nothing to draw: the server shows
       // something else at this address now, so the page leaves. (A session

@@ -122,37 +122,23 @@ RSpec.describe Conversations::PostTranslation, :ci_guard do
       copies = [post, ConversationPost.find(post.id)]
       entered = Queue.new
       release = Queue.new
-      backends = Queue.new
-      workers = []
       allow(Translations::Draft).to receive(:call) do
         entered << true
         release.pop
         result_of(:ok, text: 'Ein Ergebnis')
       end
+      reading = ->(index) { described_class.call(post: copies.fetch(index), user: readers.fetch(index), recipient: 'shown') }
 
-      readers.each_with_index do |person, index|
-        workers << Thread.new do
-          ApplicationRecord.connection_pool.with_connection do |connection|
-            backends << connection.select_value('SELECT pg_backend_pid()')
-            ActsAsTenant.with_tenant(org) { described_class.call(post: copies.fetch(index), user: person, recipient: 'shown') }
-          end
-        end
-        Timeout.timeout(10) { entered.pop } if index.zero?
-      end
+      first, first_pid = in_thread(tenant: org) { reading.call(0) }
+      Timeout.timeout(10) { entered.pop }
+      second, second_pid = in_thread(tenant: org) { reading.call(1) }
+      expect(waiting_for_lock?(second_pid)).to be(true)
 
-      Timeout.timeout(10) do
-        backends.pop
-        waiting = backends.pop
-        sleep 0.01 until ApplicationRecord.connection.select_value('SELECT cardinality(pg_blocking_pids($1))', 'Waiting reader', [waiting]).positive?
-      end
       release << true
-      expect(workers.map { |worker| Timeout.timeout(10) { worker.value.text } }).to eq(['Ein Ergebnis'] * 2)
+      expect(values_of(first, second).map(&:text)).to eq(['Ein Ergebnis'] * 2)
       expect(Translations::Draft).to have_received(:call).once
     ensure
-      workers&.each do |worker|
-        release << true
-        worker.join(10) || worker.kill
-      end
+      stop([first, second], [first_pid, second_pid], release)
     end
   end
 

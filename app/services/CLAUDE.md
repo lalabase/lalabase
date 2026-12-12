@@ -621,6 +621,15 @@ Directory overview (selection):
   without `format` stays byte for byte). Not a second rule: do not align them in one hull.
   Encodings: JSON and forms always give UTF-8; a multipart part may name its own charset,
   which an html body keeps (ActionText reads it, as before) and a plain body transcodes.
+* `file_uploads/` — `batch.rb` (`FileUploads::Batch.call(context:, files:)`, 2026-12-12) checks the
+  files of ONE save before anything is written: how many (`context` `:ticket`, `:post`, `:document`)
+  and how large each is, against `Lalabase::UploadLimits`. One over refuses all (`Refused`, an
+  `Actors::ActorError`). Asked by `Actors::SaveTicket`, `PostUpdateService`, `Actors::SaveDocument`
+  and `Actors::SaveDocumentVersion`; a new write that takes files asks it too, before its first
+  write. ⚠️ `post_update_service.rb` holds a comment and its files in one transaction, while
+  `ticket_document_sync.rb` runs after the ticket has committed and answers a failure as
+  `:files_not_saved`. The layers in front of it and behind it, and the doors: root `CLAUDE.md`, "What
+  a form uploads is bounded before it is stored".
 * `app_sessions/` — `authentication.rb` (K6b, 16 November 2026) checks email and password for the clients' sign-in
   entry point (`POST /api/auth/v1/app_sessions`) and returns the user or the reason (`invalid_credentials`,
   `email_unconfirmed`, `account_deactivated`). This entry point does NOT go through Warden: the object asks Devise's

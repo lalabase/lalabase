@@ -2,135 +2,112 @@
 
 require 'rails_helper'
 
+# What:  A comment and its files are saved as one write: both or neither. The files are
+#        checked before anything is written, and a failure answers with the post and the
+#        reason.
+# Type:  Service spec with real records (until 2026-12-07 it ran on doubles, which is how
+#        the commit of a failed comment went unseen).
+# Why:   The service returned from inside its transaction when the files failed, and a
+#        return commits: the comment stayed without its files, and the person sent it again.
 RSpec.describe PostUpdateService do
-  # Create mock objects to work around factory problems
-  let(:organisation) { double('Organisation', id: 'org-1') }
-  let(:project) { double('Project', id: 'proj-1', organisation: organisation) }
-  let(:ticket) { double('Ticket', id: 'ticket-1', project: project, organisation: organisation) }
-  let(:user) { double('User', id: 'user-1') }
-  let(:post_params) { { content: 'Dies ist ein Testinhalt' } }
+  include UploadFiles
 
-  # Mock for a file upload
-  let(:file) { double('UploadedFile', present?: true) }
-  let(:form_params) { { post: { post_document_files: [file] } } }
+  let(:organisation) { create(:organisation) }
+  let(:user) { create(:user) }
+  let(:project) { create(:project, organisation: organisation) }
+  let(:ticket) { create(:ticket, project: project, organisation: organisation, creator: user) }
 
-  # Mock Post object for the tests
-  let(:post_record) { double('Post', id: 'post-1', reload: true) }
+  before do
+    ActsAsTenant.current_tenant = organisation
+    create(:membership, user: user, organisation: organisation, role: create(:admin_role, organisation: organisation))
+  end
 
-  # Mocks for the actors
-  let(:save_post_actor) { double('SavePostActor', record: post_record) }
-  let(:save_post_documents_actor) { double('SavePostDocumentsActor') }
+  after { ActsAsTenant.current_tenant = nil }
 
-  describe '#call' do
-    before do
-      # Stub the actors and their methods
-      allow(Actors::SavePost).to receive(:new).and_return(save_post_actor)
-      allow(Actors::SavePostDocuments).to receive(:new).and_return(save_post_documents_actor)
-      allow(PostDocument).to receive(:count).and_return(0, 1)
-      allow(Post).to receive(:count).and_return(0, 1)
+  before { allow(PostDocumentProcessingJob).to receive(:perform_later) }
+
+  def save(files:, id: nil, content: 'Hallo')
+    described_class.call(ticket: ticket, params: { content: content }, id: id, files: files, current_user: user)
+  end
+
+  it 'saves a new comment with its files' do
+    result = nil
+    expect { result = per_file { save(files: [text_upload, text_upload]) } }
+      .to change(Post, :count).by(1).and change(PostDocument, :count).by(2)
+
+    expect(result).to be_success
+    expect(result.resource).to be_persisted
+    expect(result.resource.post_documents.count).to eq(2)
+  end
+
+  it 'saves a comment without files' do
+    expect { expect(save(files: nil)).to be_success }.to change(Post, :count).by(1)
+    expect(PostDocument.count).to eq(0)
+  end
+
+  it 'adds files to a stored comment' do
+    stored = save(files: nil).resource
+
+    expect { expect(save(files: [text_upload], id: stored.id, content: 'Neu')).to be_success }
+      .to change(PostDocument, :count).by(1)
+    expect(stored.reload.content.to_plain_text).to eq('Neu')
+  end
+
+  it 'keeps neither the comment nor a file when the model of one file refuses it' do
+    stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
+    allow(FileUploads::Batch).to receive(:call) { |files:, **| files.compact_blank }
+    ticket
+    before = stored_rows
+    result = per_file { save(files: [text_upload(1), text_upload(11, 'gross.txt')]) }
+
+    expect(stored_rows).to eq(before)
+    expect(result).not_to be_success
+    expect(result.code).to eq(:validation_failed)
+    expect(result.resource).to be_a(Post).and be_new_record
+    expect(PostDocumentProcessingJob).not_to have_received(:perform_later)
+  end
+
+  it 'leaves a stored comment as it was when its new files fail' do
+    stored = save(files: nil, content: 'Alt').resource
+    stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
+    allow(FileUploads::Batch).to receive(:call) { |files:, **| files.compact_blank }
+
+    expect(save(files: [text_upload(11)], id: stored.id, content: 'Neu')).not_to be_success
+    expect(stored.reload.content.to_plain_text).to eq('Alt')
+  end
+
+  it 'refuses one file too many before anything is written, with the reason and the post' do
+    ticket
+    before = stored_rows
+    result = save(files: Array.new(Lalabase::UploadLimits::MAX_FILES_PER_REQUEST[:post] + 1) { text_upload })
+
+    expect(stored_rows).to eq(before)
+    expect(result).not_to be_success
+    expect(result.code).to eq(:too_many_files)
+    expect(result.errors).to eq([I18n.t('services.file_uploads.refusals.too_many_files', count: 20, chosen: 21)])
+    expect(result.resource).to be_a(Post)
+  end
+
+  it 'answers a failure of the comment itself with its validation, and writes no file' do
+    ticket
+    before = stored_rows
+    result = save(files: [text_upload], content: '')
+
+    expect(stored_rows).to eq(before)
+    expect(result).not_to be_success
+    expect(result.code).to eq(:validation_failed)
+  end
+
+  it 'catches an unexpected error and answers with the post' do
+    allow(Actors::SavePost).to receive(:new).and_wrap_original do |original, **arguments|
+      original.call(**arguments).tap { |actor| allow(actor).to receive(:call).and_raise('kaputt') }
     end
 
-    context 'bei Erstellung eines neuen Posts' do
-      subject { described_class.new(ticket, post_params, nil, user, form_params) }
+    result = save(files: nil)
 
-      before do
-        # Successful actor results
-        allow(save_post_actor).to receive(:call).and_return(Actors::BaseActor::Result.new(success: true, resource: post_record))
-        allow(save_post_documents_actor).to receive(:call).and_return(Actors::BaseActor::Result.new(success: true, resource: []))
-        allow(PostDocumentProcessingJob).to receive(:perform_later)
-      end
-
-      it 'erstellt einen neuen Post mit Dokumenten' do
-        expect(Actors::SavePost).to receive(:new).with(ticket: ticket, params: post_params, id: nil, current_user: user)
-        expect(Actors::SavePostDocuments).to receive(:new).with(post: post_record, params: form_params)
-        subject.call
-      end
-
-      it 'gibt ein erfolgreiches Result-Objekt zurück' do
-        result = subject.call
-        expect(result).to be_success
-        expect(result.resource).to eq(post_record)
-      end
-
-      it 'startet PostDocumentProcessingJob' do
-        expect(save_post_documents_actor).to receive(:call)
-        subject.call
-      end
-    end
-
-    context 'ohne Dokumente' do
-      subject { described_class.new(ticket, post_params, nil, user, nil) }
-
-      before do
-        allow(save_post_actor).to receive(:call).and_return(Actors::BaseActor::Result.new(success: true, resource: post_record))
-      end
-
-      it 'erstellt nur den Post ohne Dokumente' do
-        expect(Actors::SavePost).to receive(:new)
-        expect(Actors::SavePostDocuments).not_to receive(:new)
-        subject.call
-      end
-    end
-
-    context 'bei Aktualisierung eines vorhandenen Posts' do
-      subject { described_class.new(ticket, post_params, 'post-1', user, form_params) }
-
-      before do
-        allow(save_post_actor).to receive(:call).and_return(Actors::BaseActor::Result.new(success: true, resource: post_record))
-        allow(save_post_documents_actor).to receive(:call).and_return(Actors::BaseActor::Result.new(success: true, resource: []))
-      end
-
-      it 'aktualisiert den Post und fügt Dokumente hinzu' do
-        expect(Actors::SavePost).to receive(:new).with(ticket: ticket, params: post_params, id: 'post-1', current_user: user)
-        expect(Actors::SavePostDocuments).to receive(:new)
-        subject.call
-      end
-    end
-
-    context 'bei Fehlern im SavePost-Actor' do
-      subject { described_class.new(ticket, post_params, nil, user, form_params) }
-
-      it 'gibt das Ergebnis des fehlgeschlagenen SavePost-Actors zurück' do
-        allow(save_post_actor).to receive(:call).and_return(
-          Actors::BaseActor::Result.new(success: false, errors: ['Fehler im SavePost-Actor'])
-        )
-
-        result = subject.call
-        expect(result).not_to be_success
-        expect(result.errors).to include('Fehler im SavePost-Actor')
-      end
-    end
-
-    context 'bei Fehlern im SavePostDocuments-Actor' do
-      subject { described_class.new(ticket, post_params, nil, user, form_params) }
-
-      it 'gibt das Ergebnis des fehlgeschlagenen SavePostDocuments-Actors zurück' do
-        # First let the SavePost actor run normally
-        allow(save_post_actor).to receive(:call).and_return(
-          Actors::BaseActor::Result.new(success: true, resource: post_record)
-        )
-
-        # Then make the SavePostDocuments actor fail
-        allow(save_post_documents_actor).to receive(:call).and_return(
-          Actors::BaseActor::Result.new(success: false, errors: ['Fehler im SavePostDocuments-Actor'])
-        )
-
-        result = subject.call
-        expect(result).not_to be_success
-        expect(result.errors).to include('Fehler im SavePostDocuments-Actor')
-      end
-    end
-
-    context 'bei unerwarteten Fehlern' do
-      subject { described_class.new(ticket, post_params, nil, user, form_params) }
-
-      it 'fängt unerwartete Fehler ab und gibt ein Result-Objekt zurück' do
-        allow(save_post_actor).to receive(:call).and_raise('Unerwarteter Fehler')
-
-        result = subject.call
-        expect(result).not_to be_success
-        expect(result.errors).to include('Unerwarteter Fehler')
-      end
-    end
+    expect(result).not_to be_success
+    expect(result.errors).to eq(['kaputt'])
+    expect(result.code).to eq(:internal_error)
+    expect(result.resource).to be_a(Post)
   end
 end

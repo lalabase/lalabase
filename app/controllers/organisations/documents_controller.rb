@@ -139,7 +139,8 @@ class Organisations::DocumentsController < Organisations::BaseController
   def update
     authorize @document
 
-    result = Actors::SaveDocument.call(project: @project, params: document_params, id: @document.id, current_user: current_user)
+    result = Actors::SaveDocument.call(project: @project, params: document_update_params, id: @document.id,
+                                       current_user: current_user)
 
     if result.success?
       respond_after_successfull_save(@project, @document)
@@ -232,12 +233,11 @@ class Organisations::DocumentsController < Organisations::BaseController
       # #flash container. The previous branch rendered a static label into a
       # non-existent Turbo target (`version-form-errors`) and fell back to
       # `render :show` against a template that does not exist (-> 500).
+      # It is all that says why the file was refused, so it stands until it is closed.
       respond_to do |format|
         format.turbo_stream do
           render turbo_stream: turbo_stream.prepend(
-            'flash',
-            partial: 'layouts/flash',
-            locals: { flash: { alert: result.errors.to_sentence } }
+            'flash', NeoFlashComponent.new(type: :alert, message: result.errors.to_sentence, auto_hide: false)
           ), status: :unprocessable_entity
         end
         format.html do
@@ -383,10 +383,10 @@ class Organisations::DocumentsController < Organisations::BaseController
   end
 
   # Rendering for a failed document create. On Turbo the upload form goes back into
-  # the detail frame with the user's input and the flash carries the error; the HTML
-  # path lands on the Knowledge page with the alert. Never `render :new`: that is the
-  # legacy full-page template, and Turbo would render it as a whole page (the form
-  # targets `_top`).
+  # the detail frame with the user's input and the flash carries the error, standing
+  # until it is closed (the chosen file is gone from the form); the HTML path lands on
+  # the Knowledge page with the alert. Never `render :new`: that is the legacy full-page
+  # template, and Turbo would render it as a whole page (the form targets `_top`).
   def respond_after_failed_create(alert)
     respond_to do |format|
       format.turbo_stream do
@@ -394,7 +394,7 @@ class Organisations::DocumentsController < Organisations::BaseController
           turbo_stream.update(detail_frame_id,
                               partial: 'organisations/documents/document_new_for_frame',
                               locals: { document: @document, detail_frame_id: detail_frame_id }),
-          turbo_stream.prepend('flash', partial: 'layouts/flash', locals: { flash: { alert: alert } })
+          turbo_stream.prepend('flash', NeoFlashComponent.new(type: :alert, message: alert, auto_hide: false))
         ], status: :unprocessable_entity
       end
       format.html do
@@ -519,10 +519,21 @@ class Organisations::DocumentsController < Organisations::BaseController
     apply_sorting(search_query || query)
   end
 
+  # The params of a create: the first version comes nested (index '0' of the form's
+  # fields_for), Actors::SaveDocument builds it and FileUploads::Batch counts every file
+  # of the nested versions.
   def document_params
     # No create_embeddings on either level: indexing is automatic since
     # doc/notizen_immer_indexiert_plan.md; the summary stays a choice.
     params.require(:document).permit(:title, :description, :tag_list, document_versions_attributes: %i[document_version_file create_summary title description])
+  end
+
+  # An update changes the document, never its versions: a new version goes through
+  # create_version (Actors::SaveDocumentVersion: its number, the document's lock, the
+  # check of its file). The edit form sends no version; until 2026-12-07 the nested
+  # attributes of an update created versions past all three.
+  def document_update_params
+    params.require(:document).permit(:title, :description, :tag_list)
   end
 
   def version_params

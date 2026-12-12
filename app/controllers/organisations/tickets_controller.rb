@@ -617,6 +617,7 @@ class Organisations::TicketsController < Organisations::BaseController
     else
       # Authorize the ticket even on failure for Pundit
       authorize @ticket
+      keep_failed_form(result)
 
       respond_to do |format|
         format.turbo_stream do
@@ -624,7 +625,7 @@ class Organisations::TicketsController < Organisations::BaseController
           render turbo_stream: turbo_stream.replace(
             'writing_surface',
             partial: 'organisations/tickets/writing_surface',
-            locals: { ticket: @ticket, project: @project, source: writing_surface_source }
+            locals: { ticket: @ticket, project: @project, source: writing_surface_source, chosen: @chosen, unsaved: @unsaved }
           )
         end
         # The surface create is a Turbo Stream request (handled above). The HTML branch only fires
@@ -728,6 +729,7 @@ class Organisations::TicketsController < Organisations::BaseController
         format.html { redirect_to organisation_project_tickets_path(@current_organisation, @project, ticket_id: @ticket.id), notice: t('flash.tickets.updated') }
       end
     else
+      keep_failed_form(result)
       respond_to do |format|
         format.turbo_stream { render :update }
         format.html do
@@ -972,6 +974,23 @@ class Organisations::TicketsController < Organisations::BaseController
   end
 
   private
+
+  # What the writing surface needs to come back as it was sent. It shows the ticket's
+  # errors; a failure the actor raised (a refused file, files not saved after the ticket)
+  # carries its text in the result instead. Until then the surface came back without a
+  # word, and an update answered as saved. An unexpected error gets a general text: its
+  # own is an exception's message. The tags, the assignees and the files to remove are no
+  # attributes of the ticket, so the form draws the chosen ones from here. It asks before it
+  # closes where it holds something that is not stored: new files it never holds again, and
+  # after "ticket saved, but not its files" the files to remove are all that is left.
+  def keep_failed_form(result)
+    @chosen = ticket_params.slice(:assignee_ids, :tag_list, :remove_document_ids)
+    @unsaved = (result.code == :files_not_saved ? @chosen.slice(:remove_document_ids) : ticket_params.except(:ticket_document_files)).present?
+    return if @ticket.errors.any?
+
+    messages = result.code == :internal_error ? [t('flash.tickets.save_error')] : result.errors
+    messages.each { |message| @ticket.errors.add(:base, message) }
+  end
 
   # The registry's two shapes (Tickets::Changes), told apart by the parameters:
   # a single field takes a value, or a clear when the value is null; a

@@ -1,5 +1,5 @@
 en:
-  # See error_pages.de.yml: the texts of the four static error pages in public/.
+  # See error_pages.de.yml: the texts of the static error pages in public/.
   error_pages:
     home: Go to the start page
     not_found:
@@ -18,3 +18,7 @@ en:
       title: Browser too old
       heading: This browser is too old.
       text: The application needs a current version of Chrome, Edge, Firefox or Safari. Please update your browser or open the page in another one.
+    too_large:
+      title: Request too large
+      heading: The request is too large.
+      text: A file may be at most %{file_mb} MB, and everything saved at once at most %{request_mb} MB. Go back and attach fewer or smaller files.

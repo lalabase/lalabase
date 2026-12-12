@@ -18,6 +18,43 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ## [Unreleased]
 
+### Changed
+
+- Tickets, comments and documents take files up to a limit; before, they had none of their
+  own. A file may be at most 50 MB. One save of a ticket or of a comment takes at most 20 new
+  files, a document version is one file, and everything sent with one save, files and text,
+  may be at most 116 MB. Over a limit nothing is stored and the answer names the limit: a
+  comment stays in its field with what was typed and chosen, a new ticket or document keeps
+  its text in the form. A message beside the form stands until it is closed or the next form
+  is sent. Without JavaScript a save over 116 MB ends on a page that says the request is too
+  large. Files that are stored already stay as they are, larger ones too. The codebase
+  import, pictures inside a text and profile pictures keep the limits they had.
+
+### Fixed
+
+- When a file of a comment was refused, the comment was saved without it and without a word.
+  It is not saved at all now, and a comment that could not be saved stays in its field:
+  before, its text was gone, and a failed edit ended in an error.
+- A new ticket was saved although one of its files was refused, and the form came back
+  without a word, so the ticket was easily created a second time. The files are checked
+  before the ticket is saved now. Where a file is refused only after that, the answer says
+  that the ticket is saved and its files are not.
+- The form of a ticket that could not be saved lost the chosen assignees and tags and the
+  files marked for removal. It comes back with them now. An edit that ended in an unexpected
+  error was answered as saved; the form says now that something went wrong. A message that
+  arrives while the form is open stands in front of it; before, it lay behind the form. And
+  after a save that failed, the form asks before it closes with what was typed.
+
+### Upgrade notes
+
+- The limits for the files of tickets, comments and documents are part of the code, there is
+  no setting for them. A reverse proxy of your own has to let a request of 116 MB through,
+  otherwise it refuses first, with a page of its own (nginx: `client_max_body_size`, 1 MB
+  unless you set it). The Caddy of `compose.yml` sets no limit, there is nothing to do.
+  The codebase import sends its archive, up to 1 GB, to `/rails/active_storage/`: leave that
+  path a larger limit if you use the import. Every refusal writes one line to the log,
+  `[UploadLimits] upload refused: ...`, with the numbers and without the name of the file.
+
 ## [2026.12.2] - 2026-12-12
 
 <!-- drafted from 1b40cbb604d1efa30bb68dd185a17fc8a279dbd4 -->

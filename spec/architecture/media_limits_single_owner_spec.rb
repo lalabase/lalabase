@@ -30,9 +30,6 @@ require 'rails_helper'
 module MediaLimitsSingleOwnerGuard
   OWNER = 'app/models/media_limits.rb'
 
-  DIRECTORIES = %w[app lib config].freeze
-  EXTENSIONS = %w[rb rake erb js].freeze
-
   # An assignment at the start of a line: `MAX_PIXELS = 1`, `Foo::MAX_PIXELS ||= 1`,
   # `const MAX_PIXELS = 1`, `export const MAX_PIXELS = 1`. Not a comparison, a hash rocket
   # or a match, and not a comment (its line starts with another character).
@@ -46,25 +43,12 @@ module MediaLimitsSingleOwnerGuard
 
   module_function
 
-  # The ceiling as it may be typed: its digits, an underscore allowed between any two,
-  # and neither a digit nor an underscore on either side (150_000_000 is another number).
   def ceiling_literal(number = MediaLimits::MAX_PIXELS)
-    /(?<![\d_])#{number.to_s.chars.join('_?')}(?![\d_])/
+    SourceScan.literal(number)
   end
 
-  def files
-    DIRECTORIES.flat_map { |directory| Rails.root.glob("#{directory}/**/*.{#{EXTENSIONS.join(',')}}") }
-               .map { |file| file.relative_path_from(Rails.root).to_s }
-               .sort
-  end
-
-  # "path:line" for every line of a file outside the owner that the pattern finds.
   def findings(pattern)
-    (files - [OWNER]).flat_map do |file|
-      Rails.root.join(file).each_line.with_index(1).filter_map do |line, number|
-        "#{file}:#{number}" if line.scrub.match?(pattern)
-      end
-    end
+    SourceScan.findings(pattern, SourceScan.files - [OWNER])
   end
 end
 
@@ -72,8 +56,8 @@ RSpec.describe 'The pixel ceiling has one owner' do
   let(:guard) { MediaLimitsSingleOwnerGuard }
 
   it 'reads the files it promises to read, the owner among them' do
-    expect(guard.files).to include(guard::OWNER, 'app/models/user_avatar.rb', 'app/services/user_avatars/crop_upload.rb')
-    expect(guard.files.size).to be > 1000
+    expect(SourceScan.files).to include(guard::OWNER, 'app/models/user_avatar.rb', 'app/services/user_avatars/crop_upload.rb')
+    expect(SourceScan.files.size).to be > 1000
   end
 
   it 'defines a pixel constant in the owner and nowhere else' do

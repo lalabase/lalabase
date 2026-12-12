@@ -13,7 +13,9 @@
 .writing-surface {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* One below the flash (z-toast, 60): a save that is refused in front of the application
+     (Lalabase::UploadBodyLimit) answers with a flash alone, and this surface fills the screen. */
+  z-index: 59;
   display: flex;
   background: rgb(var(--scrim) / 0.45);
   overflow: hidden;

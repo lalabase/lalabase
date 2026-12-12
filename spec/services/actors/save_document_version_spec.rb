@@ -60,7 +60,7 @@ RSpec.describe Actors::SaveDocumentVersion, type: :service do
       'create_embeddings' => true,
       'create_summary' => true,
       'organisation' => organisation,
-      'document_version_file' => double('FileUpload', tempfile: double('Tempfile'), original_filename: 'test_file.txt')
+      'document_version_file' => double('FileUpload', tempfile: double('Tempfile'), original_filename: 'test_file.txt', size: 1)
     }
   end
 
@@ -71,7 +71,7 @@ RSpec.describe Actors::SaveDocumentVersion, type: :service do
       'description' => 'No title provided',
       'create_embeddings' => true,
       'organisation' => organisation,
-      'document_version_file' => double('FileUpload', tempfile: double('Tempfile'), original_filename: 'test_file.txt')
+      'document_version_file' => double('FileUpload', tempfile: double('Tempfile'), original_filename: 'test_file.txt', size: 1)
     }
   end
 

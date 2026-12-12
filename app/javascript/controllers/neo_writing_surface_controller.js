@@ -4,11 +4,13 @@ import { snapshotEntries, VOLATILE_FIELDS } from "form_snapshot"
 // The viewport-filling ticket form (doc/inline_bilder_paket_3_plan.md). Rendered into
 // turbo-frame#writing_surface by tickets#new / tickets#edit; a successful save clears that frame
 // by Turbo Stream, so this controller only has to handle the way OUT without saving:
-// Escape and Cancel close an untouched form at once and ask first when the form changed
-// (P3-E3). A click beside the surface never closes it. Focus goes to the title.
+// Escape and Cancel close an untouched form at once and ask first when the form changed.
+// A form drawn again by a failed save counts as changed when the server says it holds
+// something that is not stored (unsaved). A click beside the surface never closes it. Focus
+// goes to the title.
 export default class extends Controller {
   static targets = ["form", "title"]
-  static values = { unsavedMessage: String }
+  static values = { unsavedMessage: String, unsaved: Boolean }
 
   connect() {
     this.snapshot = this.currentSnapshot()
@@ -34,7 +36,7 @@ export default class extends Controller {
   }
 
   changed() {
-    return this.currentSnapshot() !== this.snapshot
+    return this.unsavedValue || this.currentSnapshot() !== this.snapshot
   }
 
   currentSnapshot() {

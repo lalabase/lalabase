@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Writes the static error pages public/404.html, 422.html, 500.html and
+# Writes the static error pages public/404.html, 413.html, 422.html, 500.html and
 # 406-unsupported-browser.html from lib/lalabase/error_pages/page.html.erb and the
 # texts in config/locales/error_pages.{de,en}.yml. Run it after changing either:
 #

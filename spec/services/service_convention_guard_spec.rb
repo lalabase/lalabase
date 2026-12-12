@@ -129,7 +129,6 @@ module ServiceConventionDetectors
     app/services/notifications/suppressor.rb
     app/services/notifications/update_preferences_service.rb
     app/services/overview/portfolio_stats.rb
-    app/services/post_update_service.rb
     app/services/power_search_service.rb
     app/services/projects/backlog_status_backfill_service.rb
     app/services/projects/default_attribute_service.rb

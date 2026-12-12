@@ -228,6 +228,9 @@ en:
         embed_file_missing: "contains an image whose upload did not complete (%{filename}). Please insert it again."
         embed_foreign_organisation: "contains an image from another organisation (%{filename}). Download it there and insert it here again."
         embed_missing: "contains an image that no longer exists. Please remove it or insert it again."
+        # AttachedFileLimit: a file of a ticket, a comment or a document version
+        # above Lalabase::UploadLimits::MAX_FILE_BYTES.
+        file_too_large: "is too large (%{filename}, %{size_mb} MB): at most %{max} MB per file."
         invalid: is invalid
         invalid_format: has an invalid format
         inclusion: is not a valid value

@@ -9,9 +9,17 @@
 # enqueue_after_commit boundary. Keeping job enqueuing in the actor is what the
 # actor contract guard enforces — the collaborator stays a pure DB step.
 #
-# The caller owns the transaction (the ticket write commits first; this runs after,
-# mirroring the previous behaviour where document sync happened outside the txn).
+# It runs after the ticket write has committed (mirroring the previous behaviour where
+# document sync happened outside the txn), in a transaction of its own: the removals
+# and the new files are stored together or not at all. The caller checks the files
+# first (FileUploads::Batch), so a refusal here is the rest: a file the model refused
+# for another reason. It is answered as Actors::ActorError :files_not_saved, which
+# names the saved ticket, so the person attaches the files to it instead of creating
+# the ticket a second time.
 class TicketDocumentSync
+  # Loads Actors::ActorError, which stands in the file of BaseActor (see FileUploads::Batch).
+  Actors::BaseActor.name
+
   # @return [Array<TicketDocument>] the documents created this run (possibly empty)
   def self.call(ticket:, remove_document_ids: nil, document_files: nil)
     new(ticket: ticket, remove_document_ids: remove_document_ids, document_files: document_files).call
@@ -24,13 +32,17 @@ class TicketDocumentSync
   end
 
   def call
-    destroyed_any = destroy_marked
-    created = create_new
+    destroyed_any, created = ActiveRecord::Base.transaction { [destroy_marked, create_new] }
 
     # Refresh the association cache so the response renders fresh data.
     @ticket.ticket_documents.reload if destroyed_any || created.any?
 
     created
+  rescue ActiveRecord::RecordInvalid => e
+    raise Actors::ActorError.new(
+      I18n.t('services.file_uploads.refusals.files_not_saved', reason: e.record.errors.full_messages.to_sentence),
+      code: :files_not_saved
+    )
   end
 
   private

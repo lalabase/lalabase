@@ -28,6 +28,17 @@ RSpec.describe NeoFlashComponent, type: :component do
     expect(page).to have_css('.bg-cobalt-100')
   end
 
+  it 'fades by itself, and one that does not stands until it is closed or the next form is sent' do
+    render_inline(described_class.new(type: :alert, message: 'Failed'))
+    expect(page).to have_css('[data-neo-flash-auto-hide-value="true"]:not([data-action]):not([data-turbo-temporary])')
+
+    render_inline(described_class.new(type: :alert, message: 'Refused', auto_hide: false))
+    expect(page).to have_css('[data-neo-flash-auto-hide-value="false"]' \
+                             '[data-action="turbo:submit-start@document->neo-flash#dismiss"]')
+    # Turbo keeps no copy of it: after "back" it would stand beside a form that is gone.
+    expect(page).to have_css('[data-neo-flash-auto-hide-value="false"][data-turbo-temporary]')
+  end
+
   it 'renders nothing without a message' do
     render_inline(described_class.new(type: :notice, message: nil))
 

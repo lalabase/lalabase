@@ -45,13 +45,15 @@ module Lalabase
       env['CONTENT_LENGTH'].to_i > @limit && under_prefix?(env)
     end
 
+    def under_prefix?(env)
+      normalized_path(env).start_with?(@path_prefix)
+    end
+
     # Normalized like every throttle in rack_attack.rb: Rails routes a padded
     # path (a doubled slash) to the same action, so a raw prefix test would hand
     # it straight to the parser.
-    def under_prefix?(env)
-      ActionDispatch::Journey::Router::Utils
-        .normalize_path(env['PATH_INFO'].to_s)
-        .start_with?(@path_prefix)
+    def normalized_path(env)
+      ActionDispatch::Journey::Router::Utils.normalize_path(env['PATH_INFO'].to_s)
     end
   end
 end

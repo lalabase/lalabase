@@ -3,7 +3,7 @@
 require 'rails_helper'
 require 'open3'
 
-# The four static error pages in public/ (Lalabase::ErrorPages, script/error_pages).
+# The static error pages in public/ (Lalabase::ErrorPages, script/error_pages).
 #
 # Until 2026-11-27 public/ was ignored as a whole, so none of these files was ever
 # deployed: a wrong address on the live instance answered 404 with an empty body,

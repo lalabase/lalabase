@@ -2,104 +2,51 @@
 
 require 'rails_helper'
 
+# What:  The files of a comment are stored one PostDocument each, with a processing job
+#        after the commit; a file its model refuses fails the whole call, so none of the
+#        files stays.
+# Type:  Actor spec with real records.
+# Why:   Until 2026-12-07 the actor created with `create`: a refused file was dropped
+#        without a word and the others were kept, and the call answered success.
 RSpec.describe Actors::SavePostDocuments do
-  # Create mock objects to work around factory issues
-  let(:organisation) { double('Organisation', id: 'org-1') }
-  let(:project) { double('Project', id: 'proj-1', organisation: organisation) }
-  let(:ticket) { double('Ticket', id: 'ticket-1', project: project, organisation: organisation) }
-  let(:user) { double('User', id: 'user-1') }
+  include UploadFiles
 
-  # Mock Post object with stubs for the required methods
-  let(:post_record) do
-    double('Post',
-           id: 'post-1',
-           ticket: ticket,
-           user: user,
-           organisation: organisation,
-           post_documents: [])
-  end
+  let(:organisation) { create(:organisation) }
+  let(:project) { create(:project, organisation: organisation) }
+  let(:ticket) { create(:ticket, project: project, organisation: organisation) }
+  let(:post_record) { create(:post, ticket: ticket, organisation: organisation) }
 
-  # Mock for a file upload
-  let(:file) { double('UploadedFile', present?: true) }
-  let(:post_document_params) { { post: { post_document_files: [file] } } }
+  before { ActsAsTenant.current_tenant = organisation }
+  after { ActsAsTenant.current_tenant = nil }
 
-  # Mock for ActiveRecord::RecordInvalid with i18n_scope
-  let(:invalid_record_class) do
-    Class.new do
-      attr_reader :errors
+  before { allow(PostDocumentProcessingJob).to receive(:perform_later) }
 
-      def initialize(errors)
-        @errors = errors
-      end
+  it 'stores one document per file and schedules its processing after the commit' do
+    expect do
+      result = per_file { described_class.call(post: post_record, files: [text_upload, text_upload]) }
 
-      def self.i18n_scope
-        :activerecord
-      end
-    end
-  end
-
-  describe '#call' do
-    subject { described_class.new(post: post_record, params: post_document_params) }
-
-    before do
-      # Stub the necessary methods
-      allow(post_record.post_documents).to receive(:count).and_return(0, 1)
-      allow(PostDocument).to receive(:create).and_return(double('PostDocument'))
-      allow(PostDocumentProcessingJob).to receive(:perform_later)
-    end
-
-    it 'erstellt ein PostDocument' do
-      expect(PostDocument).to receive(:create).exactly(1).times
-      subject.call
-    end
-
-    it 'gibt ein erfolgreiches Result-Objekt zurück' do
-      result = subject.call
       expect(result).to be_success
       expect(result.resource).to eq(post_record)
-    end
+    end.to change(PostDocument, :count).by(2)
+    expect(PostDocumentProcessingJob).to have_received(:perform_later).twice
+  end
 
-    it 'startet PostDocumentProcessingJob für jedes Dokument' do
-      expect(PostDocumentProcessingJob).to receive(:perform_later).exactly(1).times
-      subject.call
-    end
+  it 'leaves out the empty entries a multiple file field sends' do
+    expect { described_class.call(post: post_record, files: ['', nil, text_upload]) }.to change(PostDocument, :count).by(1)
+  end
 
-    context 'ohne Dateien' do
-      let(:post_document_params) { { post: { post_document_files: [] } } }
+  it 'stores none of the files when its model refuses one, and schedules nothing' do
+    stub_const('Lalabase::UploadLimits::MAX_FILE_BYTES', 10)
+    post_record
 
-      it 'erstellt keine Dokumente' do
-        expect(PostDocument).not_to receive(:create)
-        subject.call
-      end
+    result = nil
+    expect do
+      result = per_file { described_class.call(post: post_record, files: [text_upload(1), text_upload(11, 'gross.txt')]) }
+    end.not_to change(PostDocument, :count)
 
-      it 'gibt trotzdem ein erfolgreiches Result zurück' do
-        result = subject.call
-        expect(result).to be_success
-      end
-    end
-
-    context 'mit nil-Dateien' do
-      let(:post_document_params) { { post: { post_document_files: [nil] } } }
-
-      it 'ignoriert nil-Dateien' do
-        expect(PostDocument).not_to receive(:create)
-        subject.call
-      end
-    end
-
-    context 'bei einem Fehler' do
-      it 'gibt ein nicht erfolgreiches Result zurück' do
-        # Create an object that can be used for ActiveRecord::RecordInvalid
-        mock_errors = double('Errors', full_messages: ['Test error'])
-        invalid_record = invalid_record_class.new(mock_errors)
-
-        # Use this object for the exception
-        allow(PostDocument).to receive(:create).and_raise(ActiveRecord::RecordInvalid.new(invalid_record))
-
-        result = subject.call
-        expect(result).not_to be_success
-        expect(result.errors).to be_present
-      end
-    end
+    expect(PostDocumentProcessingJob).not_to have_received(:perform_later)
+    expect(result).not_to be_success
+    expect(result.code).to eq(:validation_failed)
+    expect(result.errors.join).to include('gross.txt')
   end
 end

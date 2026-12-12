@@ -280,6 +280,16 @@ de:
         truncated: "Die Antwort der KI war zu lang und wurde abgeschnitten. Bitte versuche es erneut."
         request_refused: "Der KI-Anbieter hat die Anfrage abgelehnt. Ein erneuter Versuch ändert daran nichts; bitte wende dich an den Betreiber dieser Instanz."
         request_refused_own_access: "Der KI-Anbieter hat die Anfrage abgelehnt. Diese Organisation nutzt einen eigenen Zugang: Ein Administrator kann in den KI-Einstellungen prüfen, ob das Modell verfügbar ist und Guthaben besteht."
+    # The refusals of the regular upload doors (Lalabase::UploadLimits). Numbers come
+    # from the owner; a text names them, never repeats them.
+    file_uploads:
+      refusals:
+        body_too_large: "Nichts gespeichert: Eine Datei darf höchstens %{file_mb} MB groß sein, alles zusammen höchstens %{request_mb} MB."
+        too_many_files:
+          one: "Nichts gespeichert: Nur eine Datei auf einmal, gewählt waren %{chosen}."
+          other: "Nichts gespeichert: Höchstens %{count} Dateien auf einmal, gewählt waren %{chosen}."
+        file_too_large: "Nichts gespeichert: %{filename} ist %{size_mb} MB groß, eine Datei darf höchstens %{max} MB groß sein."
+        files_not_saved: "Ticket gespeichert, die Dateien nicht: %{reason}"
     post_update:
       unexpected_error: "Unerwarteter Fehler: %{error}"
     # The refusals of a comment written through a token (Posts::Comment), as

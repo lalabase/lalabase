@@ -10,6 +10,9 @@
 #     description delegate to the current_version (Document#title=/#description=),
 #     tag_list assignment syncs the tags. No processing job on update — the
 #     version content is unchanged (a new version goes through SaveDocumentVersion).
+#
+# The files of a create are checked first (FileUploads::Batch): one, at most the file
+# limit, before anything is written. An update carries none.
 
 module Actors
   class SaveDocument < BaseActor
@@ -45,7 +48,15 @@ module Actors
 
     private
 
+    # Every file of the nested versions, not only the first: a second one is refused,
+    # never silently left out.
+    def version_files
+      versions = @document_params&.dig(:document_versions_attributes)
+      Array(versions&.values).filter_map { |version| version['document_version_file'] }
+    end
+
     def create_with_first_version
+      FileUploads::Batch.call(context: :document, files: version_files)
       @document.creator = @current_user
 
       doc_params = @document_params&.dig(:document_versions_attributes, '0')

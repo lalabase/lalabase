@@ -363,10 +363,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   not reach (404), a used-up balance (402), a region or project the key may not use (403).
   Such an answer now reads as refused, as an Anthropic access already said it: the chat
   names the access to check, and the connection test quotes the provider's status and its
-  own sentence. "Ask the AI" quotes them where the access is the organisation's own, the
-  log has them in every case. For an endpoint an organisation typed itself, "Ask the AI" and
-  the log give the status alone, and the connection test keeps its fixed text. A 404
-  and a 422 of a Vertex access read as refused too, where they read as a failed call (#444).
+  own sentence. "Ask the AI" quotes them where the access is the organisation's own, and
+  the log has them. For an endpoint an organisation typed itself, "Ask the AI" and the log
+  give the status alone, and the connection test keeps its fixed text. A 404 and a 422 of a
+  Vertex access read as refused too, where they read as a failed call before (#444).
 - The tooltip of a failed indexing at a note or a meeting says that the AI provider did not
   fulfil the request, with the HTTP status, where the provider answered with an error. It
   quoted the error of the HTTP client before, with the address of the provider. The

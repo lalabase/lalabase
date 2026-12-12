@@ -564,21 +564,10 @@ RSpec.describe Actors::ImportGlossaryTerms, 'beside a rename of one of its terms
     ActsAsTenant.current_tenant = nil
   end
 
-  # A deadlock is the answer of the thread, so the example names it.
-  def in_thread(organisation, &block)
-    Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection { ActsAsTenant.with_tenant(organisation, &block) }
-    rescue ActiveRecord::Deadlocked => e
-      e
-    end
-  end
-
-  def wait_for_lock_waiter
-    Timeout.timeout(10) do
-      sleep 0.01 until ActiveRecord::Base.connection.select_value(
-        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"
-      ).to_i.positive?
-    end
+  # A run under the tenant (LockWaits#in_thread). A deadlock is the answer of the
+  # thread, so the example names it.
+  def in_thread(name, organisation, &)
+    super(name, tenant: organisation, answering: ActiveRecord::Deadlocked, &)
   end
 
   [false, true].each do |dry_run|
@@ -596,19 +585,14 @@ RSpec.describe Actors::ImportGlossaryTerms, 'beside a rename of one of its terms
       held = Queue.new
       release = Queue.new
       # The rename stops right after its lock, until the import waits for a lock.
-      allow(Glossary::TermLock).to receive(:call).and_wrap_original do |original, **arguments|
-        original.call(**arguments).tap do
-          held << true
-          release.pop
-        end
-      end
+      hold(Glossary::TermLock, :call, :rename, held, release)
 
-      renaming = in_thread(organisation) do
+      renaming, renaming_pid = in_thread(:rename, organisation) do
         Actors::SaveGlossaryTerm.call(organisation: organisation, params: { term: 'Quarnix' }, current_user: manager, id: wub.id)
       end
       Timeout.timeout(10) { held.pop }
-      importing = in_thread(organisation) { import.call }
-      wait_for_lock_waiter
+      importing, importing_pid = in_thread(:import, organisation) { import.call }
+      expect(waiting_for_lock?(importing_pid)).to be(true)
       release << true
       answers = Timeout.timeout(10) { [renaming.value, importing.value] }
 
@@ -622,8 +606,7 @@ RSpec.describe Actors::ImportGlossaryTerms, 'beside a rename of one of its terms
       expect(zorbel.reload.slice(:category, :lock_version)).to eq('category' => nil, 'lock_version' => 0)
       expect(GlossaryTerm.where(organisation_id: organisation.id).pluck(:id)).to match_array([wub.id, zorbel.id])
     ensure
-      release&.push(true)
-      [renaming, importing].compact.each { |thread| thread.join(5) || thread.kill }
+      stop([renaming, importing], [renaming_pid, importing_pid], release)
     end
   end
 end

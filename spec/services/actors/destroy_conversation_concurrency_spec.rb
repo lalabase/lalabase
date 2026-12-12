@@ -21,8 +21,7 @@ require 'rails_helper'
 # its row stays.
 #
 # A run is held inside its transaction until the example releases it; the other
-# is watched in pg_stat_activity by the pid of its backend, never timed with a
-# sleep.
+# is watched by the pid of its backend (LockWaits), never timed with a sleep.
 RSpec.describe Actors::DestroyConversation, 'beside other writes', :ci_guard do
   self.use_transactional_tests = false
 
@@ -110,81 +109,13 @@ RSpec.describe Actors::DestroyConversation, 'beside other writes', :ci_guard do
     end
   end
 
-  # Runs the block as the run `name` on a connection of its own, under the
-  # tenant. Answers the thread (its value is the block's) and the pid of its
-  # backend.
-  def in_thread(name, &block)
-    pid = Queue.new
-    thread = Thread.new do
-      Thread.current[:conversation_run] = name
-      Thread.current.report_on_exception = false
-      ActiveRecord::Base.connection_pool.with_connection do
-        pid << backend_pid
-        ActsAsTenant.with_tenant(organisation, &block)
-      end
-    end
-    [thread, Timeout.timeout(10) { pid.pop }]
-  end
-
-  # Holds the run named `name` after `method` of `target` returned, inside its
-  # transaction, until `release` is fed.
-  def hold(target, method, name, ready, release)
-    allow(target).to receive(method).and_wrap_original do |original, *arguments, **options, &block|
-      answer = original.call(*arguments, **options, &block)
-      if Thread.current[:conversation_run] == name
-        ready << true
-        release.pop
-      end
-      answer
-    end
-  end
+  # A run under the tenant (LockWaits#in_thread).
+  def in_thread(name, &) = super(name, tenant: organisation, &)
 
   # The delete, held right after the conversation's destroy ran (its last
   # step), with the row deleted and locked, until the transaction is released.
   def hold_delete(ready, release)
     hold(Invitation, :delete_left_by_conversations!, :delete, ready, release)
-  end
-
-  # The statement the backend `pid` waits in for a lock, or nil when it did not
-  # wait within 10 seconds.
-  def waiting_statement(pid)
-    return unless waiting_for_lock?(pid)
-
-    ActiveRecord::Base.connection.select_value(
-      ActiveRecord::Base.sanitize_sql_array(['SELECT query FROM pg_stat_activity WHERE pid = ?', pid])
-    )
-  end
-
-  # Ends the statement of each of `pids` that still waits for a lock, so a wait
-  # that never ends fails its example instead of hanging the file.
-  def cancel_lock_waits(*pids)
-    pids = pids.compact
-    return if pids.empty?
-
-    ActiveRecord::Base.connection.select_values(
-      ActiveRecord::Base.sanitize_sql_array(
-        ["SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid IN (?) AND wait_event_type = 'Lock'", pids]
-      )
-    )
-  end
-
-  # Whether the thread ended within `within` seconds. Thread#join raises what
-  # the thread ended with; that is read by the example through #value.
-  def ended?(thread, within:)
-    thread.join(within)
-    !thread.alive?
-  rescue StandardError
-    true
-  end
-
-  def finish(*threads)
-    threads.each { |thread| raise 'a run did not end' unless ended?(thread, within: 20) }
-  end
-
-  def stop(threads, pids, release)
-    cancel_lock_waits(*pids)
-    release&.<< true
-    threads.compact.each { |thread| ended?(thread, within: 5) || thread.kill }
   end
 
   def rows_of(conversation)

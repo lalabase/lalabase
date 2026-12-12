@@ -20,11 +20,8 @@ RSpec.describe Actors::AssignAppSeat, :app_seats, :ci_guard do
 
   after { Prosopite.resume }
 
-  def assign(account_id, person_id, by_id, pid_to: nil)
-    ActiveRecord::Base.connection_pool.with_connection do
-      pid_to&.push(backend_pid)
-      described_class.call(account: Account.find(account_id), person: User.find(person_id), current_user: User.find(by_id))
-    end
+  def assign(account_id, person_id, by_id)
+    described_class.call(account: Account.find(account_id), person: User.find(person_id), current_user: User.find(by_id))
   end
 
   it 'writes exactly one seat when two assignments race for the last one' do
@@ -41,24 +38,13 @@ RSpec.describe Actors::AssignAppSeat, :app_seats, :ci_guard do
     # the lock the second never waits: it counts no seat and writes its own.
     held = Queue.new
     release = Queue.new
-    allow(AppSeats::Contract).to receive(:standing_for).and_wrap_original do |original, *arguments, **options|
-      contract = original.call(*arguments, **options)
-      if Thread.current[:first_assignment]
-        held << true
-        release.pop
-      end
-      contract
-    end
+    hold(AppSeats::Contract, :standing_for, :first, held, release)
 
-    first = Thread.new do
-      Thread.current[:first_assignment] = true
-      assign(account.id, first_person.id, owner.id)
-    end
+    first, = in_thread(:first) { assign(account.id, first_person.id, owner.id) }
     Timeout.timeout(10) { held.pop }
-    second_pid = Queue.new
-    second = Thread.new { assign(account.id, second_person.id, admin.id, pid_to: second_pid) }
+    second, second_pid = in_thread(:second) { assign(account.id, second_person.id, admin.id) }
 
-    expect(waiting_for_lock?(Timeout.timeout(10) { second_pid.pop })).to be(true)
+    expect(waiting_for_lock?(second_pid)).to be(true)
     release << true
     results = [first, second].map { |thread| thread.join(15)&.value }
 
@@ -67,8 +53,7 @@ RSpec.describe Actors::AssignAppSeat, :app_seats, :ci_guard do
     expect(AppSeat.where(account: account).pluck(:user_id)).to eq([first_person.id])
     expect(AppSeats::Event.where(account_id: account.id).count).to eq(1)
   ensure
-    release&.push(true)
-    [first, second].each { |thread| thread&.join(2) || thread&.kill }
+    stop([first, second], [second_pid], release)
   end
 
   # An erasure releases the seats of the account it erases. A seat given while it
@@ -86,27 +71,13 @@ RSpec.describe Actors::AssignAppSeat, :app_seats, :ci_guard do
     # way (PersonLinkRelease takes the shared lock of the same person).
     held = Queue.new
     release = Queue.new
-    allow(PersonalDataErasure).to receive(:lock_account).and_wrap_original do |original, *arguments, **options|
-      result = original.call(*arguments, **options)
-      if Thread.current[:erasure] && !Thread.current[:erasure_held]
-        Thread.current[:erasure_held] = true
-        held << true
-        release.pop
-      end
-      result
-    end
+    hold(PersonalDataErasure, :lock_account, :erasure, held, release)
 
-    erasure = Thread.new do
-      Thread.current[:erasure] = true
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) { User.find(person.id).soft_delete_and_anonymize! }
-      end
-    end
+    erasure, = in_thread(:erasure, tenant: organisation) { User.find(person.id).soft_delete_and_anonymize! }
     Timeout.timeout(10) { held.pop }
-    assignment_pid = Queue.new
-    assignment = Thread.new { assign(account.id, person.id, owner.id, pid_to: assignment_pid) }
+    assignment, assignment_pid = in_thread(:assignment) { assign(account.id, person.id, owner.id) }
 
-    expect(waiting_for_lock?(Timeout.timeout(10) { assignment_pid.pop })).to be(true)
+    expect(waiting_for_lock?(assignment_pid)).to be(true)
     release << true
     erasure.join(15)
     result = assignment.join(15)&.value
@@ -114,7 +85,6 @@ RSpec.describe Actors::AssignAppSeat, :app_seats, :ci_guard do
     expect(result).not_to be_success
     expect(AppSeat.where(user_id: person.id)).to be_empty
   ensure
-    release&.push(true)
-    [erasure, assignment].each { |thread| thread&.join(2) || thread&.kill }
+    stop([erasure, assignment], [assignment_pid], release)
   end
 end

@@ -63,7 +63,10 @@ RSpec.describe AddConversationPostedToNotificationEventType, :ci_guard, :real_tr
         sleep 0.01 until index_state
       end
     end
-    connection.execute("SELECT pg_cancel_backend(#{builder.backend_pid})")
+    # The build waits for the transaction of the blocker; that wait is ended (LockWaits).
+    raise 'concurrent index build did not wait for the blocker' unless waiting_for_lock?(builder.backend_pid)
+
+    cancel_lock_waits(builder.backend_pid)
     raise 'concurrent index build did not stop' unless worker.join(10)
 
     expect(worker.value).to eq(:cancelled)

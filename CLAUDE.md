@@ -1933,6 +1933,33 @@ sorts off and first analyzes the tables named in `analyze:`, inside a savepoint 
   that starts an EXPLAIN statement or sets `enable_seqscan`/`enable_sort` anywhere else under
   `spec/`. Not seen: a statement put together from parts.
 
+### Two-connection specs ask through `LockWaits`
+
+**Binding** (guard spec: `spec/architecture/lock_waiter_by_pid_guard_spec.rb`; runs through the
+directory entry `spec/architecture/` in the CI guard list, no allow list):
+
+A spec where two connections race takes its scaffolding from `spec/support/lock_waits.rb`:
+`in_thread` starts a run on a connection of its own and hands back the thread and the pid of its
+backend, `hold` keeps a named run inside its transaction until the example lets it go, and `stop`
+ends the runs. Whether a run waits for a lock is asked by its pid (`waiting_for_lock?(pid)`,
+`waiting_statement(pid)`, `waiting_lock_kind(pid)`), and a wait is ended by pid
+(`cancel_lock_waits(*pids)`). No spec reads `pg_stat_activity` for a lock waiter or cancels a
+backend itself.
+
+* ⚠️ **Never "the first backend that waits".** Until 2026-12-12 nine specs asked for the first
+  lock waiter of the database (`LIMIT 1`) and cancelled every one in their teardown. Another
+  backend of the same test database may wait at the same moment: the question then answers with
+  its statement (a whole guards run was red that way on 2026-12-04), and the cancel ends a
+  statement that is not the example's.
+* Never a sleep of a guessed length either: on a slow machine the second run has not reached
+  the lock yet, and the spec passes without having raced.
+* ⚠️ A tripwire, not a proof. Not seen: a statement put together from parts, a waiter counted in
+  another catalog (`pg_locks`, `pg_blocking_pids`), a cancel through the client library, and a
+  race timed with a sleep. Five specs still do one of those: the two request specs of the
+  conversations API count the ungranted advisory locks of the database, and the release of a
+  person link, the app session and the handover request time their race with a sleep. A spec
+  that is touched there moves to the module.
+
 ### Browser specs: the window goes back after every example
 
 One Chrome per driver lives for the whole run, so a resized window outlives its example.

@@ -10,7 +10,7 @@ require 'rails_helper'
 # only the unique index stops the second one, as an exception.
 #
 # The first run is held inside its transaction until the example releases it; the
-# second is watched in pg_stat_activity, never timed with a sleep.
+# second is watched by the pid of its backend (LockWaits), never timed with a sleep.
 RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
   self.use_transactional_tests = false
 
@@ -39,78 +39,25 @@ RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
   # One acceptance on a connection of its own. The tenant is set here as the acceptance
   # page sets it, so the example is about the lock and nothing else.
   def accept_in_thread(name, account_id: nil, invitation_id: invitation.id)
-    Thread.new do
-      Thread.current[:acceptance] = name
-      ActiveRecord::Base.connection_pool.with_connection do
-        ActsAsTenant.with_tenant(organisation) do
-          result = described_class.new(
-            first_name: 'Otto', last_name: 'Neuling',
-            invitation: Invitation.find(invitation_id),
-            current_user: account_id && User.find(account_id),
-            password: 'securePassword1!', password_confirmation: 'securePassword1!'
-          ).call
-          [result.success?, result.errors]
-        end
-      end
+    in_thread(name, tenant: organisation) do
+      result = described_class.new(
+        first_name: 'Otto', last_name: 'Neuling',
+        invitation: Invitation.find(invitation_id),
+        current_user: account_id && User.find(account_id),
+        password: 'securePassword1!', password_confirmation: 'securePassword1!'
+      ).call
+      [result.success?, result.errors]
     end
   end
 
   # Holds the run named `name` right before it writes the membership, inside its
   # transaction, until `release` is fed.
   def hold_before_the_membership(name, ready, release)
-    allow(Membership).to receive(:create!).and_wrap_original do |original, *arguments, **options, &block|
-      if Thread.current[:acceptance] == name
-        ready << true
-        release.pop
-      end
-      original.call(*arguments, **options, &block)
-    end
+    hold(Membership, :create!, name, ready, release, before: true)
   end
 
   def lock_on_the_invitation
     /FROM "invitations".*FOR UPDATE/m
-  end
-
-  # The statement of the run that waits for the lock on the invitation, looked for by
-  # its text: another backend of this database may wait for a lock in the same moment,
-  # and that is no word about the acceptance. With no such statement in time, the first
-  # statement that waits instead (or nil), so the example names what it found.
-  def waiting_query(pattern: lock_on_the_invitation, timeout: 10)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    loop do
-      # The observer may itself hold the membership transaction. Refresh PostgreSQL's
-      # statistics snapshot so it sees the other connection reach the lock.
-      ActiveRecord::Base.connection.execute('SELECT pg_stat_clear_snapshot()')
-      queries = ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-        SELECT query FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-      SQL
-      found = queries.find { |query| query.match?(pattern) }
-      return found if found
-      return queries.first if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-      sleep 0.02
-    end
-  end
-
-  def cancel_lock_waits
-    ActiveRecord::Base.connection.select_values(<<~SQL.squish)
-      SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database() AND pid <> pg_backend_pid()
-    SQL
-  end
-
-  # Called in ensure: a run that still waits is cancelled, so a broken lock fails its
-  # example instead of hanging the file. Joining a run that was cancelled here raises its
-  # error; that error is dropped, or it would replace the failure that led here.
-  def end_the_runs(release, *threads)
-    cancel_lock_waits
-    release&.<< true
-    threads.compact.each do |thread|
-      thread.join(5) || thread.kill
-    rescue StandardError
-      nil
-    end
   end
 
   def race(account_id: nil, first_id: invitation.id, second_id: invitation.id, lock: lock_on_the_invitation)
@@ -118,17 +65,16 @@ RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
     release = Queue.new
     hold_before_the_membership(:first, ready, release)
 
-    first = accept_in_thread(:first, account_id: account_id, invitation_id: first_id)
+    first, first_pid = accept_in_thread(:first, account_id: account_id, invitation_id: first_id)
     Timeout.timeout(10) { ready.pop }
-    second = accept_in_thread(:second, account_id: account_id, invitation_id: second_id)
+    second, second_pid = accept_in_thread(:second, account_id: account_id, invitation_id: second_id)
 
-    expect(waiting_query(pattern: lock)).to match(lock)
+    expect(waiting_statement(second_pid)).to match(lock)
 
     release << true
-    [first, second].each { |thread| raise 'a run did not end' unless thread.join(20) }
-    [first.value, second.value]
+    values_of(first, second)
   ensure
-    end_the_runs(release, first, second)
+    stop([first, second], [first_pid, second_pid], release)
   end
 
   it 'creates one account and one membership, and refuses the second run cleanly' do
@@ -174,7 +120,7 @@ RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
 
   it 'waits for a membership deactivation and refuses the join when it commits' do
     account = create(:user, email: invited_email, terms_accepted_at: 1.day.ago)
-    acceptance = nil
+    acceptance = acceptance_pid = nil
     ActsAsTenant.with_tenant(organisation) do
       membership = create(:membership, organisation: organisation, user: account)
       target = create(:conversation, organisation: organisation, creator: inviter)
@@ -183,9 +129,9 @@ RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
 
       membership.with_lock do
         membership.update!(active: false)
-        acceptance = accept_in_thread(:second, account_id: account.id, invitation_id: pending.id)
-        lock = /FROM "memberships".*FOR UPDATE/m
-        expect(waiting_query(pattern: lock)).to match(lock)
+        acceptance, acceptance_pid = accept_in_thread(:second, account_id: account.id, invitation_id: pending.id)
+        # The observer holds the membership in a transaction of its own while it asks.
+        expect(waiting_statement(acceptance_pid)).to match(/FROM "memberships".*FOR UPDATE/m)
       end
 
       expect(acceptance.join(20)&.value).to eq([false, [I18n.t('flash.accept_invitations.membership_inactive')]])
@@ -193,7 +139,7 @@ RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
       expect(target.conversation_participants.exists?(user_id: account.id)).to be(false)
     end
   ensure
-    end_the_runs(nil, acceptance)
+    stop([acceptance], [acceptance_pid], nil)
   end
 
   # An admin changes the role of the invitation in the list while the invitee accepts
@@ -211,20 +157,15 @@ RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
     end
 
     def change_in_thread
-      Thread.new do
-        Thread.current[:acceptance] = :change
-        ActiveRecord::Base.connection_pool.with_connection do
-          ActsAsTenant.with_tenant(organisation) do
-            Invitation.find(invitation.id).change_while_pending(role: Role.find(new_role.id), locale: 'en')
-          end
-        end
+      in_thread(:change, tenant: organisation) do
+        Invitation.find(invitation.id).change_while_pending(role: Role.find(new_role.id), locale: 'en')
       end
     end
 
     # Holds the change inside its transaction, after its lock and right before it writes.
     def hold_the_change_before_it_writes(ready, release)
       allow_any_instance_of(Invitation).to receive(:update).and_wrap_original do |original, *arguments|
-        if Thread.current[:acceptance] == :change
+        if current_run == :change
           ready << true
           release.pop
         end
@@ -250,17 +191,16 @@ RSpec.describe Actors::AcceptInvitation, 'two acceptances at once', :ci_guard do
         hold_before_the_membership(:first, ready, release)
       end
 
-      first = first_name == :change ? change_in_thread : accept_in_thread(:first)
+      first, first_pid = first_name == :change ? change_in_thread : accept_in_thread(:first)
       Timeout.timeout(10) { ready.pop }
-      second = first_name == :change ? accept_in_thread(:second) : change_in_thread
+      second, second_pid = first_name == :change ? accept_in_thread(:second) : change_in_thread
 
-      expect(waiting_query).to match(lock_on_the_invitation)
+      expect(waiting_statement(second_pid)).to match(lock_on_the_invitation)
 
       release << true
-      [first, second].each { |thread| raise 'a run did not end' unless thread.join(20) }
-      [first.value, second.value]
+      values_of(first, second)
     ensure
-      end_the_runs(release, first, second)
+      stop([first, second], [first_pid, second_pid], release)
     end
 
     it 'gives the new role when the change comes first: the acceptance waits and reads what it wrote' do

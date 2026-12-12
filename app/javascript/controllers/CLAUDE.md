@@ -69,6 +69,14 @@ Conventions:
   press, a key or a form inside the frame is dropped. The answer is the page as a reload draws it,
   so it notes the visit of "Seit dem letzten Besuch" too. Rules: `lib/overview_refresh.js` (pin
   `overview_refresh`, Node tests).
+* **A request a page sends by itself** (the live load of `conversation_live`, the rows of
+  `conversation_list_live`, the widgets of `overview_refresh`, the read of `conversation_read`) builds
+  its fetch options with `asPage` and runs its network steps through `overTheNetwork` of
+  `lib/page_request.js` (pin `page_request`, Node tests): as a script, with the session, no redirect
+  followed, and a failure on the way (`Unreachable`, asked again) told apart from a bug of the page
+  (reported, not asked again). Until 2026-12-12 three controllers each carried a copy. A new page
+  that asks by itself imports it; a controller test that runs the source in a vm hands the exports in
+  beside the rules (`...pageRequest`).
 * `inbox_master_item` (click on an inbox row): since S3 (14 November 2026), also opens the lane in the
   combined inbox; the `lane` value has been deleted, both pages behave identically (wide:
   load frame, write URL, open lane; narrow: full view within the organisation).

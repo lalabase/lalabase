@@ -1,5 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 import { arrivedByItself, retryable } from "conversation_live"
+import { asPage } from "page_request"
 
 // Says what a page of a conversation showed. Opening a conversation reads
 // nothing: the server books a read only up to the post this controller names
@@ -138,13 +139,9 @@ export default class extends Controller {
     let response
     this.saying = id
     try {
-      response = await fetch(this.address(post), {
-        method: "PATCH",
-        credentials: "same-origin",
-        redirect: "manual",
-        headers: { "X-CSRF-Token": token || "", Accept: STREAM, "X-Requested-With": "XMLHttpRequest" },
-        body: new URLSearchParams(said)
-      })
+      response = await fetch(this.address(post), asPage({
+        accept: STREAM, method: "PATCH", headers: { "X-CSRF-Token": token || "" }, body: new URLSearchParams(said)
+      }))
     } catch {
       return this.again(post)
     } finally {

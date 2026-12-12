@@ -1356,17 +1356,20 @@ and the rest). Three layers ask it, each at its own point:
 * **A refusal stores nothing and says which limit.** `Batch` raises `Refused`, an
   `Actors::ActorError`, and the actor answers it as a failure. A Turbo form keeps its text. The
   middleware runs before the session, so it answers in German and English: a Turbo form gets a
-  flash, everything else `public/413.html`.
+  flash, everything else `public/413.html`. ⚠️ That flash is the whole answer, so nothing that
+  carries a form may lie on top of it: the writing surface of a ticket stands one level below
+  `z-toast` (`components/writing_surface.css`, guard: `spec/system/upload_refusal_spec.rb`).
 * **A comment and its files are one transaction** (`PostUpdateService`). A ticket stores its files
   after its own commit (`TicketDocumentSync`, a transaction of its own), so they are checked before
   the ticket is written. A file its model refuses after that answers `:files_not_saved`, "ticket
   saved, but not its files", so nobody creates the ticket a second time; the assignees are synced
   before the files, so nothing else is missing. A failed save draws the form with the assignees,
-  the tags and the files to remove it was sent with (`TicketsController#keep_failed_form`). ⚠️ A refusal never assigns
-  `tag_list` to a stored ticket: `Taggable#tag_list=` writes at once. ⚠️ As before the limits,
-  Active Storage copies a file only after the commit. A storage that takes no bytes is an unexpected
-  error then: the ticket or the comment stays, with a file row that has no file, the ticket's form
-  says that something went wrong and the comment is answered as not created.
+  the tags and the files to remove it was sent with (`TicketsController#keep_failed_form`).
+  ⚠️ A refusal never assigns `tag_list` to a stored ticket: `Taggable#tag_list=` writes at once.
+* ⚠️ **A storage that takes no bytes is not a refusal.** As before the limits, Active Storage copies
+  the files only after the commit, so this is an unexpected error: the ticket or the comment stays,
+  with a row also for a file that never arrived. The ticket's form says that something went wrong,
+  the comment is answered as not created.
 * **Files come in through one field per record**, the one `Batch` stands behind (a new document
   sends its first version nested, and `Actors::SaveDocument` builds that one). The nested
   attributes of a comment take `id` and `_destroy`, an update of a document takes no file. Do not
@@ -1380,9 +1383,10 @@ and the rest). Three layers ask it, each at its own point:
   names in `CARRIER_NAMES` of the single-owner guard. ⚠️ Nothing finds a forgotten door by itself:
   the guard reads numbers and names, not routes.
 * **A second number is red**: `upload_limits_single_owner_spec.rb` refuses the byte numbers of the
-  owner anywhere else under `app/`, `lib/` and `config/`, and any byte size or limit constant in a
-  file there that names one of the three attachments. It has no exception list. After a changed
-  number run `script/error_pages` and correct this section; the guard does not read it.
+  owner, written as digits, anywhere else under `app/`, `lib/` and `config/`, and any byte size
+  (`50.megabytes` too) or limit constant in a file there that names one of the three attachments.
+  It has no exception list. After a changed number run `script/error_pages` and correct this
+  section; the guard does not read it.
 * **Every refusal is announced once**: the event `refusal.upload_limits` and one `[UploadLimits]`
   warning line with the layer, the reason and the numbers. Never a file name.
 * ⚠️ **Not covered.** Puma has read the body once, into one temporary file, before the middleware

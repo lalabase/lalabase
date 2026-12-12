@@ -31,16 +31,17 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Fixed
 
-- A comment whose files could not be stored was saved without them. A comment and its files
-  are saved together now or not at all, and a comment that could not be saved stays in its
-  field: before, its text was gone, and a failed edit ended in an error.
-- A new ticket was saved although one of its files could not be stored, and the form came
-  back without a word, so the ticket was easily created a second time. The files are checked
+- When a file of a comment was refused, the comment was saved without it and without a word.
+  It is not saved at all now, and a comment that could not be saved stays in its field:
+  before, its text was gone, and a failed edit ended in an error.
+- A new ticket was saved although one of its files was refused, and the form came back
+  without a word, so the ticket was easily created a second time. The files are checked
   before the ticket is saved now. Where a file is refused only after that, the answer says
   that the ticket is saved and its files are not.
 - The form of a ticket that could not be saved lost the chosen assignees and tags and the
   files marked for removal. It comes back with them now. An edit that ended in an unexpected
-  error was answered as saved; the form says now that something went wrong.
+  error was answered as saved; the form says now that something went wrong. A message that
+  arrives while the form is open stands in front of it; before, it lay behind the form.
 
 ### Upgrade notes
 

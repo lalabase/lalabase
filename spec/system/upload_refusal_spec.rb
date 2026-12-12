@@ -6,10 +6,11 @@ require 'rails_helper'
 #        browser as the request specs describe it: the reason stands in the flash, the
 #        composer stays open with the text that was typed, and no comment is written.
 # Type:  System spec with headless Chrome, through the real composer and its file field.
+#        :ci_guard.
 # Why:   The refusal answers a Turbo form with a flash stream and status 422 and relies on
 #        Turbo to draw it and leave the form alone. Until 2026-12-07 a failed comment
 #        redirected, and its text was gone; only a browser shows that it no longer is.
-RSpec.describe 'A refused upload in the browser', type: :system do
+RSpec.describe 'A refused upload in the browser', :ci_guard, type: :system do
   before { Prosopite.pause }
   after { Prosopite.resume }
 

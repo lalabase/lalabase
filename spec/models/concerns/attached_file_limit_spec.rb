@@ -5,7 +5,7 @@ require 'rails_helper'
 # What:  A ticket file, a comment file and a document version take a file of at most
 #        Lalabase::UploadLimits::MAX_FILE_BYTES, whoever writes them; only the file attached
 #        in this save is measured, and the codebase import and a stock rewrite are exempt.
-# Type:  Model spec of the concern AttachedFileLimit, once per carrier.
+# Type:  Model spec of the concern AttachedFileLimit, once per carrier. :ci_guard.
 # Why:   Until then the three models checked that a file was there and nothing else. The
 #        body limit and the check of a request's files refuse earlier, at the doors; this is
 #        the rule a record cannot be saved past, for every writer that comes later as well.
@@ -13,7 +13,7 @@ require 'rails_helper'
 # Most examples lower the limit to ten bytes: the boundary is the same comparison at any
 # size, and a file of fifty megabytes per example is a disk to write, not a test. One example
 # keeps the real number, with a blob whose size is recorded and whose bytes do not exist.
-RSpec.describe AttachedFileLimit do
+RSpec.describe AttachedFileLimit, :ci_guard do
   let(:organisation) { create(:organisation) }
   let(:project) { create(:project, organisation: organisation) }
   let(:ticket) { create(:ticket, project: project, organisation: organisation) }

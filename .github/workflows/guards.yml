@@ -393,6 +393,8 @@ jobs:
           spec/services/file_uploads/batch_spec.rb
           spec/requests/upload_nested_doors_spec.rb
           spec/system/upload_refusal_spec.rb
+          spec/models/concerns/attached_file_limit_spec.rb
+          spec/lib/lalabase/upload_limits_spec.rb
           spec/requests/api/v1/app_session_spec.rb
           spec/services/app_sessions/authentication_spec.rb
           spec/services/actors/create_app_session_spec.rb

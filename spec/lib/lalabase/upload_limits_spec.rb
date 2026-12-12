@@ -3,11 +3,11 @@
 require 'rails_helper'
 
 # What:  The numbers of the regular upload doors, as decided, and how they relate.
-# Type:  Unit spec of the owner, Lalabase::UploadLimits.
+# Type:  Unit spec of the owner, Lalabase::UploadLimits. :ci_guard.
 # Why:   Each number is read by several layers (the body limit, and later the check of a
 #        request's files and the validator of each file). A change belongs here, once,
 #        and this spec is where it is noticed.
-RSpec.describe Lalabase::UploadLimits do
+RSpec.describe Lalabase::UploadLimits, :ci_guard do
   it 'takes a file of up to 50 MB' do
     expect(described_class::MAX_FILE_BYTES).to eq(50 * 1024 * 1024)
   end

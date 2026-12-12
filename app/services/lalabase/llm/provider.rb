@@ -464,19 +464,24 @@ module Lalabase
       # The sentence a provider wrote into its answer, in the shapes that are in
       # use: an `error` object with a `message` (OpenAI, Google), an `error` that is
       # the sentence, a `message` or a `detail` at the top (Mistral, vLLM, FastAPI),
-      # each also as the first entry of a list (a stream of Google). A body that is
+      # each also as the first entry of a list (a stream of Google), and the list of a
+      # validation in the place of the sentence (#validation_words). A body that is
       # no JSON is quoted itself (the page of a gateway). The body is whatever a
       # server sent: a Hash the client parsed, text, bytes, nothing.
       def http_error_words(body)
         answer = body.is_a?(String) ? http_error_text(body) : body
         answer = answer.first if answer.is_a?(Array)
         words = answer.is_a?(Hash) ? http_error_sentence(answer) : answer
-        return unless words.is_a?(String)
+        one_line(words) if words.is_a?(String)
+      end
 
-        # One line without control characters: the message is a line of a log and
-        # the value of a column, and PostgreSQL refuses a NUL. Characters that only
-        # steer the display (an override of the writing direction, a zero-width
-        # space) are left out: they draw nothing and change how the line reads.
+      # What a message may hold of a provider's words: one line without control
+      # characters, cut. The message is a line of a log, the value of a column, where
+      # PostgreSQL refuses a NUL, and text of a flash, which lives in the session
+      # cookie. Characters that only steer the display (an override of the writing
+      # direction, a zero-width space) are left out: they draw nothing and change how
+      # the line reads.
+      def one_line(words)
         words.dup.force_encoding(Encoding::UTF_8).scrub
              .gsub(/\p{Cf}/, '').gsub(/[[:cntrl:]]/, ' ').squish[0, HTTP_ERROR_WORDS_LIMIT]
       end
@@ -491,8 +496,24 @@ module Lalabase
 
       def http_error_sentence(answer)
         error = answer['error']
-        [(error['message'] if error.is_a?(Hash)), error, answer['message'], answer['detail']]
-          .find { |candidate| candidate.is_a?(String) }
+        candidates = [(error['message'] if error.is_a?(Hash)), error, answer['message'], answer['detail']]
+        candidates.find { |candidate| candidate.is_a?(String) } ||
+          candidates.lazy.filter_map { |candidate| validation_words(candidate) }.first
+      end
+
+      # The list of a validation (422): the `detail` of FastAPI, or the same one level
+      # down (Mistral wraps it in `message`). Each entry names the field (`loc`) and
+      # what is wrong with it (`msg`). Nothing else of an entry is read: its `input`
+      # is the value that was sent, somebody's text, and the message is logged.
+      def validation_words(value)
+        value = value['detail'] if value.is_a?(Hash)
+        return unless value.is_a?(Array)
+
+        value.filter_map do |entry|
+          next unless entry.is_a?(Hash) && entry['msg'].is_a?(String)
+
+          [Array(entry['loc']).join('.').presence, entry['msg']].compact.join(': ')
+        end.join('; ').presence
       end
 
       def parsed_json(text)

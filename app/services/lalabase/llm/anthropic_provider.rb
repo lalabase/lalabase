@@ -341,10 +341,13 @@ module Lalabase
       # Vendor SDK error → our canonical provider error. One place so a new SDK
       # call only needs `rescue ... => e; raise mapped_error(e)` and can't
       # silently diverge the mapping. The error carries the status of the answer
-      # it was made from (#answered_status).
+      # it was made from (#answered_status) and the SDK's message, which names the
+      # status, the sentence and the id of the request, as the one line every provider
+      # hands on (Provider#one_line): the SDK puts a body that is no JSON into it
+      # whole, and a page of a gateway is larger than the cookie a flash lives in.
       def mapped_error(error)
         mapped = mapped_error_class(error)
-        mapped ? mapped.new(error.message, http_status: answered_status(error)) : error
+        mapped ? mapped.new(one_line(error.message), http_status: answered_status(error)) : error
       end
 
       def mapped_error_class(error)

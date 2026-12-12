@@ -414,6 +414,24 @@ RSpec.describe Lalabase::Llm::AnthropicProvider do
         end
       end
 
+      # A gateway in front of the provider answers with a page (a 403 or a 413 of its
+      # own). The SDK puts a body that is no JSON into its message as it came, and "ask
+      # the AI" prints the message in a flash, which lives in the session cookie (4 KB).
+      it 'keeps one line of a page that answered, cut like the words of every provider' do
+        page = Anthropic::Errors::APIStatusError.for(
+          url: URI('https://api.anthropic.com/v1/messages'), status: 413, headers: {},
+          body: "<html>\n<head><title>413 Too Large</title></head>\n#{'<p>x</p>' * 1000}</html>",
+          request: nil, response: nil
+        )
+        allow(fake_messages).to receive(:create).and_raise(page)
+
+        expect { provider.chat(messages: messages) }.to raise_error do |error|
+          expect(error.class).to eq(Lalabase::Llm::Provider::RequestRefusedError)
+          expect(error.message).to start_with('413 <html> <head><title>413 Too Large</title></head> <p>x</p>')
+          expect(error.message.length).to eq(Lalabase::Llm::Provider::HTTP_ERROR_WORDS_LIMIT)
+        end
+      end
+
       # An error event inside a stream: the SDK makes it an error with the status of
       # the stream, which is 200. No status for a reader to see, and still ours.
       it 'maps an error event inside a stream to Error, without a status' do

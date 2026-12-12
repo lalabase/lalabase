@@ -299,6 +299,43 @@ RSpec.describe Lalabase::Llm::Provider do
         end
       end
 
+      # A refused parameter comes as a list: FastAPI answers with it as the `detail`,
+      # Mistral with the same one level down, in its `message`. An entry names the field
+      # (`loc`) and what is wrong with it (`msg`), and repeats the value that was sent
+      # (`input`): that is the request, and it stays out of a message that is logged.
+      describe 'from the list of a validation' do
+        entries = [
+          { 'type' => 'less_than_equal', 'loc' => %w[body max_tokens], 'msg' => 'Input should be at most 4096',
+            'input' => 8000 },
+          { 'type' => 'string_type', 'loc' => ['body', 'messages', 0, 'content'], 'msg' => 'Input should be a string',
+            'input' => 'what somebody wrote' }
+        ]
+
+        {
+          'a detail at the top (FastAPI)' => { 'detail' => entries },
+          'a detail in the message (Mistral)' => { 'object' => 'error', 'message' => { 'detail' => entries } },
+          'a detail in the error' => { 'error' => { 'detail' => entries } }
+        }.each do |shape, body|
+          it "name the fields and what is wrong with them, never the value: #{shape}" do
+            expect(error_for(422, body).message)
+              .to eq('base HTTP 422: body.max_tokens: Input should be at most 4096; ' \
+                     'body.messages.0.content: Input should be a string')
+          end
+        end
+
+        it 'are the sentence alone where an entry names no field, and nothing where it holds no sentence' do
+          expect(error_for(422, { 'detail' => [{ 'msg' => 'Extra inputs' }, { 'loc' => ['body'] }, 'text', nil] }).message)
+            .to eq('base HTTP 422: Extra inputs')
+          expect(error_for(422, { 'detail' => [{ 'loc' => ['body'], 'input' => 'what somebody wrote' }] }).message)
+            .to eq('base HTTP 422')
+        end
+
+        it 'are never taken from an endpoint a customer typed' do
+          expect(error_for(422, { 'detail' => entries }, uri_base: 'https://llm.example.com/v1').message)
+            .to eq('base HTTP 422')
+        end
+      end
+
       it 'are the body itself when it is no JSON, cut' do
         message = error_for(502, "<html>#{'x' * 500}</html>").message
 

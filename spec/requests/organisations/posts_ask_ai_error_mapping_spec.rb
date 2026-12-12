@@ -111,6 +111,27 @@ RSpec.describe 'Organisations::Posts ask_ai code→flash mapping', type: :reques
           .to eq(I18n.t('flash.posts.ai_error', error: 'openai HTTP 404: no such model in org-of-the-access'))
       end
 
+      # The flash lives in the session cookie, which holds 4 KB: a page of a gateway,
+      # handed on whole, ended the request with a 500 after the comment was written.
+      it 'answers also where a page refused the request on the organisation\'s Anthropic access' do
+        organisation.update!(ai_provider: AiCredential::PROVIDER_ANTHROPIC, ai_access_token: "sk-ant-#{'a' * 48}")
+        sdk_messages = instance_double(Anthropic::Resources::Messages)
+        allow(Anthropic::Client).to receive(:new).and_return(instance_double(Anthropic::Client, messages: sdk_messages))
+        allow(sdk_messages).to receive(:create).and_raise(
+          Anthropic::Errors::APIStatusError.for(
+            url: URI('https://api.anthropic.com/v1/messages'), status: 403, headers: {},
+            body: "<html><title>403 Forbidden</title>#{SecureRandom.hex(4000)}</html>", request: nil, response: nil
+          )
+        )
+        allow(Lalabase::Llm::Factory).to receive(:build)
+          .and_return(Lalabase::Llm::AnthropicProvider.new(api_key: 'sk-ant-test'))
+
+        expect { ask_ai }.to change { post_count }.by(1)
+
+        expect(response).to have_http_status(:redirect)
+        expect(flash[:alert]).to include('403 <html><title>403 Forbidden</title>')
+      end
+
       # A sentence about an access of the operator names the operator's account
       # (a project, a region, a limit) to a member of any organisation on it.
       it 'says that the AI could not be used and nothing of the provider\'s sentence on an access of the operator' do

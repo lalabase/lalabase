@@ -419,8 +419,9 @@ Important:
    stands around every call of the client (chat, stream, embeddings, model list); Vertex
    reads its raw answers and keeps one difference as an override, a 403 is its key
    (`#http_error_class`). Anthropic maps the classes its SDK raises (`#mapped_error`): the
-   ones it names, and every other answer by the same table, with the SDK's message and the
-   status. No answer of a provider leaves as the error of a vendor's SDK: until 2026-12-12
+   ones it names, and every other answer by the same table, with the SDK's message (one line,
+   cut like the words of the others: `#one_line`) and the status. No answer of a provider
+   leaves as the error of a vendor's SDK: until 2026-12-12
    Anthropic's 402, 408, 409 and 413 did, and since such an error is no `Provider::Error`,
    the status of a repository index took its message for an error of our code. Until then
    the OpenAI family knew 400, 401 and 429, in six rescues with two lists, and a chat on a
@@ -428,7 +429,9 @@ Important:
    ⚠️ The message of such an error holds the provider's own sentence: "<provider> HTTP
    <status>: <sentence>", one line without control characters and without characters that
    only steer the display (a direction mark, a zero-width space), cut at 300, no key and no
-   address. The status alone for an endpoint a customer typed (`Provider#customer_endpoint?`)
+   address. Of the list of a validation (FastAPI, Mistral) the field and the sentence of each
+   entry, never its `input`: that is the value that was sent.
+   The status alone for an endpoint a customer typed (`Provider#customer_endpoint?`)
    and for a 401: what a provider writes about a key can quote the key (OpenAI names its
    first and last characters). Who may read the sentence: the log, the connection check
    (its reader configures the access), and "ask the AI" on the organisation's OWN access

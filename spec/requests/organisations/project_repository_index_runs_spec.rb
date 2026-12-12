@@ -96,18 +96,28 @@ RSpec.describe 'Project repository index runs', type: :request do
       end
     end
 
-    it 'cuts a long technical text and keeps the whole of it in the title of the cell' do
-      text = "Git::Error: #{'clone failed at step ' * 40}the end of the text"
-      failed_run_with(text)
+    # A technical text opens with the class of its error (JobSupport#index_error_message).
+    it 'cuts a long technical text' do
+      failed_run_with("Git::Error: #{'clone failed at step ' * 40}the end of the text")
 
       get runs_path
 
-      cell = Nokogiri::HTML(response.body).at_css('span.text-red-700[title]')
-      expect(cell).to be_present
-      expect(cell['title']).to eq(text)
-      expect(cell.text.strip.length).to be < text.length
+      cell = Nokogiri::HTML(response.body).at_css('span.text-red-700')
       expect(cell.text).to start_with('Git::Error: clone failed at step')
-      expect(cell.text).not_to include('the end of the text')
+      expect(cell.text.length).to eq(120)
+    end
+
+    # Rows written before 2026-12-12 hold the provider's own words. Every reader of the
+    # repository opens this page, so it shows no more of them than it did then, neither
+    # in the cell nor in an attribute of it.
+    it 'shows no more of an error a provider worded than the cell has room for' do
+      failed_run_with("Lalabase::Llm::Provider::AuthError: Vertex AI HTTP 403: Permission 'aiplatform.endpoints.predict' " \
+                      "denied on resource '//aiplatform.example.com/projects/operator-project/locations/some-region'")
+
+      get runs_path
+
+      expect(response.body).to include('Lalabase::Llm::Provider::AuthError: Vertex AI HTTP 403')
+      expect(response.body).not_to match(/operator-project|some-region/)
     end
   end
 

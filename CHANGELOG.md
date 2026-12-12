@@ -88,8 +88,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   quota in the words of the chat, an AI access that is not set up with whom to ask, and
   AI that was switched off while the index ran with the text an index gets when AI is off
   at its start, so the index runs again once the AI is switched on. The history of the
-  runs shows such a sentence whole (it cut every text after 120 characters) and keeps the
-  whole of a longer technical text as the tooltip of its cell.
+  runs shows such a sentence whole; it cuts a technical text after 120 characters, as it
+  cut every text before.
 - An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
   the provider, and the status of a repository index quoted Anthropic's answer for them.
   A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried

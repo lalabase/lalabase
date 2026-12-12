@@ -46,8 +46,7 @@
                 </td>
                 <td class="px-3 py-2 text-gray-700">
                   <% if run.failed? %>
-                    <%# A sentence of our own ends with what the reader can do and stands whole (the longest has about 200 characters); a technical text is cut, the whole of it is the title. %>
-                    <span class="text-xs text-red-700" title="<%= run.error_message %>"><%= run.error_message&.truncate(240) %></span>
+                    <span class="text-xs text-red-700"><%= index_run_error_text(run) %></span>
                   <% elsif run.incremental? %>
                     <%= t('views.organisations.indexing.runs.scope.incremental',
                           files: run.files_count, added: run.symbols_added, removed: run.symbols_removed) %>

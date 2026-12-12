@@ -448,14 +448,12 @@ class Organisations::NotificationsController < Organisations::BaseController
     messages = []
     errors = []
 
-    # 1. Handle ticket notification settings (new simple system)
-    if params[:ticket_notifications].present?
-      current_user.notification_settings.update(
-        'on_status_change' => params.dig(:ticket_notifications, :on_status_change) == '1',
-        'on_priority_change' => params.dig(:ticket_notifications, :on_priority_change) == '1',
-        'on_comment' => params.dig(:ticket_notifications, :on_comment) == '1',
-        'auto_follow_created' => params.dig(:ticket_notifications, :auto_follow_created) == '1'
-      )
+    # 1. The ticket switches of the person (User::NotificationSettings owns which
+    # there are and what a form value means). A section that is no hash is ignored,
+    # as below.
+    ticket_section = params[:ticket_notifications]
+    if ticket_section.is_a?(ActionController::Parameters) && ticket_section.present?
+      current_user.notification_settings.update_ticket_switches(ticket_section)
       messages << t('flash.notifications.ticket_settings_saved')
     end
 
@@ -558,14 +556,7 @@ class Organisations::NotificationsController < Organisations::BaseController
 
   # What the sections of the settings show (_settings), in the lane and on the page.
   def load_notification_settings
-    # Ticket notification settings (from user.preferences JSONB)
-    ticket_prefs = current_user.preferences['ticket_notifications'] || {}
-    @ticket_settings = {
-      on_status_change: ticket_prefs['on_status_change'] != false,
-      on_priority_change: ticket_prefs['on_priority_change'] != false,
-      on_comment: ticket_prefs['on_comment'] != false,
-      auto_follow_created: ticket_prefs['auto_follow_created'] != false
-    }
+    @ticket_settings = current_user.notification_settings.ticket_switches
 
     @available_event_types = NotificationPreference.event_types.keys -
                              Notifications::Constants::PREFERENCE_HIDDEN_EVENT_TYPES
@@ -578,23 +569,14 @@ class Organisations::NotificationsController < Organisations::BaseController
   end
 
   # The table of events, kept per organisation: whether each event and channel is
-  # delivered, as the delivery resolves it without a scope (NotificationPreference.resolve_for):
-  # the row of this organisation, else the person's row for every organisation (a bounce
-  # writes one), else the default, on; and a row on but never delivered (frequency 'never',
-  # held back by Notifications::Suppressor) is off. A section sends every box it draws, so
-  # a box drawn otherwise wrote a channel nobody touched with one change of its section.
+  # delivered where no item is named, as the delivery decides it
+  # (NotificationPreference.delivered_without_scope: the row of this organisation, else
+  # the person's row for every organisation, which a bounce writes, else on; a row that
+  # is on and never delivered is off). A section sends every box it draws, so a box drawn
+  # otherwise wrote a channel nobody touched with one change of its section.
   def event_settings_in_organisation
-    rows = current_user.notification_preferences
-                       .where(organisation_id: [current_organisation.id, nil], scope_type: nil, scope_id: nil)
-                       .index_by { |row| [row.event_type, row.channel, row.organisation_id] }
-
-    @available_event_types.index_with do |event_type|
-      @available_channels.index_with do |channel|
-        row = rows[[event_type, channel, current_organisation.id]] || rows[[event_type, channel, nil]] ||
-              NotificationPreference.create_default_for(user: current_user, event_type: event_type, channel: channel)
-        row.should_deliver_now?
-      end
-    end
+    NotificationPreference.delivered_without_scope(user: current_user, organisation: current_organisation,
+                                                   event_types: @available_event_types, channels: @available_channels)
   end
 
   # A section that saves itself (preferences-autosave) asks for JSON and says

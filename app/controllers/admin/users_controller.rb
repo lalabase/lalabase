@@ -200,14 +200,9 @@ module Admin
       @total_activities = regular_user.user_activities.count
 
       # Notification preferences
-      # Ticket notifications: nil/missing = On (default), only explicit false = Off
-      ticket_prefs = regular_user.preferences['ticket_notifications'] || {}
-      @ticket_notification_settings = {
-        on_status_change: ticket_prefs['on_status_change'] != false,
-        on_priority_change: ticket_prefs['on_priority_change'] != false,
-        on_comment: ticket_prefs['on_comment'] != false,
-        auto_follow_created: ticket_prefs['auto_follow_created'] != false
-      }
+      # The ticket switches as the person's own settings show them (a switch nobody
+      # set is on): User::NotificationSettings#ticket_switches.
+      @ticket_notification_settings = regular_user.notification_settings.ticket_switches
 
       # Event preferences: only org level (scope_type: nil), no project/item level
       @notification_preferences_by_org = NotificationPreference

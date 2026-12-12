@@ -275,6 +275,171 @@ RSpec.describe User::NotificationSettings, type: :model do
     end
   end
 
+  # THE ONE LIST of the switches and the two things every page does with them:
+  # show each with its state, and write what the form of the settings sent.
+  # Until 2026-12-12 the four names stood here, twice in the controller of the
+  # settings and once in the admin's; a fifth switch had to be added in four
+  # places, and a place that forgot it drew or wrote one switch fewer.
+  # No writer of the application stores such a slot (#update always writes a
+  # hash), but the column is free JSON: a word or a false there must not turn
+  # the settings page, the admin's view of the person and a delivery into an error.
+  describe 'a slot that is no hash' do
+    ['on', false, 1, ['on_comment']].each do |slot|
+      it "reads every switch as on for #{slot.inspect}" do
+        user = create(:user, preferences: { 'ticket_notifications' => slot })
+        settings = user.notification_settings
+
+        expect(settings.ticket_switches.values).to all(be(true))
+        expect(settings.ticket_notification_enabled_for?('ticket_commented')).to be(true)
+        expect(settings.ticket_auto_follow_created?).to be(true)
+      end
+
+      it "writes the switches over #{slot.inspect}" do
+        user = create(:user, preferences: { 'ticket_notifications' => slot, 'theme' => 'dark' })
+
+        user.notification_settings.update_ticket_switches('on_comment' => '1')
+
+        expect(user.reload.preferences).to eq(
+          'theme' => 'dark',
+          'ticket_notifications' => { 'on_status_change' => false, 'on_priority_change' => false,
+                                      'on_comment' => true, 'auto_follow_created' => false }
+        )
+      end
+
+      # The slot beside it, the answer about the mail of the conversations, is
+      # read by every delivery of a message (Conversations::MailGate): the same rule.
+      it "reads the answer about the mail of the conversations as not given for #{slot.inspect}" do
+        user = create(:user, preferences: { 'conversation_notifications' => slot })
+        settings = user.notification_settings
+
+        expect(settings.stored_conversation_mail).to eq('when_away')
+        expect(settings.conversation_mail).to eq('when_away')
+      end
+
+      it "writes the answer about the mail of the conversations over #{slot.inspect}" do
+        user = create(:user, preferences: { 'conversation_notifications' => slot, 'theme' => 'dark' })
+
+        user.notification_settings.store_conversation_mail!('always')
+
+        expect(user.reload.preferences).to eq('theme' => 'dark', 'conversation_notifications' => { 'mail' => 'always' })
+      end
+    end
+
+    it 'keeps what else the slot of the conversations holds' do
+      user = create(:user, preferences: { 'conversation_notifications' => { 'mail' => 'never', 'other' => 1 } })
+
+      user.notification_settings.store_conversation_mail!('always')
+
+      expect(user.reload.preferences).to eq('conversation_notifications' => { 'mail' => 'always', 'other' => 1 })
+    end
+  end
+
+  describe 'the list of the switches' do
+    # Written out, not read from the constant: a switch that leaves the list
+    # reddens this instead of taking its examples along.
+    let(:names) { %w[on_status_change on_priority_change on_comment auto_follow_created] }
+
+    it 'names the four switches, in the order the settings show them' do
+      expect(described_class::TICKET_SWITCHES).to eq(names)
+      expect(described_class::TICKET_SWITCHES).to be_frozen
+    end
+
+    describe '#ticket_switches' do
+      it 'shows every switch on for a person who never set one' do
+        expect(settings.ticket_switches).to eq(on_status_change: true, on_priority_change: true,
+                                               on_comment: true, auto_follow_created: true)
+        expect(settings.ticket_switches.keys).to eq(names.map(&:to_sym))
+      end
+
+      # One switch off at a time: a reader that answered by position, or read
+      # one key for all, cannot pass.
+      %w[on_status_change on_priority_change on_comment auto_follow_created].each do |off|
+        it "shows #{off} off and the others on once it alone is switched off" do
+          user.update!(preferences: { 'ticket_notifications' => { off => false } })
+
+          expect(settings.ticket_switches.reject { |_name, on| on }.keys).to eq([off.to_sym])
+        end
+      end
+
+      it 'says what each predicate says: off only for a stored false' do
+        stored = { 'on_status_change' => nil, 'on_priority_change' => 'false', 'on_comment' => false,
+                   'auto_follow_created' => true }
+        user.update!(preferences: { 'ticket_notifications' => stored })
+
+        expect(settings.ticket_switches).to eq(on_status_change: settings.ticket_notify_on_status_change?,
+                                               on_priority_change: settings.ticket_notify_on_priority_change?,
+                                               on_comment: settings.ticket_notify_on_comment?,
+                                               auto_follow_created: settings.ticket_auto_follow_created?)
+        expect(settings.ticket_switches).to eq(on_status_change: true, on_priority_change: true,
+                                               on_comment: false, auto_follow_created: true)
+      end
+
+      it 'leaves out what else the slot holds' do
+        user.update!(preferences: { 'ticket_notifications' => { 'something_else' => false } })
+
+        expect(settings.ticket_switches.keys).to eq(names.map(&:to_sym))
+      end
+    end
+
+    describe '#update_ticket_switches, the write of the settings form' do
+      def stored = user.reload.preferences['ticket_notifications']
+
+      it 'stores every switch as a boolean: on for the value of a ticked box' do
+        settings.update_ticket_switches('on_status_change' => '1', 'on_priority_change' => '0',
+                                        'on_comment' => '1', 'auto_follow_created' => '0')
+
+        expect(stored).to eq('on_status_change' => true, 'on_priority_change' => false,
+                             'on_comment' => true, 'auto_follow_created' => false)
+      end
+
+      it 'takes the section of a form as the controller hands it over' do
+        section = ActionController::Parameters.new('on_status_change' => '0', 'on_priority_change' => '1',
+                                                   'on_comment' => '0', 'auto_follow_created' => '1')
+
+        settings.update_ticket_switches(section)
+
+        expect(stored).to eq('on_status_change' => false, 'on_priority_change' => true,
+                             'on_comment' => false, 'auto_follow_created' => true)
+      end
+
+      # The form sends all four. A switch it left out is off, as an unticked box
+      # of a form without the hidden field would be.
+      it 'switches off what the section left out' do
+        settings.update_ticket_switches('on_comment' => '1')
+
+        expect(stored).to eq('on_status_change' => false, 'on_priority_change' => false,
+                             'on_comment' => true, 'auto_follow_created' => false)
+      end
+
+      # Nothing but the value of a ticked box is on.
+      ['true', 'on', 'yes', '', '01', ' 1', 1, true, nil, ['1'], { 'a' => '1' }].each do |value|
+        it "takes #{value.inspect} for off" do
+          settings.update_ticket_switches('on_status_change' => value, 'on_priority_change' => '1')
+
+          expect(stored.values_at('on_status_change', 'on_priority_change')).to eq([false, true])
+        end
+      end
+
+      it 'writes no key the list does not name, and keeps what else the slot holds' do
+        user.update!(preferences: { 'ticket_notifications' => { 'kept' => 'as it was' }, 'other_slot' => { 'a' => 1 } })
+
+        settings.update_ticket_switches('on_comment' => '1', 'admin' => '1', 'kept' => '1')
+
+        expect(stored).to eq('kept' => 'as it was', 'on_status_change' => false, 'on_priority_change' => false,
+                             'on_comment' => true, 'auto_follow_created' => false)
+        expect(user.reload.preferences['other_slot']).to eq('a' => 1)
+      end
+
+      it 'is read back by the page as it was sent' do
+        settings.update_ticket_switches('on_status_change' => '1', 'on_priority_change' => '0',
+                                        'on_comment' => '0', 'auto_follow_created' => '1')
+
+        expect(User.find(user.id).notification_settings.ticket_switches)
+          .to eq(on_status_change: true, on_priority_change: false, on_comment: false, auto_follow_created: true)
+      end
+    end
+  end
+
   # The event-type -> toggle dispatch that FanoutService calls per recipient.
   # Two failure modes are separated on purpose: mapping correctness (does each
   # event type consult the RIGHT toggle) lives in the cross-mapping context;

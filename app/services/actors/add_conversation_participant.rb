@@ -11,8 +11,9 @@
 # * The newcomer reads everything written so far (the dialog says so) and
 #   starts with nothing unread: their read mark stands at the system entry that
 #   says they were added. An inbox row left from an earlier participation is
-#   marked read (Conversations::ReadLeftRow), so it does not come back with old
-#   posts in its count; the next message brings it back as for everybody.
+#   marked read, so it does not come back with old posts in its count; the next
+#   message brings it back as for everybody. The entry, the row and the read
+#   are the one step every way in takes (Conversations::BeginParticipation).
 # * A system entry names the adder and the newcomer by id (ConversationPost),
 #   no message: it notifies nobody and takes nobody's conversation out of
 #   their archive. The open pages are told after the commit and ask for it
@@ -30,7 +31,7 @@
 # looked up among the people offered, never taken as it came.
 module Actors
   class AddConversationParticipant < BaseActor
-    SYSTEM_EVENT = 'participant_added'
+    include ConversationWrite
 
     def initialize(conversation:, person:, current_user:)
       super()
@@ -44,19 +45,12 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).add_participant?
-
+      under_conversation_lock(:add_participant?) do
         newcomer = offered_person || refuse!(:invalid_recipient)
-        refuse!(:already_participant) if @conversation.conversation_participants.exists?(user_id: newcomer.id)
-
-        @entry = write_entry(newcomer)
-        @conversation.conversation_participants.create!(
-          organisation: @conversation.organisation, user: newcomer, added_by: current_user,
-          last_read_position: @entry.position
-        )
-        Conversations::ReadLeftRow.call(conversation: @conversation, user: newcomer)
+        @entry = Conversations::BeginParticipation.call(
+          conversation: @conversation, user: newcomer, author: current_user, added_by_id: current_user.id,
+          system_event: ConversationPost::SystemEvents::PARTICIPANT_ADDED
+        ) || refuse!(:already_participant)
       end
     end
 
@@ -69,25 +63,8 @@ module Actors
       Conversations::Recipients.for(user: current_user, organisation: @conversation.organisation).find_by(id: id)
     end
 
-    def write_entry(newcomer)
-      entry = @conversation.conversation_posts.create!(
-        organisation: @conversation.organisation, user: current_user, subject_user: newcomer,
-        kind: 'system', system_event: SYSTEM_EVENT, origin: 'web'
-      )
-      @conversation.advance_last_post_at!(entry)
-      entry
-    end
-
     def enqueue_jobs
-      conversation_id = @conversation.id
-      position = @entry.position
-      enqueue_after_commit do
-        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position)
-      end
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
+      signal_open_pages(@entry.position)
     end
   end
 end

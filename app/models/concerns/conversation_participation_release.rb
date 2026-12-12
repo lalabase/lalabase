@@ -59,8 +59,6 @@
 module ConversationParticipationRelease
   extend ActiveSupport::Concern
 
-  SYSTEM_EVENT = 'membership_ended'
-
   included do
     before_destroy :end_conversation_participations
     after_create :end_conversation_participations_left_behind
@@ -93,8 +91,8 @@ module ConversationParticipationRelease
       ids = ConversationParticipant.where(user_id: person.id).pluck(:conversation_id)
       conversations = Conversation.where(id: ids).order(:id).lock('FOR NO KEY UPDATE').preload(:organisation).to_a
       entries = conversations.filter_map do |conversation|
-        Conversations::EndParticipation.call(conversation: conversation, user: person, system_event: SYSTEM_EVENT,
-                                             author: (person if entry))
+        Conversations::EndParticipation.call(conversation: conversation, user: person, author: (person if entry),
+                                             system_event: ConversationPost::SystemEvents::MEMBERSHIP_ENDED)
       end
       signal_after_commit(entries)
       entries

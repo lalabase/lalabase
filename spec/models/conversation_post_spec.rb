@@ -631,4 +631,33 @@ RSpec.describe ConversationPost, :ci_guard, type: :model do
       expect(conversation.reload.last_post_position).to eq(0)
     end
   end
+
+  # The keys the code writes and reads by name (ConversationPost::SystemEvents).
+  # A key without a sentence would show as "translation missing" in a
+  # conversation, to everybody who reads it.
+  describe 'the keys of the system entries' do
+    events = described_class::SystemEvents
+
+    it 'are five, each in the shape the model takes' do
+      expect(events::ALL).to contain_exactly('participant_added', 'participant_removed', 'invitation_accepted',
+                                             'membership_ended', 'successor_joined')
+      expect(events::ALL).to all(match(described_class::SYSTEM_EVENT_FORMAT))
+    end
+
+    it 'have a sentence in both languages' do
+      %i[de en].each do |locale|
+        sentences = events::ALL.map do |key|
+          I18n.t("views.organisations.conversations.show.system_entries.#{key}", locale: locale, default: nil)
+        end
+
+        expect(sentences).to all(be_a(String).and(be_present)), "a sentence is missing in #{locale}"
+      end
+    end
+
+    it 'are grouped by what a reader asks: the entries of "+ Person", a changed audience, somebody leaving' do
+      expect(events::PEOPLE).to contain_exactly('participant_added', 'participant_removed')
+      expect(events::AUDIENCE).to match_array(events::ALL)
+      expect(events::LEAVING).to contain_exactly('participant_removed', 'membership_ended')
+    end
+  end
 end

@@ -142,7 +142,7 @@ module Conversations
     end
 
     def own_removal?(left, user)
-      left&.system_event == Actors::RemoveConversationParticipant::SYSTEM_EVENT && left.user_id == user.id
+      left&.system_event == ConversationPost::SystemEvents::PARTICIPANT_REMOVED && left.user_id == user.id
     end
 
     def mail(user, organisation, conversations)

@@ -20,6 +20,8 @@
 # participant row, the notification row.
 module Actors
   class ArchiveConversation < BaseActor
+    include ConversationWrite
+
     def initialize(conversation:, current_user:, archived:)
       super()
       @conversation = conversation
@@ -32,10 +34,7 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).archive?
-
+      under_conversation_lock(:archive?) do
         @participant = @conversation.conversation_participants.lock.find_by!(user_id: current_user.id)
         @archived ? archive : unarchive
       end
@@ -71,10 +70,6 @@ module Actors
       Notification.readable(Notification.where(notifiable: @conversation, recipient_id: current_user.id,
                                                channel: Notifications::Constants::CHANNEL_IN_APP),
                             current_user, @conversation.organisation).first
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
     end
   end
 end

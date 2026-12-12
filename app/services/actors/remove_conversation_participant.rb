@@ -19,7 +19,7 @@
 # Lock order: the conversation row, then the participant row.
 module Actors
   class RemoveConversationParticipant < BaseActor
-    SYSTEM_EVENT = 'participant_removed'
+    include ConversationWrite
 
     # person: the participant to remove.
     def initialize(conversation:, person:, current_user:)
@@ -34,14 +34,14 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).remove_participant?
+      under_conversation_lock(:remove_participant?) do
         refuse!(:creator) if @person.id == @conversation.creator_id
         refuse!(:self) if @person.id == current_user.id
 
-        @entry = Conversations::EndParticipation.call(conversation: @conversation, user: @person,
-                                                      system_event: SYSTEM_EVENT, author: current_user)
+        @entry = Conversations::EndParticipation.call(
+          conversation: @conversation, user: @person, author: current_user,
+          system_event: ConversationPost::SystemEvents::PARTICIPANT_REMOVED
+        )
         refuse!(:not_participant) unless @entry
       end
     end
@@ -49,15 +49,7 @@ module Actors
     private
 
     def enqueue_jobs
-      conversation_id = @conversation.id
-      position = @entry.position
-      enqueue_after_commit do
-        Conversations::LiveSignal.call(conversation_id: conversation_id, position: position)
-      end
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
+      signal_open_pages(@entry.position)
     end
   end
 end

@@ -20,6 +20,8 @@
 # conversation.
 module Actors
   class ChangeConversationHead < BaseActor
+    include ConversationWrite
+
     # changes: :title and :project_id, each only when the form sent it.
     def initialize(conversation:, changes:, current_user:)
       super()
@@ -33,10 +35,7 @@ module Actors
     end
 
     def perform
-      ActsAsTenant.with_tenant(@conversation.organisation) do
-        @conversation.lock!('FOR NO KEY UPDATE')
-        refuse!(:forbidden) unless ConversationPolicy.new(current_user, @conversation).update?
-
+      under_conversation_lock(:update?) do
         relabel if @changes.key?(:project_id)
         @conversation.title = @changes[:title] if @changes.key?(:title)
         @conversation.save!
@@ -50,10 +49,6 @@ module Actors
       refuse!(:invalid_project) if project == Conversations::Label::REFUSED
 
       @conversation.project_id = project&.id
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
     end
   end
 end

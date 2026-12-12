@@ -258,7 +258,7 @@ RSpec.describe Actors::DestroyConversation, 'beside other writes', :ci_guard do
       expect(Conversation.where(id: doomed.id)).not_to exist
       expect(rows_of(doomed)).to eq(posts: 0, participants: 0, notifications: 0)
       expect(ConversationParticipant.where(conversation_id: other.id).pluck(:user_id)).to eq([creator.id])
-      expect(ConversationPost.where(conversation_id: other.id, system_event: ConversationParticipationRelease::SYSTEM_EVENT)
+      expect(ConversationPost.where(conversation_id: other.id, system_event: ConversationPost::SystemEvents::MEMBERSHIP_ENDED)
                              .pluck(:user_id, :subject_user_id)).to eq([[leaver.id, leaver.id]])
       expect(Membership.where(user_id: leaver.id, organisation_id: organisation.id)).not_to exist
     end
@@ -316,7 +316,7 @@ RSpec.describe Actors::DestroyConversation, 'beside other writes', :ci_guard do
       expect(Conversation.where(id: doomed.id)).not_to exist
       expect(rows_of(doomed)).to eq(posts: 0, participants: 0, notifications: 0)
       expect(Conversation.visible_to(User.find(guest.id)).pluck(:id)).to eq([second.id])
-      expect(ConversationPost.where(conversation_id: second.id, system_event: Conversations::JoinByInvitation::SYSTEM_EVENT)
+      expect(ConversationPost.where(conversation_id: second.id, system_event: ConversationPost::SystemEvents::INVITATION_ACCEPTED)
                              .pluck(:subject_user_id)).to eq([guest.id])
       expect(Invitation.find(invitation.id).accepted_at).to be_present
       expect(ConversationInvitation.where(invitation_id: invitation.id).pluck(:conversation_id)).to eq([second.id])

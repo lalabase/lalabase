@@ -449,9 +449,9 @@ RSpec.describe 'A successor proposed for a conversation', :ci_guard, type: :requ
 
   describe 'the entry' do
     it 'is one of the entries after which the people are not the ones a page drew, and of no other list' do
-      expect(Conversations::Timeline::AUDIENCE_EVENTS).to include('successor_joined')
-      expect(Conversations::Timeline::PEOPLE_EVENTS).not_to include('successor_joined')
-      expect(Conversations::Timeline::LEAVING_EVENTS).not_to include('successor_joined')
+      expect(ConversationPost::SystemEvents::AUDIENCE).to include('successor_joined')
+      expect(ConversationPost::SystemEvents::PEOPLE).not_to include('successor_joined')
+      expect(ConversationPost::SystemEvents::LEAVING).not_to include('successor_joined')
     end
 
     it 'goes out over a token as a system entry in the shape of every post' do

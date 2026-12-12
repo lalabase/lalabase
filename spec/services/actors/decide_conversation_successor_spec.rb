@@ -59,7 +59,7 @@ RSpec.describe Actors::DecideConversationSuccessor, type: :service do
       expect(result).to be_success
       entry = result.resource
       expect(entry.attributes.slice('kind', 'system_event', 'user_id', 'subject_user_id', 'second_user_id', 'origin'))
-        .to eq('kind' => 'system', 'system_event' => described_class::SYSTEM_EVENT, 'user_id' => ada.id,
+        .to eq('kind' => 'system', 'system_event' => ConversationPost::SystemEvents::SUCCESSOR_JOINED, 'user_id' => ada.id,
                'subject_user_id' => cleo.id, 'second_user_id' => paula.id, 'origin' => 'web')
       row = ConversationParticipant.find_by!(conversation_id: conversation.id, user_id: cleo.id)
       expect([row.added_by_id, row.last_read_position]).to eq([ada.id, entry.position])

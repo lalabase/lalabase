@@ -209,8 +209,8 @@ RSpec.describe Conversations::Timeline, :ci_guard, type: :service do
   # event of "+ Person".
   describe 'the events after which the people are drawn again' do
     it 'counts the end of a membership among them, and not among the events of "+ Person"' do
-      expect(described_class::AUDIENCE_EVENTS).to include('membership_ended')
-      expect(described_class::PEOPLE_EVENTS).not_to include('membership_ended')
+      expect(ConversationPost::SystemEvents::AUDIENCE).to include('membership_ended')
+      expect(ConversationPost::SystemEvents::PEOPLE).not_to include('membership_ended')
     end
   end
 end

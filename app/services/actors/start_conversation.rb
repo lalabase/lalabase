@@ -28,6 +28,8 @@ module Actors
   # follow the participants. A token never invites: the door of a token names
   # no addresses, and this actor reads them for the web alone.
   class StartConversation < BaseActor
+    include ConversationWrite
+
     def initialize(organisation:, params:, current_user:, origin: 'web')
       super()
       @organisation = organisation
@@ -50,7 +52,7 @@ module Actors
         @conversation.project = resolve_project
         Conversations::GuestInvitation.call(conversation: @conversation, emails: invited, current_user: current_user) do
           @conversation.save!
-          @conversation.lock!('FOR NO KEY UPDATE')
+          lock_conversation!
           add_participants(recipients)
         end
         write_first_post
@@ -105,10 +107,6 @@ module Actors
       result = PostToConversation.call(conversation: @conversation, params: { body: @params[:body] },
                                        current_user: current_user, origin: @origin)
       raise ActorError.new(result.errors, code: result.code) unless result.success?
-    end
-
-    def refuse!(code)
-      raise ActorError.new(I18n.t("services.actors.conversations.#{code}"), code: code)
     end
   end
 end

@@ -170,7 +170,7 @@ RSpec.describe 'The end of a membership beside a write of a conversation', :ci_g
     expect(ConversationParticipant.where(conversation_id: conversation.id).pluck(:user_id))
       .to contain_exactly(creator.id, admin.id)
     expect(ConversationPost.where(conversation_id: conversation.id, kind: 'system').pluck(:system_event))
-      .to eq([Actors::RemoveConversationParticipant::SYSTEM_EVENT])
+      .to eq([ConversationPost::SystemEvents::PARTICIPANT_REMOVED])
     expect(Invitation.where(id: invitation.id)).not_to exist
     expect(Membership.where(user_id: leaver.id, organisation_id: organisation.id)).not_to exist
   ensure

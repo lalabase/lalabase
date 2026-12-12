@@ -1,4 +1,4 @@
-# Map: app/services (as of 2026-12-11)
+# Map: app/services (as of 2026-12-12)
 
 **Entry-point convention for NEW services: `Klass.call(**kwargs)`** (class method; an
 instance `#call` implementation behind it is allowed). Required: at least 1 comment line
@@ -156,7 +156,14 @@ Directory overview (selection):
   `app/models/concerns/conversation_participation_release.rb`), `mute_conversation` and `archive_conversation` (its way out of the
   archive, `conversations/row_back_from_archive.rb`, is the one a new message takes too), each taking the
   conversation row lock first and asking `ConversationPolicy` again under it (order and rules: root
-  `CLAUDE.md`, conversation section). `accept_invitation` writes into conversations too, through
+  `CLAUDE.md`, conversation section). Lock, question, live signal and the wording of a refusal
+  are ONE module since 2026-12-12, `actors/conversation_write.rb` (`under_conversation_lock`,
+  `signal_open_pages`, `refuse!`), which every actor of a conversation includes; it is no actor
+  and owns no step of the template (the contract guard names it in `shared_modules`). The step
+  that makes somebody a participant is `conversations/begin_participation.rb` (the system entry,
+  the row with the read mark at it, the kept inbox row read; nil for somebody who has a row),
+  taken by "+ Person", an accepted invitation and a successor agreed to.
+  `accept_invitation` writes into conversations too, through
   `conversations/join_by_invitation.rb` (since 2026-12-07: the person who accepts an invitation
   sent for conversations joins each, with a system entry, the invitation's row locked before the
   conversation's, and only into the conversations whose period still ran). `start_conversation`
@@ -186,8 +193,9 @@ Directory overview (selection):
   reads (`app/jobs/conversations/alone_sweep_job.rb`, since 2026-12-08) mails a person; the state
   it asks is `Conversation#state_for` (root `CLAUDE.md`, "Nobody else reads it").
   Their readers live in `conversations/`: `timeline.rb` (the
-  posts a page at a time, by position; `LEAVING_EVENTS`, the entries of somebody leaving, name
-  who left last in the notice of a conversation nobody else reads), `recipients.rb` (whom somebody may write to; since API 1.20
+  posts a page at a time, by position; which entries change who reads a conversation is
+  `ConversationPost::SystemEvents::AUDIENCE`, and `LEAVING` there, the entries of somebody
+  leaving, names who left last in the notice of a conversation nobody else reads), `recipients.rb` (whom somebody may write to; since API 1.20
   an optional `search:` narrows them by a part of the name, the web form asks without it),
   `last_messages.rb` (the newest message of each conversation of a list, one read for the list and
   one row of the index per conversation, never its history; the list of the conversations is its

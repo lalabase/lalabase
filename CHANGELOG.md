@@ -65,6 +65,13 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - The editor of the overview opened an empty settings section for "Today". It offers the
   length of the list now, named "Entries per group": the number cuts each group of the
   widget.
+- An OpenAI or OpenAI-compatible access said "an unexpected error" for every request the
+  provider refused with another status than 400, 401 or 429: a chat on a model the key does
+  not reach (404), a used-up balance (402), a region or project the key may not use (403).
+  Such an answer now reads as refused, with the provider's status and its own sentence, in
+  the chat, in "ask the AI" and in the connection test, as an Anthropic access already said
+  it. An endpoint an organisation typed itself is named with the status alone. A Vertex
+  access says the same for a 404 and a 422, which read as a failed call before.
 
 ### Upgrade notes
 

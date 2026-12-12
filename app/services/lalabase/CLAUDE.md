@@ -1,4 +1,4 @@
-# Map: app/services/lalabase (as of 2026-12-10)
+# Map: app/services/lalabase (as of 2026-12-12)
 
 AI/RAG domain (product name “Lalabase”): everything related to LLM calls, embeddings and
 codebase understanding.
@@ -368,9 +368,9 @@ Important:
    the partial text. If no text arrived before the limit, OpenAI, Vertex and Anthropic raise
    `Provider::TruncatedError` (a subclass of `Provider::Error`, with the result including
    usage); `BaseLlmService` records the usage and likewise reports `truncated`. If the
-   provider rejects the request (400, for example a model with an output limit below the
-   analysis's 8,000 tokens or a context window that is too small), OpenAI, Vertex and
-   Anthropic raise `Provider::RequestRefusedError`; `BaseLlmService` reports `request_refused`
+   provider rejects the request (a 4xx, point 11: for example a model with an output limit
+   below the analysis's 8,000 tokens or a context window that is too small), OpenAI, Vertex
+   and Anthropic raise `Provider::RequestRefusedError`; `BaseLlmService` reports `request_refused`
    or, for own access, `request_refused_own_access`, never “try again later”. ⚠️ The assistant
    (`Tools::Runner`) and participant detection do not yet evaluate `'length'`.
 8. **Tools go to a GPT-6 model with `reasoning_effort: none`** (2026-11-29). On Chat Completions
@@ -409,3 +409,24 @@ Important:
    key is the organisation's own, and "Speichern und prüfen" asks with that model), and drops
    the model when the provider changes and the write names none. ⚠️ A request or browser spec
    never asks a provider: `spec/support/ai_model_listing.rb` (`stub_ai_model_list`).
+11. **The HTTP status of an answer has one table** (2026-12-12): `Provider::HTTP_STATUS_ERRORS`,
+   read through `Provider#http_status_error` by every provider that reads a status itself.
+   A 4xx is a refusal (`RequestRefusedError`: a model the key does not reach, a used-up
+   balance, a parameter the model does not take), except 401 (`AuthError`), 429
+   (`RateLimitError`) and the two the vendors' own clients ask again, 408 and 409 (`Error`);
+   everything else, the 5xx above all, is `Error`. The OpenAI family reads the status from
+   the errors of its HTTP client in ONE place, `OpenAiProvider#with_mapped_errors`, which
+   stands around every call of the client (chat, stream, embeddings, model list); Vertex
+   reads its raw answers and keeps one difference as an override, a 403 is its key
+   (`#http_error_class`). Anthropic maps the classes its SDK raises (`#mapped_error`) and
+   still lets a 409 pass. Until then the OpenAI family knew 400, 401 and 429, in six rescues
+   with two lists, and a chat on a model the key may not use (404) read "an unexpected error".
+   ⚠️ The message of such an error reaches pages (`flash.posts.ai_error` prints it, the
+   connection check quotes it): "<provider> HTTP <status>: <the provider's sentence>", no key
+   and no address, and for an endpoint a customer typed (`Provider#customer_endpoint?`) the
+   status alone. ⚠️ A failure without an answer (a timeout, a refused connection, an address
+   that is not public) is no status and stays the HTTP client's error in the OpenAI family:
+   `CustomerDescriptionGenerator` and its job ask again by that class. Guards:
+   `provider_spec.rb` (one example per status), `open_ai_provider_http_errors_spec.rb` (every
+   call through the real client with every status; `spec/support/llm_http_statuses.rb`
+   replaces the socket alone), "HTTP error mapping" in `google_vertex_provider_spec.rb`.

@@ -67,13 +67,18 @@ module Lalabase
           I18n.t('views.organisations.indexing.errors.insufficient_scope')
         when Lalabase::Github::Client::NotFoundError
           I18n.t('views.organisations.indexing.errors.repo_not_found')
-        # The state of the organisation itself, no word of a provider: the sentences
-        # the chat says, which tell a member whom to ask. Both are Provider::Error,
-        # so they stand before the sentence for readers in #index_error_message.
+        # The state of the organisation itself, no word of a provider: a sentence
+        # that tells a member whom to ask. All three are Provider::Error, so they
+        # stand before the sentence for readers in #index_error_message.
         when Lalabase::Llm::QuotaExceededError
           I18n.t('shared.ai.quota_exhausted_member_hint')
+        when Lalabase::Llm::Factory::MissingCredentialError
+          I18n.t('views.organisations.indexing.errors.ai_access_missing')
+        # AI switched off under a running job, after the gate at its start: the text
+        # of the gate (#ai_enabled_or_settle_index!), so switching the AI on brings
+        # the index back (Embeddings::ActivationBackfill.revivable_index?).
         when Lalabase::Llm::AiDisabledError
-          I18n.t('shared.ai.disabled_member_hint')
+          AI_DISABLED_ERROR_MESSAGE
         end
       end
 

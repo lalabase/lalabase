@@ -349,9 +349,9 @@ RSpec.describe ProjectIndexerJob, type: :job do
   describe 'a state of the organisation that stops the AI' do
     {
       Lalabase::Llm::QuotaExceededError => 'shared.ai.quota_exhausted_member_hint',
-      Lalabase::Llm::AiDisabledError => 'shared.ai.disabled_member_hint'
+      Lalabase::Llm::Factory::MissingCredentialError => 'views.organisations.indexing.errors.ai_access_missing'
     }.each do |klass, key|
-      it "says the sentence of the chat for #{klass.name.demodulize}" do
+      it "says a sentence that tells whom to ask for #{klass.name.demodulize}" do
         stub_external!
         allow(embed_provider).to receive(:embed).and_raise(klass, "internal words about #{organisation.id}")
 
@@ -362,6 +362,32 @@ RSpec.describe ProjectIndexerJob, type: :job do
         expect(repository.reload.project_index).to have_attributes(status: 'failed', error_message: shown)
         expect(ProjectIndexRun.where(project_repository: repository).pluck(:error_message)).to eq([shown])
       end
+    end
+
+    it 'names both languages of the sentence for an access that is missing' do
+      sentences = %i[de en].map { |locale| I18n.t('views.organisations.indexing.errors.ai_access_missing', locale: locale) }
+
+      expect(sentences).to all(be_present)
+      expect(sentences).to all(satisfy { |sentence| !sentence.match?(/translation missing/i) })
+      expect(sentences.uniq.size).to eq(2)
+    end
+
+    # AI switched off while the job ran (after the gate at its start): the index ends
+    # as the gate ends it, with the marker, so switching the AI on brings it back.
+    # A sentence of its own stayed on the index after that, and was no longer true.
+    it 'ends an index like the gate when the AI was switched off under the job' do
+      stub_external!
+      allow(embed_provider).to receive(:embed)
+        .and_raise(Lalabase::Llm::AiDisabledError, "internal words about #{organisation.id}")
+
+      expect { described_class.new.perform(repository) }.to raise_error(Lalabase::Llm::AiDisabledError)
+
+      index = repository.reload.project_index
+      expect(index).to have_attributes(status: 'failed',
+                                       error_message: 'AI features are not enabled for this organisation')
+      expect(Embeddings::ActivationBackfill.revivable_index?(index)).to be(true)
+      expect(ProjectIndexRun.where(project_repository: repository).pluck(:error_message))
+        .to eq(['AI features are not enabled for this organisation'])
     end
   end
 

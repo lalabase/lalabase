@@ -441,10 +441,14 @@ RSpec.describe Lalabase::Llm::AnthropicProvider do
         allow(fake_messages).to receive(:stream).and_raise(answer_of(402))
         allow(fake_client).to receive(:models).and_raise(answer_of(409))
 
-        expect { provider.stream_chat(messages: messages) { |_| nil } }
-          .to raise_error(Lalabase::Llm::Provider::RequestRefusedError) { |error| expect(error.http_status).to eq(402) }
-        expect { provider.chat_models }
-          .to raise_error(Lalabase::Llm::Provider::Error) { |error| expect(error.http_status).to eq(409) }
+        expect { provider.stream_chat(messages: messages) { |_| nil } }.to raise_error do |error|
+          expect(error.class).to eq(Lalabase::Llm::Provider::RequestRefusedError)
+          expect(error.http_status).to eq(402)
+        end
+        expect { provider.chat_models }.to raise_error do |error|
+          expect(error.class).to eq(Lalabase::Llm::Provider::Error)
+          expect(error.http_status).to eq(409)
+        end
       end
     end
 

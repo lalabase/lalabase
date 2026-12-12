@@ -60,6 +60,57 @@ RSpec.describe 'Project repository index runs', type: :request do
     expect(response.body).to include('clone failed')
   end
 
+  # The cell cuts a long technical text. A sentence of our own ends with what the
+  # reader can do, so it stands whole: until 2026-12-12 the cut was 120 characters,
+  # and the sentence about a used-up quota ended in the middle of its advice.
+  describe 'the text of a failed run' do
+    def failed_run_with(message)
+      ActsAsTenant.with_tenant(organisation) do
+        create(:project_index_run, project_repository: repository, organisation: organisation,
+                                   trigger: 'push', status: 'failed', error_message: message)
+      end
+    end
+
+    sentences = {
+      'shared.ai.quota_exhausted_member_hint' => {},
+      'views.organisations.indexing.errors.ai_access_missing' => {},
+      'views.organisations.indexing.errors.auth_failed' => {},
+      'views.organisations.indexing.errors.insufficient_scope' => {},
+      'views.organisations.indexing.errors.repo_not_found' => {},
+      'services.llm.error_for_readers.answered' => { status: 503 },
+      'services.llm.error_for_readers.failed' => {}
+    }
+
+    %i[de en].each do |locale|
+      sentences.each do |key, values|
+        it "shows the sentence #{key} whole (#{locale})" do
+          sentence = I18n.t(key, locale: locale, **values)
+          expect(sentence).not_to match(/translation missing/i)
+          failed_run_with(sentence)
+
+          get runs_path
+
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include(">#{ERB::Util.html_escape(sentence)}</span>")
+        end
+      end
+    end
+
+    it 'cuts a long technical text and keeps the whole of it in the title of the cell' do
+      text = "Git::Error: #{'clone failed at step ' * 40}the end of the text"
+      failed_run_with(text)
+
+      get runs_path
+
+      cell = Nokogiri::HTML(response.body).at_css('span.text-red-700[title]')
+      expect(cell).to be_present
+      expect(cell['title']).to eq(text)
+      expect(cell.text.strip.length).to be < text.length
+      expect(cell.text).to start_with('Git::Error: clone failed at step')
+      expect(cell.text).not_to include('the end of the text')
+    end
+  end
+
   it 'renders an incremental run with the incremental scope summary (not the full one)' do
     ActsAsTenant.with_tenant(organisation) do
       create(:project_index_run, project_repository: repository, organisation: organisation,

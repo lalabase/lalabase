@@ -443,8 +443,9 @@ Important:
    the id of a credential. So a provider hands on no error of its vendor's client for an
    answer. A new column that a page shows asks it before it stores a message, and says a
    sentence of its own first where the reader can act: the index does for a quota that is
-   used up and for AI that is switched off (`#friendly_index_error`, the sentences of the
-   chat). A caller that logs no words, because
+   used up, for an access that is not set up and for AI that was switched off under the job
+   (`#friendly_index_error`; the last is the marker of the gate, so switching the AI on
+   brings the index back). A caller that logs no words, because
    they can repeat the request, logs `Provider.error_kind(error)`: the class and the status
    the error carries (`Error#http_status`). The vendor client's own error log is off
    (`config/initializers/open_ai.rb`): it wrote every error answer to standard output, whole.

@@ -81,11 +81,15 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - The status of a repository index, the history of its runs and the mail about a failed
   index say the same sentence where the AI provider failed. They quoted the error before,
   for a Vertex access with Google's own answer. Where the failure came without an answer
-  of the provider (a rejected service account, a credential that is not set up), all of
-  these places say that the request to the AI failed and that the server's log says why.
-  Where the AI quota of the organisation is used up or its AI is switched off, the status
-  of a repository index says so in the words of the chat; it showed the name of an error
-  class before.
+  of the provider (a rejected service account, at a note or a meeting also a credential
+  that is not set up), these places say that the request to the AI failed and that the
+  server's log says why. The status of a repository index names three states of the
+  organisation itself, where it showed the name of an error class before: a used-up AI
+  quota in the words of the chat, an AI access that is not set up with whom to ask, and
+  AI that was switched off while the index ran with the text an index gets when AI is off
+  at its start, so the index runs again once the AI is switched on. The history of the
+  runs shows such a sentence whole (it cut every text after 120 characters) and keeps the
+  whole of a longer technical text as the tooltip of its cell.
 - An Anthropic access said "an unexpected error" for the answers 402, 408, 409 and 413 of
   the provider, and the status of a repository index quoted Anthropic's answer for them.
   A 402 and a 413 read as refused now, a 408 and a 409 as a failed call that can be tried

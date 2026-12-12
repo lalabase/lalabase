@@ -28,6 +28,10 @@ RSpec.describe 'Project details — collapsed description field', type: :request
     get details_organisation_project_path(organisation, project)
     expect(response.body).to include(add_description_label)
     expect(response.body).to include('data-controller="collapse"')
+    # The field the link opens takes the cursor (collapse_controller#show).
+    expect(response.parsed_body.at_css(
+             '[data-controller="collapse"] [data-collapse-target="content"] textarea[data-collapse-target="focus"]'
+           )).to be_present
   end
 
   it 'renders an existing description expanded, without the disclosure trigger' do

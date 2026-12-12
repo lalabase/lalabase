@@ -6,7 +6,7 @@
 <%# re-render the surface in place. Escape closes only an unchanged form %>
 <%# (neo_writing_surface_controller). %>
 <%# Locals: ticket, project, source ('index_page' | 'dashboard'); chosen: after a failed save, %>
-<%# the assignees and the tags the form was sent with (TicketsController#keep_failed_form). %>
+<%# the assignees, the tags and the files to remove the form was sent with (TicketsController#keep_failed_form). %>
 <% source = local_assigns[:source] || 'index_page' %>
 <% editing = ticket.persisted? %>
 <% chosen = local_assigns[:chosen] || {} %>
@@ -100,7 +100,7 @@
                   <li>
                     <span class="truncate"><%= doc.ticket_document_file.filename %></span>
                     <label class="writing-surface__remove">
-                      <%= check_box_tag "ticket[remove_document_ids][]", doc.id, false %>
+                      <%= check_box_tag "ticket[remove_document_ids][]", doc.id, chosen[:remove_document_ids]&.include?(doc.id) %>
                       <%= t('views.organisations.tickets.writing_surface.remove_attachment') %>
                     </label>
                   </li>

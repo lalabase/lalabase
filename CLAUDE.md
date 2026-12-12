@@ -1361,8 +1361,8 @@ and the rest). Three layers ask it, each at its own point:
   after its own commit (`TicketDocumentSync`, a transaction of its own), so they are checked before
   the ticket is written. A file its model refuses after that answers `:files_not_saved`, "ticket
   saved, but not its files", so nobody creates the ticket a second time; the assignees are synced
-  before the files, so nothing else is missing. A failed save draws the form with the assignees and
-  the tags it was sent with (`TicketsController#keep_failed_form`). ⚠️ A refusal never assigns
+  before the files, so nothing else is missing. A failed save draws the form with the assignees,
+  the tags and the files to remove it was sent with (`TicketsController#keep_failed_form`). ⚠️ A refusal never assigns
   `tag_list` to a stored ticket: `Taggable#tag_list=` writes at once. ⚠️ As before the limits,
   Active Storage copies a file only after the commit. A storage that takes no bytes is an unexpected
   error then: the ticket or the comment stays, with a file row that has no file, the ticket's form

@@ -979,10 +979,10 @@ class Organisations::TicketsController < Organisations::BaseController
   # errors; a failure the actor raised (a refused file, files not saved after the ticket)
   # carries its text in the result instead. Until then the surface came back without a
   # word, and an update answered as saved. An unexpected error gets a general text: its
-  # own is an exception's message. The tags and the assignees are no attributes of the
-  # ticket, so the form draws the chosen ones from here.
+  # own is an exception's message. The tags, the assignees and the files to remove are no
+  # attributes of the ticket, so the form draws the chosen ones from here.
   def keep_failed_form(result)
-    @chosen = { assignee_ids: ticket_params[:assignee_ids], tag_list: ticket_params[:tag_list] }
+    @chosen = ticket_params.slice(:assignee_ids, :tag_list, :remove_document_ids)
     return if @ticket.errors.any?
 
     messages = result.code == :internal_error ? [t('flash.tickets.save_error')] : result.errors

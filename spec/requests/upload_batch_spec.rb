@@ -48,9 +48,12 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
     yield written
   end
 
+  def surface
+    Nokogiri::HTML.fragment(Nokogiri::HTML.fragment(response.body).at_css('turbo-stream template').inner_html)
+  end
+
   # What the form of the answer has chosen: the tags as typed, the assignees as ids.
   def chosen_in_surface
-    surface = Nokogiri::HTML.fragment(Nokogiri::HTML.fragment(response.body).at_css('turbo-stream template').inner_html)
     { tags: surface.at_css('[name="ticket[tag_list]"]')['value'],
       assignees: surface.css('[name="ticket[assignee_ids][]"] option[selected]').pluck('value').compact_blank }
   end
@@ -121,6 +124,22 @@ RSpec.describe 'Files of one request', :ci_guard, type: :request do
       expect(Tag.where(name: 'neu')).to be_empty
       expect(ticket.ticket_assignments.reload).to be_empty
       expect(chosen_in_surface).to eq(tags: 'neu', assignees: [user.id])
+    end
+
+    it 'keeps the files ticked for removal ticked, and stored' do
+      kept = create(:ticket_document, ticket: ticket, organisation: organisation)
+      marked = create(:ticket_document, ticket: ticket, organisation: organisation)
+
+      per_file do
+        patch organisation_project_ticket_path(organisation, project, ticket),
+              params: { ticket: { title: 'Fall', remove_document_ids: [marked.id],
+                                  ticket_document_files: uploads(max[:ticket] + 1) } }, headers: turbo
+      end
+
+      boxes = surface.css('[name="ticket[remove_document_ids][]"]')
+      expect(boxes.pluck('value')).to contain_exactly(kept.id, marked.id)
+      expect(boxes.select { |box| box['checked'] }.pluck('value')).to eq([marked.id])
+      expect(TicketDocument.where(id: marked.id)).to exist
     end
 
     it 'draws the form of a new ticket with the tags and the assignees that were chosen' do

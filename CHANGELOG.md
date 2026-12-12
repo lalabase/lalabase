@@ -106,7 +106,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   `LALABASE_CONVERSATIONS` is no longer read and can go from the environment; the column
   "Messages" with its toggle in the admin list of organisations is gone. The first hourly run
   of `conversation_alone_sweep` after the update may send a mail to people who are alone in a
-  conversation of an organisation where conversations were off until now. The column
+  conversation of an organisation where conversations were off until now. In those
+  organisations members whose role takes a seat can now invite an address into a
+  conversation as a guest (a new membership with the guest role, which takes no seat), and a
+  draft or a message can be translated by the organisation's AI where AI is set up. The column
   `organisations.conversations_enabled` is no longer read and stays in the database until a
   later release removes it.
 

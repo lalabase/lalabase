@@ -70,6 +70,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   organisation, and `listed_elsewhere=exclude` on `GET /api/v1/notifications` leaves out
   the rows about a conversation in every organisation. API version 1.27.1 (#436).
 
+- The app seats page of a billing account says what a seat unlocks in the mobile app:
+  recording, and writing in tickets. Notifications, messages and reading tickets work
+  without a seat.
+
 ### Fixed
 
 - The editor of the overview opened an empty settings section for "Today". It offers the

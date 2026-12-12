@@ -296,6 +296,28 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
       expect(user.reload.preferences['ticket_notifications']).to be_nil
     end
 
+    # A section without a box is no save of the section: taken for one, it would
+    # switch off all four (a switch left out is off).
+    it 'ignores an empty ticket section, and writes nothing' do
+      user.update!(preferences: { 'ticket_notifications' => { 'on_comment' => true } })
+
+      patch preferences_organisation_notifications_path(organisation), params: { ticket_notifications: {} },
+                                                                       headers: { 'Accept' => 'application/json' },
+                                                                       as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq('success' => true, 'errors' => [])
+      expect(user.reload.preferences['ticket_notifications']).to eq('on_comment' => true)
+    end
+
+    it 'ignores a ticket section that is a list, and writes nothing' do
+      json_patch(ticket_notifications: ['1'])
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq('success' => true, 'errors' => [])
+      expect(user.reload.preferences['ticket_notifications']).to be_nil
+    end
+
     it 'stores a section of the table of events and leaves the others alone' do
       NotificationPreference.create!(user: user, organisation: organisation, event_type: 'system_message',
                                      channel: 'email', enabled: true, frequency: 'immediate')

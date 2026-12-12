@@ -76,8 +76,7 @@ class User < ApplicationRecord
     # foreign preference slots survive. Persists via save! (raises on an
     # invalid user) — bit-identical to the legacy writer on User.
     def update(settings)
-      current = user.preferences[PREF_KEY] || {}
-      store.set!(PREF_KEY, current.merge(settings))
+      store.set!(PREF_KEY, ticket_slot.merge(settings))
     end
 
     # The write of the settings form: every switch, on for the value of a ticked
@@ -170,7 +169,16 @@ class User < ApplicationRecord
 
     # Raw toggle value from the slot (nil when unset).
     def setting(key)
-      user.preferences.dig(PREF_KEY, key)
+      ticket_slot[key]
+    end
+
+    # The slot as a hash, whatever stands there. The column is free JSON: a
+    # word, a number or a list in the slot is read as no setting (every switch
+    # on) and written over by the next save, instead of raising on every page
+    # that shows the switches and in every delivery.
+    def ticket_slot
+      slot = user.preferences[PREF_KEY]
+      slot.is_a?(Hash) ? slot : {}
     end
   end
 end

@@ -132,19 +132,37 @@ module Notifications
       channels.to_a
     end
 
-    # Loads existing preferences in a single query (prevents N+1).
+    # Loads existing preferences in a single query (prevents N+1), one row per
+    # event and channel (#one_row_each).
     def preload_existing_preferences(events, channels)
       return {} if events.empty? || channels.empty?
 
-      @user.notification_preferences
-           .where(
-             organisation: @organisation,
-             event_type: events,
-             channel: channels,
-             scope_type: nil,
-             scope_id: nil
-           )
-           .index_by { |pref| [pref.event_type, pref.channel] }
+      one_row_each(
+        @user.notification_preferences.where(
+          organisation: @organisation,
+          event_type: events,
+          channel: channels,
+          scope_type: nil,
+          scope_id: nil
+        )
+      )
+    end
+
+    # Two rows can stand for one event and channel: the unique index takes a NULL
+    # for distinct, so two saves of one moment each insert a row (and no
+    # RecordNotUnique tells #save_with_retry). The save keeps the one the readers
+    # decide by, NotificationPreference.written_last, and removes the others, in
+    # the transaction of the save. The model refuses to change a row while its
+    # twin stands (its uniqueness validation): until 2026-12-12 such a setting
+    # could not be changed any more, or the save changed nothing and said "saved".
+    # Only rows of this organisation without an item are read here, so a row for
+    # every organisation and a row of an item are never touched.
+    def one_row_each(rows)
+      rows.group_by { |pref| [pref.event_type, pref.channel] }.transform_values do |twins|
+        kept = NotificationPreference.written_last(twins)
+        (twins - [kept]).each(&:destroy!)
+        kept
+      end
     end
 
     def build_preference_data(event_type, channel, existing_preferences)

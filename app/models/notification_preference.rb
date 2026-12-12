@@ -107,7 +107,8 @@ class NotificationPreference < ApplicationRecord
     # THE ONE OWNER OF THAT ORDER. `rows` are the rows of ONE person, event and
     # channel, found by the caller its own way; the answer is the first of them
     # in the order, or nil when none stands in the way of the item (the caller
-    # then takes .create_default_for). Three readers go by it:
+    # then takes .create_default_for). Several rows on one level: .written_last.
+    # Three readers go by it:
     #
     #   .resolve_for                   one event for one person, one query
     #   FanoutService#resolve_preference_from_batch
@@ -129,10 +130,22 @@ class NotificationPreference < ApplicationRecord
       levels << ->(row) { row.global_preference? }
 
       levels.each do |level|
-        found = rows.find(&level)
+        found = written_last(rows.select(&level))
         return found if found
       end
       nil
+    end
+
+    # Which of several rows on ONE level counts: the one written last. The
+    # unique index takes a NULL for distinct, so two rows without an item can
+    # stand for one person, event and channel (two saves in the same moment each
+    # insert one). The readers decide by this row and the write of the settings
+    # changes this row (Notifications::UpdatePreferencesService), so the page
+    # shows what is delivered and a save changes what the page shows. Until
+    # 2026-12-12 the readers took whichever row the database handed out first
+    # and the write the last. The id only settles two rows of one instant.
+    def written_last(rows)
+      rows.max_by { |row| [row.updated_at.to_f, row.id.to_s] }
     end
 
     # The row that decides one event for one person on one channel, or a default

@@ -280,6 +280,34 @@ RSpec.describe User::NotificationSettings, type: :model do
   # Until 2026-12-12 the four names stood here, twice in the controller of the
   # settings and once in the admin's; a fifth switch had to be added in four
   # places, and a place that forgot it drew or wrote one switch fewer.
+  # No writer of the application stores such a slot (#update always writes a
+  # hash), but the column is free JSON: a word or a false there must not turn
+  # the settings page, the admin's view of the person and a delivery into an error.
+  describe 'a slot that is no hash' do
+    ['on', false, 1, ['on_comment']].each do |slot|
+      it "reads every switch as on for #{slot.inspect}" do
+        user = create(:user, preferences: { 'ticket_notifications' => slot })
+        settings = user.notification_settings
+
+        expect(settings.ticket_switches.values).to all(be(true))
+        expect(settings.ticket_notification_enabled_for?('ticket_commented')).to be(true)
+        expect(settings.ticket_auto_follow_created?).to be(true)
+      end
+
+      it "writes the switches over #{slot.inspect}" do
+        user = create(:user, preferences: { 'ticket_notifications' => slot, 'theme' => 'dark' })
+
+        user.notification_settings.update_ticket_switches('on_comment' => '1')
+
+        expect(user.reload.preferences).to eq(
+          'theme' => 'dark',
+          'ticket_notifications' => { 'on_status_change' => false, 'on_priority_change' => false,
+                                      'on_comment' => true, 'auto_follow_created' => false }
+        )
+      end
+    end
+  end
+
   describe 'the list of the switches' do
     # Written out, not read from the constant: a switch that leaves the list
     # reddens this instead of taking its examples along.

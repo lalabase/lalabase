@@ -32,15 +32,17 @@ RSpec.describe NotificationPreference, 'the order in which a row decides', type:
                               frequency: 'immediate' }.merge(attributes))
   end
 
-  # One row per level, written from the weakest to the strongest so that no
-  # reader can pass by taking the newest or the oldest row.
+  # One row per level, written in the order the levels are named: an example
+  # runs once with the row that decides written first and once with it written
+  # last, so no reader passes by taking the oldest or the newest row.
   def rows_of(levels)
-    {
+    writers = {
       global: -> { row },
       organisation: -> { row(organisation: organisation) },
       project: -> { row(scope_type: 'Project', scope_id: project.id) },
       item: -> { row(scope_type: 'Document', scope_id: document.id) }
-    }.slice(*levels).transform_values(&:call)
+    }
+    levels.index_with { |level| writers.fetch(level).call }
   end
 
   def fanout_for(trackable)
@@ -66,18 +68,21 @@ RSpec.describe NotificationPreference, 'the order in which a row decides', type:
 
   (0..order.size).flat_map { |count| order.combination(count).to_a }.each do |levels|
     winner = order.find { |level| levels.include?(level) }
+    writings = levels.size > 1 ? { 'written first' => levels, 'written last' => levels.reverse } : { nil => levels }
 
-    it "lets #{winner || 'the default'} decide among #{levels.presence&.join(', ') || 'no rows'}" do
-      rows = rows_of(levels)
-      found = answers
+    writings.each do |written, in_order|
+      it "lets #{winner || 'the default'} decide among #{levels.presence&.join(', ') || 'no rows'}#{", #{written}" if written}" do
+        rows = rows_of(in_order)
+        found = answers
 
-      if winner
-        expect(found.transform_values(&:id)).to eq(deciding_row: rows.fetch(winner).id, resolve_for: rows.fetch(winner).id,
-                                                   fanout: rows.fetch(winner).id)
-      else
-        expect(found[:deciding_row]).to be_nil
-        expect(found.values_at(:resolve_for, :fanout).map { |one| [one.persisted?, one.should_deliver_now?] })
-          .to eq([[false, true], [false, true]])
+        if winner
+          expect(found.transform_values(&:id)).to eq(deciding_row: rows.fetch(winner).id, resolve_for: rows.fetch(winner).id,
+                                                     fanout: rows.fetch(winner).id)
+        else
+          expect(found[:deciding_row]).to be_nil
+          expect(found.values_at(:resolve_for, :fanout).map { |one| [one.persisted?, one.should_deliver_now?] })
+            .to eq([[false, true], [false, true]])
+        end
       end
     end
   end
@@ -115,6 +120,14 @@ RSpec.describe NotificationPreference, 'the order in which a row decides', type:
       expect(answers.values_at(:resolve_for, :fanout).map(&:persisted?)).to eq([false, false])
     end
 
+    it 'does not take a row that names an id without a kind for a row without an item' do
+      row(organisation: organisation, scope_type: nil, scope_id: document.id, enabled: false)
+      row(scope_type: nil, scope_id: project.id, enabled: false)
+
+      expect(answers[:deciding_row]).to be_nil
+      expect(answers.values_at(:resolve_for, :fanout).map(&:persisted?)).to eq([false, false])
+    end
+
     it 'does not decide by the id alone: a row of another kind that names the same id' do
       row(scope_type: 'Ticket', scope_id: document.id, enabled: false)
       row(scope_type: 'Document', scope_id: project.id, enabled: false)
@@ -147,6 +160,102 @@ RSpec.describe NotificationPreference, 'the order in which a row decides', type:
       ActsAsTenant.current_tenant = nil
       expect(described_class.resolve_for(user: user, event_type: event_type, channel: channel, scope: document))
         .to eq(organisation_row)
+    end
+  end
+
+  # Not every item stands in a project, and one that did can name a project
+  # that is gone. A stand-in, because every model that notifies has a project.
+  describe 'an item without a project' do
+    let(:memo_class) { stub_const('Memo', Struct.new(:id, :project, :project_id, :organisation)) }
+
+    it 'skips the level of the project: a row that names the kind Project without an id does not decide' do
+      memo = memo_class.new(SecureRandom.uuid, nil, nil, organisation)
+      row(scope_type: 'Project', scope_id: nil, enabled: false)
+      organisation_row = row(organisation: organisation)
+
+      expect(answers(trackable: memo).transform_values(&:id).values.uniq).to eq([organisation_row.id])
+    end
+
+    it 'skips the level when the project it names is gone, whatever row still names that id' do
+      memo = memo_class.new(SecureRandom.uuid, nil, project.id, organisation)
+      row(scope_type: 'Project', scope_id: project.id, enabled: false)
+      organisation_row = row(organisation: organisation)
+
+      expect(answers(trackable: memo).transform_values(&:id).values.uniq).to eq([organisation_row.id])
+    end
+
+    it 'is decided by its own row first' do
+      memo = memo_class.new(SecureRandom.uuid, nil, nil, organisation)
+      row(organisation: organisation, enabled: false)
+      own = row(scope_type: 'Memo', scope_id: memo.id)
+
+      expect(answers(trackable: memo).transform_values(&:id).values.uniq).to eq([own.id])
+    end
+
+    # An item that knows organisations and has none is asked, and its answer
+    # stands: the organisation of the request is not put in its place.
+    it 'takes no organisation of the request for an item that has none' do
+      memo = memo_class.new(SecureRandom.uuid, nil, nil, nil)
+      row(organisation: organisation, enabled: false)
+      global = row
+
+      expect(described_class.resolve_for(user: user, event_type: event_type, channel: channel, scope: memo))
+        .to eq(global)
+    end
+  end
+
+  # The unique index takes a NULL for distinct, so two rows without an item can
+  # stand on one level: two saves in the same moment each insert one. Which of
+  # them decides is one rule for every reader, the one written last, so the
+  # settings show the row that delivers.
+  describe 'two rows on one level' do
+    def twins(*rows)
+      stored = rows.map do |one|
+        { user_id: user.id, organisation_id: organisation.id, event_type: event_type, channel: channel,
+          scope_type: nil, scope_id: nil, frequency: one[:enabled] ? 'immediate' : 'never',
+          created_at: 1.day.ago }.merge(one)
+      end
+      described_class.insert_all(stored, returning: %w[id]).rows.flatten
+    end
+
+    def shown
+      described_class.delivered_without_scope(user: user, organisation: organisation, event_types: [event_type],
+                                              channels: [channel]).dig(event_type, channel)
+    end
+
+    it 'lets the one written last decide for every reader, stored first' do
+      newer, = twins({ enabled: false, updated_at: 1.minute.ago }, { enabled: true, updated_at: 1.hour.ago })
+
+      expect(answers.transform_values(&:id).values.uniq).to eq([newer])
+      expect(shown).to be(false)
+    end
+
+    it 'lets the one written last decide for every reader, stored last' do
+      _, newer = twins({ enabled: true, updated_at: 1.hour.ago }, { enabled: false, updated_at: 1.minute.ago })
+
+      expect(answers.transform_values(&:id).values.uniq).to eq([newer])
+      expect(shown).to be(false)
+    end
+
+    # Two rows of one instant: still one answer for every reader, whichever of
+    # them the database hands out first.
+    { 'stored first' => :itself, 'stored last' => :reverse }.each do |stored, order|
+      it "gives one answer for two rows of the same instant, the one that counts #{stored}" do
+        at = 1.minute.ago
+        high = 'ffffffff-ffff-4fff-bfff-ffffffffffff'
+        low = '00000000-0000-4000-8000-000000000001'
+        twins(*[high, low].public_send(order).map { |id| { id: id, enabled: id == high, updated_at: at } })
+
+        expect(answers.transform_values(&:id).values.uniq).to eq([high])
+        expect(shown).to be(true)
+      end
+    end
+
+    it 'still lets a stronger level decide, however old its row is' do
+      twins({ enabled: false, updated_at: 1.minute.ago }, { enabled: false, updated_at: 2.minutes.ago })
+      item = row(scope_type: 'Document', scope_id: document.id, updated_at: 1.year.ago)
+
+      expect(answers.transform_values(&:id).values.uniq).to eq([item.id])
     end
   end
 

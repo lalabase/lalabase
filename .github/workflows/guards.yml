@@ -682,6 +682,7 @@ jobs:
           spec/models/notification_bulk_transition_spec.rb
           spec/models/notification_unread_signals_spec.rb
           spec/models/notification_preference_order_spec.rb
+          spec/services/notifications/update_preferences_service_spec.rb
           spec/jobs/notifications/unread_signals_job_spec.rb
           spec/models/user_activity_spec.rb
           spec/models/concerns/ticket_update_tracking_spec.rb

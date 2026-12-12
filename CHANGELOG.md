@@ -62,6 +62,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Fixed
 
+- A notification setting that was saved twice in the same moment (two tabs, a second click)
+  left two rows for one event and channel. The settings page could then show another answer
+  than the one a notification was delivered by, and a later save of that setting was refused
+  ("already exists") or changed nothing and said "saved". Every reader goes by the row
+  written last now, and a save keeps that row and removes the other.
 - The editor of the overview opened an empty settings section for "Today". It offers the
   length of the list now, named "Entries per group": the number cuts each group of the
   widget.

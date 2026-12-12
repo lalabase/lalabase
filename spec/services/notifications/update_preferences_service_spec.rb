@@ -652,4 +652,115 @@ RSpec.describe Notifications::UpdatePreferencesService, type: :service do
       end
     end
   end
+
+  # The unique index takes a NULL for distinct, so two rows of the organisation can
+  # stand for one event and channel (two saves in the same moment). The readers go
+  # by the one written last (NotificationPreference.written_last). A save keeps
+  # that one, changes it and removes the other: the model refuses to change a row
+  # while its twin stands, so before, the setting could not be changed any more.
+  describe 'two rows on one level' do
+    def shown
+      NotificationPreference.delivered_without_scope(user: user, organisation: organisation, event_types: ['mention'],
+                                                     channels: ['email']).dig('mention', 'email')
+    end
+
+    def twins(*rows)
+      stored = rows.map do |one|
+        { user_id: user.id, organisation_id: organisation.id, event_type: 'mention', channel: 'email',
+          scope_type: nil, scope_id: nil, frequency: one[:enabled] ? 'immediate' : 'never',
+          created_at: 1.day.ago }.merge(one)
+      end
+      NotificationPreference.insert_all(stored, returning: %w[id]).rows.flatten
+    end
+
+    def save(enabled)
+      described_class.call(user: user, organisation: organisation,
+                           preference_params: { 'mention' => { 'email' => { 'enabled' => enabled } } },
+                           submitted_scope: { events: ['mention'], channels: ['email'] })
+    end
+
+    def rows_left
+      NotificationPreference.where(user: user, event_type: 'mention', channel: 'email').pluck(:id)
+    end
+
+    it 'switches off the row the page shows, stored first, and leaves that row alone' do
+      newer, = twins({ enabled: true, updated_at: 1.minute.ago }, { enabled: false, updated_at: 1.hour.ago })
+      expect(shown).to be(true)
+
+      expect(save('0')).to include(success: true)
+
+      expect(shown).to be(false)
+      expect(rows_left).to eq([newer])
+    end
+
+    it 'switches on the row the page shows, stored last, and leaves that row alone' do
+      _, newer = twins({ enabled: true, updated_at: 1.hour.ago }, { enabled: false, updated_at: 1.minute.ago })
+      expect(shown).to be(false)
+
+      expect(save('1')).to include(success: true)
+
+      expect(shown).to be(true)
+      expect(rows_left).to eq([newer])
+    end
+
+    it 'keeps the row written last where the form changes nothing' do
+      newer, = twins({ enabled: false, updated_at: 1.minute.ago }, { enabled: true, updated_at: 1.hour.ago })
+
+      expect(save('0')).to include(success: true, updated_count: 0, created_count: 0)
+
+      expect(rows_left).to eq([newer])
+      expect(shown).to be(false)
+    end
+
+    it 'touches no row of another level, another channel or another person' do
+      twins({ enabled: true, updated_at: 1.minute.ago }, { enabled: false, updated_at: 1.hour.ago })
+      other_person = create(:user)
+      kept = [
+        { organisation_id: nil },
+        { scope_type: 'Project', scope_id: SecureRandom.uuid },
+        { channel: 'in_app' }, { channel: 'in_app' },
+        { event_type: 'ticket_assigned' }, { event_type: 'ticket_assigned' },
+        { user_id: other_person.id }, { user_id: other_person.id }
+      ].map do |one|
+        { user_id: user.id, organisation_id: organisation.id, event_type: 'mention', channel: 'email',
+          scope_type: nil, scope_id: nil, enabled: true, frequency: 'immediate',
+          created_at: 1.day.ago, updated_at: 1.day.ago }.merge(one)
+      end
+      kept_ids = NotificationPreference.insert_all(kept, returning: %w[id]).rows.flatten
+
+      expect(save('0')).to include(success: true)
+
+      expect(NotificationPreference.where(id: kept_ids).count).to eq(kept_ids.size)
+    end
+
+    # One row per event AND channel: the rows of two channels are no twins of
+    # each other, also in a save that covers both.
+    it 'keeps the row of each channel of one event' do
+      rows = %w[in_app email].map do |channel|
+        { user_id: user.id, organisation_id: organisation.id, event_type: 'mention', channel: channel,
+          scope_type: nil, scope_id: nil, enabled: true, frequency: 'immediate',
+          created_at: 1.day.ago, updated_at: channel == 'email' ? 1.minute.ago : 1.hour.ago }
+      end
+      ids = NotificationPreference.insert_all(rows, returning: %w[id]).rows.flatten
+
+      result = described_class.call(
+        user: user, organisation: organisation,
+        preference_params: { 'mention' => { 'in_app' => { 'enabled' => '1' }, 'email' => { 'enabled' => '0' } } },
+        submitted_scope: { events: ['mention'], channels: %w[in_app email] }
+      )
+
+      expect(result).to include(success: true)
+      expect(NotificationPreference.where(id: ids).pluck(:channel, :enabled))
+        .to contain_exactly(['in_app', true], ['email', false])
+    end
+
+    it 'removes nothing when the save fails' do
+      ids = twins({ enabled: true, updated_at: 1.minute.ago }, { enabled: false, updated_at: 1.hour.ago })
+      allow_any_instance_of(NotificationPreference).to receive(:save!).and_raise(ActiveRecord::RecordInvalid)
+
+      expect(save('0')).to include(success: false)
+
+      expect(rows_left).to match_array(ids)
+    end
+  end
 end

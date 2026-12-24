@@ -1,0 +1,109 @@
+# frozen_string_literal: true
+
+# A quote for a single pass. Each physical request starts a new billing
+# block. An estimate never serves as a bound on provider usage.
+# Entry point: quote, units, measure
+module Embeddings
+  class Lifecycle
+    class Tariff
+      REGISTRY = Lalabase::Llm::ActionRegistry
+      INDEXING = REGISTRY::DOCUMENT_INDEXING
+      attr_reader :unit, :basis
+
+      def initialize(credential:, operator:, tokens_per_input:)
+        @credential = credential
+        @unit = operator ? 'micro_eur' : 'credits'
+        @bound = tokens_per_input
+        @rate = credential&.embedding_cost_per_1m_cents
+        return unless @rate.is_a?(Integer) && (@rate.positive? || (@rate.zero? && !credential.included_in_quota?))
+
+        terms = ['request-v1', unit, @rate, credential.included_in_quota?, REGISTRY::ACTIONS.fetch(INDEXING), @bound]
+        @basis = Digest::SHA256.hexdigest(terms.to_json)[0, 32].unpack('A8A4A4A4A12').join('-')
+      end
+
+      def units(tokens)
+        raise Refused, :unpriced unless basis
+
+        return REGISTRY.credits_for(INDEXING, tokens:) if unit == 'credits'
+
+        (tokens * @rate).ceildiv(100)
+      end
+
+      def reservation(count)
+        raise Refused, :unpriced unless basis
+        raise Refused, :unbounded unless @bound
+
+        units(count * @bound)
+      end
+
+      def quote(measurement, limit:)
+        raise Refused, :unpriced unless basis
+        raise Refused, :unbounded unless @bound
+        raise Refused, :unverified if measurement[:incomplete]
+
+        limit ||= measurement.fetch(:upper) if unit == 'credits'
+        raise Refused, :budget unless limit.is_a?(Integer) && limit >= measurement.fetch(:estimate)
+
+        Authority::Price.new(unit, measurement.fetch(:estimate), limit, basis)
+      end
+
+      # A full pass, without credit for any previous vector. For an upper
+      # bound use a separate request per input, even when batches are possible.
+      def measure(organisation:, target:, restore: nil)
+        sources = Preflight::Sources.new(organisation:, target:, cuts: StreamingCuts.new)
+        @room = ADAPTERS.include?(target.provider) ? Shipment.room(target) : 1
+        @provider = target.provider
+        @records = @tokens = @estimate = @request_tokens = @bytes = @size = 0
+        @incomplete = false
+        @gaps = Hash.new(0)
+        existing = Vector.where(organisation_id: organisation.id, generation_id: restore).readonly if restore
+        sources.each_batch do |batch|
+          yield batch if block_given?
+          batch.group_by(&:type).each do |type, entries|
+            held = existing&.where(embeddable_type: type, embeddable_id: entries.map(&:id))&.pluck(:embeddable_id, :source_hash).to_h
+            entries.each { |input| count(input) unless input.status == :ready && held[input.id] == input.source_hash }
+          end
+        end
+        flush
+        reasons = sources.findings.keys & Census::UNRESOLVED_FINDINGS
+        @incomplete ||= sources.owners.values.any? { |counts| counts.keys.intersect?(Census::UNRESOLVED) }
+        reasons << :incomplete_sources if @incomplete
+        { records: @records, gaps: @gaps, tokens: @tokens, estimate: basis && @estimate, unit:, upper: (@records * reservation(1) if basis && @bound),
+          incomplete: reasons.any?, reasons: }
+      end
+
+      # While streaming an installation, retain no previous owner's cuts.
+      class StreamingCuts < Preflight::Cuts
+        def of(text)
+          cut(text)
+        end
+
+        def compare(_owner, _expected)
+          yield
+        end
+      end
+
+      private
+
+      def count(input)
+        @incomplete ||= Census::UNRESOLVED.include?(input.status)
+        return unless input.status == :ready
+
+        flush if @type != input.type || @size == @room || (@provider == AiCredential::PROVIDER_OPENAI && @bytes + input.bytes > RequestBatch::OPENAI_BYTES)
+        @type = input.type
+        @gaps[input.type] += 1
+        @records += 1
+        @size += 1
+        @bytes += input.bytes
+        tokens = input.characters.ceildiv(SwitchEstimate::CHARS_PER_TOKEN)
+        @tokens += tokens
+        @request_tokens += tokens
+      end
+
+      def flush
+        @estimate += units(@request_tokens) if basis && @size.positive?
+        @request_tokens = @bytes = @size = 0
+      end
+    end
+  end
+end

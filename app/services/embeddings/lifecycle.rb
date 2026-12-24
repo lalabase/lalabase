@@ -84,7 +84,7 @@ module Embeddings
     def approve(offer:, actor:, disclosure: nil)
       raise Refused, :invalid_offer unless offer.is_a?(Offer) && offer.subject.is_a?(Subject)
 
-      snapshot(write: :shared, package_id: offer.subject.package_id, tier_key: offer.tier_key) do |store|
+      snapshot(write: :shared, ceiling: offer.subject.approver_kind == 'operator', package_id: offer.subject.package_id, tier_key: offer.tier_key) do |store|
         Commands.new(store:).approve(offer:, actor:, disclosure:)
       end
     end
@@ -201,6 +201,50 @@ module Embeddings
       end
     end
 
+    def dispatch!(route, count)
+      @authority.dispatch!(route, count) if @authority.is_a?(Authority::Verified)
+    end
+
+    # Called once per physical response, including paid invalid answers.
+    # A build carries its usage to the atomic settlement. Ordinary work uses
+    # the same usage writer as the standard index, on the access that served it.
+    def received(route, provider, tokens, count)
+      return unless @authority.is_a?(Authority::Verified)
+      return @authority.received(route, tokens) if route.role == :build
+
+      action = route.role == :reader ? Tariff::REGISTRY::SEMANTIC_SEARCH : Tariff::INDEXING
+      org = Organisation.find(@organisation_id)
+      ActsAsTenant.with_tenant(org) do
+        usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model: route.target.model,
+                                                              action:, fragment_count: count)
+        raise Refused, :booking_failed unless usage&.persisted?
+      end
+    end
+
+    # A known answer after a withdrawal still costs money. It confers no
+    # authority to store a vector, resume the attempt or start another one.
+    def finish_request(order, tokens: @authority.tokens)
+      snapshot(write: :shared) do |store|
+        row = store.settleable(order.id)
+        raise Refused, :wrong_batch unless store.verified? && @authority.worker?(Place.for(order))
+        raise Refused, :wrong_batch unless row&.inflight_batch && row.inflight_batch == order.inflight_batch
+
+        Settlement.new(store:, row:).finish(tokens:, actor_id: row.approved_by_id)
+      end
+    end
+
+    def interrupt(place, reason)
+      snapshot(write: :shared) do |store|
+        row = store.pending
+        next unless store.verified? && @authority.worker?(place) && row&.state == 'building' && Place.for(row.receipt) == place
+
+        before = row.receipt
+        cause = %i[budget quota].include?(reason) ? reason.to_s : 'interrupted'
+        row.update!(state: 'paused', reason: cause)
+        store.audit(:pause, row.approved_by_id, before, row.receipt, reason: cause)
+      end
+    end
+
     def current?(route)
       with_transport_access(route)
       true
@@ -232,12 +276,13 @@ module Embeddings
 
     # write: nil, :shared (an ordinary command) or :exclusive (a step that
     # relies on the sources standing still).
-    def snapshot(write: nil, **selection)
+    def snapshot(write: nil, ceiling: false, **selection)
       raise Refused, :transaction_open if ApplicationRecord.connection.transaction_open?
 
       Rails.logger.silence do
         ApplicationRecord.uncached do
           ApplicationRecord.transaction(isolation: write ? :read_committed : :repeatable_read) do
+            Register.lock! if ceiling && @authority.is_a?(Authority::Verified)
             case write
             when nil then ApplicationRecord.connection.execute('SET TRANSACTION READ ONLY')
             when :shared then Barrier.share(@organisation_id)

@@ -47,10 +47,10 @@ module Embeddings
                           history_size: @store.history_size, batch_id: batch, reason: nil)
         row, target = destination(role, batch, outlook:)
         package_id = row.approval.fetch('package_id')
-        @store.check_access!(package_id, target)
+        @store.check_access!(package_id, target, operator: role == :build && row.approver_kind == 'operator')
         permitted = route.with(generation_id: row.target_generation_id, target:, package_id:)
         @store.authority.authorize!(permitted, action: role)
-        @store.check_delivery!(permitted) if outlook
+        @store.check_delivery!(permitted, outlook: true) if outlook
         permitted
       rescue Refused => e
         route.with(reason: e.reason)

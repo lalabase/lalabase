@@ -1,0 +1,85 @@
+# frozen_string_literal: true
+
+# Read one tenant at a time. Never keep source texts or use a legacy vector
+# as a credit against the cost of building the first generation.
+module Embeddings
+  class Lifecycle
+    class Overview
+      def self.call
+        raise Refused, :transaction_open if ApplicationRecord.connection.transaction_open?
+
+        Rails.logger.silence do
+          ApplicationRecord.uncached do
+            organisations = Organisation.order(:id).pluck(:id).filter_map do |id|
+              result = snapshot(id)
+              yield id if block_given?
+              result
+            end
+            totals = organisations.group_by { |row| row.fetch(:payer) }.transform_values { |rows| summarize(rows) }
+            { organisations:, totals:, excludes: %i[retries subsequent_changes unknown_prices missing_sources] }
+          end
+        end
+      end
+
+      def self.snapshot(id)
+        ApplicationRecord.transaction(isolation: :repeatable_read) do
+          ApplicationRecord.connection.execute('SET TRANSACTION READ ONLY')
+          org = Organisation.find_by(id:)
+          next unless org
+
+          ActsAsTenant.with_tenant(org) { new(organisation: org).report }
+        end
+      end
+
+      def self.summarize(rows)
+        estimates = rows.pluck(:estimate).compact
+        upper = rows.pluck(:upper).compact
+        { organisations: rows.size, records: rows.sum { |row| row[:records] }, tokens: rows.sum { |row| row[:tokens] },
+          known_micro_eur: estimates.presence&.sum, unknown_prices: rows.size - estimates.size,
+          known_upper: upper.presence&.sum, unknown_bounds: rows.size - upper.size, incomplete: rows.count { |row| row[:incomplete] } }
+      end
+
+      def initialize(organisation:)
+        @org = organisation
+        @destination = Preflight::Destination.call(organisation:)
+      end
+
+      def report
+        credential = @destination.credential
+        proof = Attestation.new(organisation_id: @org.id, credential_id: credential.id).current if credential
+        inventory = Preflight::Inventory.new(organisation: @org, target: @destination)
+        tariff = Tariff.new(credential:, operator: true, tokens_per_input: proof&.fetch('tokens_per_input'))
+        result = tariff.measure(organisation: @org, target: @destination) { |batch| inventory.compare(batch) }
+        result[:reasons] |= @destination.blockers
+        result[:reasons] |= @destination.uncertainties.excluding(:account_unbound, :endpoint_unverified)
+        result[:reasons] << :unbound if credential && !proof
+        result[:reasons] << :invalid_model if @destination.model && !@destination.report.dig(:configured, :model)
+        result[:reasons] << :own_access if @destination.kind == 'own'
+        result[:reasons] << :unknown_price unless tariff.basis
+        result[:estimate] = result[:upper] = nil unless payer == :operator
+        result.merge(organisation_id: @org.id, ai_enabled: @org.ai_enabled?, semantic: semantic?, payer:,
+                     target: @destination.report[:configured], credential_id: credential&.id, findings: inventory.uncertainties,
+                     coverage: inventory.report.slice(:legacy, :generations))
+      end
+
+      private
+
+      def payer
+        return :disabled unless @org.ai_enabled?
+        return :own if @destination.kind == 'own'
+        return :invalid unless @destination.credential && @destination.report.dig(:configured, :model) && @destination.blockers.empty?
+
+        :operator
+      end
+
+      def semantic?
+        return false unless @org.ai_enabled?
+
+        Lalabase::Llm::Factory.for_embeddings(@org, space: :active)
+        true
+      rescue Lalabase::Llm::Factory::MissingCredentialError, Lalabase::Llm::QuotaExceededError, ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
+        false
+      end
+    end
+  end
+end

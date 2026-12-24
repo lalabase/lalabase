@@ -49,6 +49,7 @@ module Embeddings
         raise Refused, :consumed if @store.history.where.not(id: @store.pending&.id).exists?(id: offer.id)
 
         if @store.pending
+          raise Refused, :consumed if @store.verified? && subject.approver_kind == 'operator'
           # Two looks may name the same order. A replacement after an
           # intervening cancellation is a different confirmation.
           raise Refused, :stale if @store.history_size > offer.history_size + 1
@@ -90,11 +91,14 @@ module Embeddings
         when :settle
           raise Refused, :wrong_batch unless batch_id && row.inflight_batch&.fetch('id') == batch_id
 
+          return Settlement.new(store: @store, row:).finish(tokens: units, actor_id: actor.id, manual: true) if @store.verified?
+
           row.update!(inflight_batch: nil)
         when *FINAL
           verify!(row, order, action)
           action == :ready ? row.update!(state: 'ready') : hand_over!(row)
         end
+        @store.audit(action, actor.id, order, row.receipt, reason: row.reason)
         row.receipt
       end
 
@@ -149,7 +153,7 @@ module Embeddings
       end
 
       def verify!(row, order, action)
-        expected = @authority.inventory(order, action:)
+        expected = @authority.inventory(order, action:, **authority_context)
         Completeness.new(org: @org, order:, target: @store.generation(row), cuts: @cuts).verify!(expected, action:)
       end
 
@@ -169,7 +173,7 @@ module Embeddings
 
       def authorize_command!(row, action, command)
         @store.authorize_actor!(command.actor_kind, command.actor_id)
-        @authority.authorize!(command, action:)
+        @authority.authorize!(command, action:, **authority_context)
         validate_order!(row, action:) unless %i[abort pause settle].include?(action)
       end
 
@@ -194,17 +198,21 @@ module Embeddings
 
       def validate!(subject, action:)
         @store.authorize_actor!(subject.approver_kind, subject.approved_by_id)
-        @store.check_access!(subject.package_id, subject.target)
+        @store.check_access!(subject.package_id, subject.target, operator: subject.approver_kind == 'operator')
         raise Refused, :stale unless @store.target(subject.package_id) == subject.target && @store.tariff(subject.package_id) == subject.tariff
 
         validate_kind!(subject)
-        @authority.authorize!(subject, action:)
-        price = @authority.price(subject, action:)
+        @authority.authorize!(subject, action:, **authority_context)
+        price = @authority.price(subject, action:, **authority_context)
         raise Refused, :unpriced unless price.is_a?(Authority::Price) && Lifecycle.uuid?(price.price_basis) &&
                                         %w[credits micro_eur].include?(price.unit) && amount?(price.estimated_units) &&
                                         amount?(price.limit_units) && price.estimated_units <= price.limit_units
 
         price
+      end
+
+      def authority_context
+        @store.verified? ? { store: @store } : {}
       end
 
       def validate_kind!(subject)
@@ -235,10 +243,12 @@ module Embeddings
 
       def reserve!(row, units)
         raise Refused, :invalid_reservation unless amount?(units) && row.approval.fetch('scope') != 'activate'
-        raise Refused, :budget unless units <= row.limit_units - row.reserved_units
-        raise Refused, :invalid_reservation if units.zero? && row.limit_units.positive?
 
-        marker = { 'id' => SecureRandom.uuid, 'attempt' => row.attempt, 'units' => units, 'reference' => SecureRandom.uuid }
+        units, reference = Settlement.new(store: @store, row:).reserve(units) if @store.verified?
+        raise Refused, :budget unless units <= row.limit_units - row.reserved_units
+        raise Refused, :invalid_reservation if !@store.verified? && units.zero? && row.limit_units.positive?
+
+        marker = { 'id' => SecureRandom.uuid, 'attempt' => row.attempt, 'units' => units, 'reference' => reference || SecureRandom.uuid }
         row.update!(reserved_units: row.reserved_units + units, inflight_batch: marker)
       end
     end

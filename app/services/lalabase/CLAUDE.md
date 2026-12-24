@@ -348,6 +348,10 @@ Important:
      `Lifecycle#embed`). An answer is stored through `Lifecycle#commit`, which resolves
      the route again, alone with the sources.
      Existing callers keep using the space contract below.
+   * For a generation the factory reports usage per physical response before
+     validating vectors, including paid failures. The lifecycle settles a build
+     against its reservation. Ordinary writes and queries use UsageTracking.
+     The standard index retains its existing billing path.
    * **An embedding adapter has no model of its own.** It sends the one it was built with
      (`embedding_model:`) and refuses to send without one, before the token exchange and
      before the request. Who decides the model is the factory: for the standard way

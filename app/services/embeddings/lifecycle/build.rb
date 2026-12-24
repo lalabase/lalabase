@@ -30,6 +30,7 @@ module Embeddings
       def initialize(organisation_id:, authority:, place:, after: nil)
         @organisation_id = organisation_id
         @lifecycle = Lifecycle.new(organisation_id:, authority:)
+        @authority = authority
         @place = place
         @after = after
         @cuts = Preflight::Cuts.new
@@ -43,9 +44,14 @@ module Embeddings
           missing.each { |type, ids| ids.each_slice(Shipment.room(@route.target)) { |slice| fill(type, slice) } }
         end
         @order
+      rescue Refused => e
+        @lifecycle.interrupt(@place, e.reason) if verified?
+        raise
       end
 
       private
+
+      def verified? = @authority.is_a?(Authority::Verified)
 
       def open_route
         decision = @lifecycle.resolve
@@ -98,7 +104,8 @@ module Embeddings
         Claims.hold(names: ids.map { |id| [@route.generation_id, type, id] }, within: @worker) do |claims|
           tries = 0
           while shipment.pack(@route)
-            command(:reserve, units: 0)
+            command(:reserve, units: verified? ? shipment.open.size : 0)
+            @authority.reserved(@order, count: shipment.open.size) if verified?
             break if delivered?(shipment, claims)
             raise Deferred, :drifted if (tries += 1) >= Shipment::ATTEMPTS
           end
@@ -116,7 +123,10 @@ module Embeddings
         @after = position(shipment.last_input)
         true
       rescue Refused => e
-        raise if shipment.sent?
+        if shipment.sent?
+          @lifecycle.finish_request(@order) if verified? && @authority.tokens
+          raise
+        end
 
         give_back
         raise Deferred.new(e.reason), cause: nil if e.reason == :not_sent
@@ -127,6 +137,8 @@ module Embeddings
 
       # Where it may not be settled from here any more, that is left to a command.
       def give_back
+        return @order = @lifecycle.finish_request(@order, tokens: 0) if verified?
+
         Shipment.persist { command(:settle, batch_id: @order.inflight_batch.fetch('id')) }
       rescue Refused
         nil
@@ -134,6 +146,8 @@ module Embeddings
 
       def conclude(store, shipment, reserved)
         shipment.store(store.org, reserved)
+        return Settlement.new(store:, row: store.pending).finish(tokens: @authority.tokens, actor_id: @approver.id) if verified?
+
         Commands.new(store:).execute(:settle, actor: @approver, order: @order, batch_id: reserved.batch_id)
       end
 

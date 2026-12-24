@@ -45,9 +45,21 @@ module Embeddings
         @targets = {}
         @generations = {}
         @authorized = {}
+        @attestations = {}
         @quota = {}
         @served = {}
         @restored = {}
+      end
+
+      def self.pending_receipt(organisation_id)
+        org = Organisation.find_by(id: organisation_id)
+        ActsAsTenant.with_tenant(org) { Transition.find_by(organisation_id:, state: RUNNING)&.receipt } if org
+      end
+
+      def self.unsettled(organisation_id)
+        ActsAsTenant.with_tenant(Organisation.find(organisation_id)) do
+          Transition.where(organisation_id:).where.not(inflight_batch: nil).order(:id).map(&:receipt)
+        end
       end
 
       def generation(row)
@@ -148,21 +160,39 @@ module Embeddings
         @restored[id] ||= history.where.not(superseded_by_id: nil).find_by(id:, state: 'completed')
       end
 
-      def check_access!(package_id, expected)
+      def check_access!(package_id, expected, operator: false)
         raise Refused, :ai_disabled unless org.ai_enabled?
+
+        raise Refused, :own_access if verified? && expected.recipient['kind'] == 'own'
 
         live = target(package_id, retained: expected)
         comparison = expected.compare(live)
         raise Refused, comparison unless comparison == :same
 
         check_model!(package_id, expected)
+        return if verified? && operator
         raise Refused, :quota unless @quota.fetch(package_id) { @quota[package_id] = within_quota?(package_id) }
       end
 
-      # What a transfer is refused for although its way is open: asked in front of
-      # each request, and by a page that says whether one would be answered.
-      def check_delivery!(route)
+      # Memoization ends with this snapshot. No proof survives a command,
+      # a token exchange or a physical request.
+      def attestation(id)
+        @attestations.fetch(id) do
+          @attestations[id] = Attestation.new(organisation_id: org.id, credential_id: id).current
+        end
+      end
+
+      def verified? = authority.is_a?(Authority::Verified)
+
+      def check_delivery!(route, outlook: false)
         raise Refused, :unsupported_adapter unless ADAPTERS.include?(route.target.provider)
+
+        if verified?
+          grant = authority.transport_permission(route, outlook:, store: self)
+          raise Refused, :transport_disabled unless grant == Authority::Permission.new(route, :send)
+
+          return
+        end
 
         credential = package(route.package_id)&.embedding_credential
         raise Refused, :billable if credential && (credential.included_in_quota? || credential.embedding_cost_per_1m_cents != 0)
@@ -215,11 +245,20 @@ module Embeddings
 
       def create_order(offer)
         subject = offer.subject
+        Budget.check!(offer.price.limit_units) if verified? && subject.approver_kind == 'operator'
         target_id = subject.restore_generation_id || Generation.create!(organisation_id: org.id, **subject.target.attributes).id
         approval = subject.to_h.slice(:package_id, :scope, :keep_source).merge(offer.price.to_h.except(:limit_units))
-        history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,
-                        approved_at: Time.current, **subject.to_h.slice(:kind, :approver_kind, :approved_by_id,
-                                                                        :from_activation_id, :restore_activation_id)).receipt
+        order = history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,
+                                approved_at: Time.current, **subject.to_h.slice(:kind, :approver_kind, :approved_by_id,
+                                                                                :from_activation_id, :restore_activation_id)).receipt
+        audit(:approve, subject.approved_by_id, nil, order)
+        order
+      end
+
+      def audit(action, actor_id, expected, actual, **details)
+        return unless verified?
+
+        Register.record(action:, actor_id:, expected:, actual:, organisation_id: org.id, result: :ok, **details)
       end
 
       def history_size

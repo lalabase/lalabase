@@ -821,6 +821,7 @@ module Lalabase
       def embed_generation(lifecycle, route:, input:, &last_check)
         sent = false
         question = lambda do |org|
+          lifecycle.dispatch!(route, Array(input).size)
           last_check&.call(org)
           sent = true
         end
@@ -854,9 +855,18 @@ module Lalabase
       private_class_method :generation_inputs
 
       def generation_answer(lifecycle, route, input, &)
-        generation_request(generation_client(lifecycle, route, &), route, input)
-      rescue RotatedBeforeSend
-        generation_request(generation_client(lifecycle, route, &), route, input)
+        provider = generation_client(lifecycle, route, &)
+        begin
+          answer = generation_request(provider, route, input)
+        rescue RotatedBeforeSend
+          provider = generation_client(lifecycle, route, &)
+          answer = generation_request(provider, route, input)
+        end
+        lifecycle.received(route, provider, answer.fetch(:total_tokens), Array(input).size)
+        answer
+      rescue Provider::EmbeddingResponseError => e
+        lifecycle.received(route, provider, e.total_tokens, Array(input).size) if e.total_tokens
+        raise
       end
       private_class_method :generation_answer
 

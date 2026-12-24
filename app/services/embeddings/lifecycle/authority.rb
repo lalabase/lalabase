@@ -20,8 +20,8 @@ module Embeddings
 
       # Check the exact subject and action, including operator authority,
       # model capability and continued permission to use a retained access.
-      def authorize!(subject, action:)
-        grant = permission(subject, action:)
+      def authorize!(subject, action:, **context)
+        grant = permission(subject, action:, **context)
         raise Refused, :unauthorized unless grant.is_a?(Permission) && grant.subject == subject && grant.action == action
       end
 

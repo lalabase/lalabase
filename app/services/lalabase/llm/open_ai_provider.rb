@@ -242,7 +242,10 @@ module Lalabase
         verify_embedding_dispatch!
         response = with_mapped_errors { client.embeddings(parameters: params) }
         data, total_tokens = embedding_response(response, params[:model])
-        yield data.pluck('index') if block_given?
+        positions = data.pluck('index')
+        raise InvalidEmbeddingError.new('Invalid embedding positions', total_tokens:) if embedding_profile && !Provider.embedding_positions_match?(positions, count: 1, allow_missing: true)
+
+        yield positions if block_given?
         { embedding: guard_dimensions(data.dig(0, 'embedding'), total_tokens:), total_tokens: }
       end
 
@@ -271,7 +274,10 @@ module Lalabase
         # positions through unchanged so callers can still book usage before
         # rejecting the answer.
         sorted = data.all? { |row| row['index'].is_a?(Integer) } ? data.sort_by { |row| row['index'] } : data
-        yield sorted.pluck('index') if block_given?
+        positions = sorted.pluck('index')
+        raise InvalidEmbeddingError.new('Invalid embedding positions', total_tokens:) if embedding_profile && !Provider.embedding_positions_match?(positions, count: texts.size, allow_missing: false)
+
+        yield positions if block_given?
         { embeddings: sorted.map { |row| guard_dimensions(row['embedding'], total_tokens:) }, total_tokens: }
       end
 

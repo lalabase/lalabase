@@ -15,7 +15,7 @@ module Embeddings
 
       def describe
         credential = access
-        raise Refused, :invalid_access if credential.access_token.blank?
+        raise Refused, :invalid_access unless ADAPTERS.include?(credential.provider) && credential.access_token.present?
         raise Refused, :invalid_recipient if credential.effective_api_base.to_s.include?(credential.access_token)
 
         deployment = Target.deployment(provider: credential.provider, api_base: credential.effective_api_base,

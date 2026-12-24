@@ -8,7 +8,7 @@ module Embeddings
     class Tariff
       REGISTRY = Lalabase::Llm::ActionRegistry
       INDEXING = REGISTRY::DOCUMENT_INDEXING
-      attr_reader :unit, :basis
+      attr_reader :unit, :basis, :credit_terms
 
       def initialize(credential:, operator:, tokens_per_input:)
         @credential = credential
@@ -17,14 +17,15 @@ module Embeddings
         @rate = credential&.embedding_cost_per_1m_cents
         return unless @rate.is_a?(Integer) && (@rate.positive? || (@rate.zero? && !credential.included_in_quota?))
 
-        terms = ['request-v1', unit, @rate, credential.included_in_quota?, REGISTRY::ACTIONS.fetch(INDEXING), @bound]
+        @credit_terms = REGISTRY::ACTIONS.fetch(INDEXING)
+        terms = ['request-v1', unit, @rate, credential.included_in_quota?, credit_terms, @bound]
         @basis = Digest::SHA256.hexdigest(terms.to_json)[0, 32].unpack('A8A4A4A4A12').join('-')
       end
 
       def units(tokens)
         raise Refused, :unpriced unless basis
 
-        return REGISTRY.credits_for(INDEXING, tokens:) if unit == 'credits'
+        return REGISTRY.token_credits(tokens, **credit_terms) if unit == 'credits'
 
         (tokens * @rate).ceildiv(100)
       end

@@ -32,7 +32,8 @@ module Embeddings
         # Store already checked the live monthly gate. The conservative
         # reservation limits this order. Only actual usage consumes quota.
         reference = SecureRandom.uuid
-        Register.write("request:#{reference}", { rate: credential.embedding_cost_per_1m_cents, counted: credential.included_in_quota?, count:, bound: count * proof.fetch('tokens_per_input') })
+        Register.write("request:#{reference}", { rate: credential.embedding_cost_per_1m_cents, counted: credential.included_in_quota?,
+                                                 credit_terms: tariff.credit_terms, count:, bound: count * proof.fetch('tokens_per_input') })
         [amount, reference]
       end
 
@@ -63,9 +64,10 @@ module Embeddings
         # has the same attribution, with the original cost and credits.
         credential = AiCredential.lock('FOR KEY SHARE').find_by(id: @target.recipient.fetch('credential_id'))
         provider = Provider.new(@target.provider, credential)
+        billing = Lalabase::Llm::UsageTracking::EmbeddingRate.new(details.fetch('rate'), details.fetch('counted'), details.fetch('credit_terms').symbolize_keys)
         usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: @org, provider:, total_tokens: tokens,
                                                               action: Tariff::INDEXING, model: @target.model, fragment_count: details.fetch('count'),
-                                                              reserved_rate: details.fetch('rate'), counted: details.fetch('counted'))
+                                                              reserved_rate: billing)
         raise Refused, :booking_failed unless usage&.persisted?
 
         usage.credits_used

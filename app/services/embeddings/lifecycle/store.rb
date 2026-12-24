@@ -265,6 +265,10 @@ module Embeddings
       def audit(action, actor_id, expected, actual, **details)
         return unless verified?
 
+        if actual && authority.worker?(Place.for(actual))
+          details = details.merge(actor_kind: 'worker', approved_by_id: actor_id)
+          actor_id = nil
+        end
         Register.record(action:, actor_id:, expected:, actual:, organisation_id: org.id, result: :ok, **details)
       end
 

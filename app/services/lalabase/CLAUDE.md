@@ -353,8 +353,9 @@ Important:
      against its reservation. UsageTracking records a search per request and
      ordinary document edits per processing run. Project and symbol updates
      have no separate usage row, as in the standard index.
-     QuotaLedger uses the counting flag agreed at reservation for a generation
-     build, even if its access is subsequently removed. A paid answer may use
+     An outstanding build request retains the rate, credit block size and
+     counting flag in force when reserved, even after an access is removed.
+     QuotaLedger counts those charges under the original terms. A paid answer may use
      the final credit. A new request must pass the quota check again.
      The standard index retains its existing billing path.
    * **An embedding adapter has no model of its own.** It sends the one it was built with

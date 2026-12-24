@@ -935,6 +935,8 @@ Directory overview (selection):
   actual usage, with the vectors when usable. PostgreSQL keeps reservations monotone.
   Only explicit reconciliation can release an unanswered request. `Release` is closed.
   Approval, queue delivery and activation are separate operations.
+  The journal distinguishes automatic worker actions from decisions by
+  the approver and commands by the operator.
   * **The review in the AI settings**: `Lifecycle::Review` (built with an organisation and an
     authority) answers the access page and `confirm_package` in plain values and words. It gets
     there through one seam, `AiSettingsController#embedding_review`, a private method that

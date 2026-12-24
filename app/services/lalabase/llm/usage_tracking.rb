@@ -65,7 +65,7 @@ module Lalabase
         nil
       end
 
-      EmbeddingRate = Data.define(:embedding_cost_per_1m_cents)
+      EmbeddingRate = Data.define(:embedding_cost_per_1m_cents, :counted, :credit_terms)
 
       # Embedding metering (S3, decision 1A): ONE row per run/search. total_tokens
       # comes from the provider's usage; credits are token-metered via the registry
@@ -73,7 +73,7 @@ module Lalabase
       # logged but not billed (nil credential ⇒ 0 cost, and the gate never counted
       # it either).
       def record_embedding(organisation:, provider:, total_tokens:, action:, model: nil, user: nil,
-                           subject: nil, call_type: 'embedding', fragment_count: nil, reserved_rate: nil, counted: nil)
+                           subject: nil, call_type: 'embedding', fragment_count: nil, reserved_rate: nil)
         provider_name = provider.provider_name
         # The credential of the space that served this call, carried on the
         # provider by Factory.for_embeddings / .for_embedding_space (P0). This is
@@ -82,14 +82,18 @@ module Lalabase
         # bill must follow the call.
         credential = provider.billing_credential
         tokens = total_tokens.to_i
-        tariff = reserved_rate.nil? ? credential : EmbeddingRate.new(reserved_rate)
+        credits = if reserved_rate
+                    ActionRegistry.token_credits(tokens, **reserved_rate.credit_terms)
+                  else
+                    ActionRegistry.credits_for(action, tokens: tokens)
+                  end
         book(
           organisation: organisation, provider_name: provider_name, credential: credential,
           tokens: tokens, action: action,
-          credits: ActionRegistry.credits_for(action, tokens: tokens),
-          cost_cents: CostCalculator.embedding_cents(credential: tariff, tokens: tokens),
+          credits:,
+          cost_cents: CostCalculator.embedding_cents(credential: reserved_rate || credential, tokens: tokens),
           model: model, user: user, subject: subject,
-          metadata: { method: call_type, fragment_count: fragment_count, generation_counted: counted }.compact
+          metadata: { method: call_type, fragment_count: fragment_count, generation_counted: reserved_rate&.counted }.compact
         )
       rescue StandardError => e
         Rails.logger.error "Lalabase::Llm::UsageTracking: failed to record embedding usage: #{e.message}"

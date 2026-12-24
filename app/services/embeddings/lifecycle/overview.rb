@@ -84,8 +84,8 @@ module Embeddings
 
       def payer
         return :disabled unless @org.ai_enabled?
-        return :own if @destination.kind == 'own'
         return :invalid if @invalid
+        return :own if @destination.kind == 'own'
         return :invalid unless @destination.credential && @destination.report.dig(:configured, :model) && @destination.blockers.empty?
 
         :operator

@@ -17,7 +17,11 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
   end
 
   before do |example|
-    ApplicationRecord.connection_pool.flush!
+    # Earlier examples can leave an unmarked Solid Queue connection in
+    # its own pool. Start this deployment with only its own clients.
+    handler = ApplicationRecord.connection_handler
+    handler.clear_active_connections!
+    handler.flush_idle_connections!
     allow(gate).to receive(:installed?).and_return(true) unless example.metadata[:restart]
     allow(Lalabase::Deployment).to receive(:embedding_version).and_return(version) unless example.metadata[:boot]
   end

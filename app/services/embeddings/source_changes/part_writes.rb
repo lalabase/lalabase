@@ -2,6 +2,7 @@
 
 # Relation writes to the rich text or attachment of a source bypass
 # Active Record callbacks. Invalidate both sides of a reassignment.
+# Entry point: update_all, delete_all, insert_all, insert_all!, upsert_all
 module Embeddings
   module SourceChanges
     module PartWrites

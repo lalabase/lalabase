@@ -2,6 +2,7 @@
 
 # Manual retries for unfinished content processing on an existing index.
 # A page cannot start a build or redirect old work to another activation.
+# Entry point: receipt, call
 module Embeddings
   class Lifecycle
     class CatchUp

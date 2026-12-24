@@ -45,6 +45,13 @@ module Embeddings
         raise Refused, :invalid_organisation unless Lifecycle.uuid?(@organisation_id)
         raise Refused, :unauthorized unless Lifecycle.uuid?(@operator_id)
 
+        if COMMANDS.include?(@action)
+          order = @params.fetch(:order)
+          order = Order.new(**order.symbolize_keys) if order.is_a?(Hash)
+          raise Refused, :stale unless order.is_a?(Order) && order.organisation_id == @organisation_id
+
+          @expected = order
+        end
         @operator = Beuser.find_by(id: @operator_id)
         raise Refused, :unauthorized unless @operator&.active_admin?
         raise Refused, :invalid_organisation unless Organisation.exists?(id: @organisation_id)
@@ -59,7 +66,7 @@ module Embeddings
         when :plan then plan(**@params)
         when :approve then approve(**@params)
         when :status then status.tap { |report| record(actual: report[:order]) }
-        when *COMMANDS then command(**@params)
+        when *COMMANDS then command(order: @expected, **@params.except(:order))
         end
       end
 
@@ -121,15 +128,11 @@ module Embeddings
       end
 
       def command(order:, reason: nil, batch_id: nil, tokens: nil)
-        order = Order.new(**order.symbolize_keys) if order.is_a?(Hash)
-        raise Refused, :stale unless order.is_a?(Order) && order.organisation_id == @organisation_id
-
         with_reason = %i[pause abort].include?(@action)
         raise Refused, :invalid_arguments if with_reason ? !Commands::REASONS.include?(reason) : !reason.nil?
         raise Refused, :invalid_arguments if @action != :settle && (batch_id || tokens)
         raise Refused, :invalid_arguments if @action == :settle && !(Lifecycle.uuid?(batch_id) && tokens.is_a?(Integer))
 
-        @expected = order
         executor = lifecycle(expected: order)
         result = if @action == :settle
                    Claims.alone(name: ['build', @organisation_id]) do
@@ -140,7 +143,8 @@ module Embeddings
                  end
         if %i[start resume].include?(@action)
           current = executor.resolve
-          OperationsJob.build(result) if current.order == result && current.order_scope != 'activate'
+          spent = result.reserved_units.positive? && result.reserved_units == result.limit_units
+          OperationsJob.build(result) if current.order == result && current.order_scope != 'activate' && !spent
         end
         { order: result }
       end
@@ -154,7 +158,7 @@ module Embeddings
 
         org = @organisation_id if Lifecycle.uuid?(@organisation_id)
         actor = @operator_id if Lifecycle.uuid?(@operator_id)
-        if org && actor && @operator&.active_admin?
+        if org && actor && (@expected || @operator&.active_admin?)
           actual = @expected ? Store.receipt(org, @expected.id) : Store.pending_receipt(org)
         end
         Register.record(action: ACTIONS.include?(@action) ? @action : :invalid, organisation_id: org, actor_id: actor,

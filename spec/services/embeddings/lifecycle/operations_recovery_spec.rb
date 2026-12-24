@@ -254,7 +254,7 @@ RSpec.describe Embeddings::Lifecycle, 'generation recovery', :ci_guard, :chat_wi
     stop([other], [pid], nil)
   end
 
-  it 'rechecks the receiver after the source and session check, before dispatch' do
+  it 'rechecks the receiver after the session check, before dispatch' do
     proof = attest
     run_action(:ceiling, limit: 500)
     create(:project_capability, project:, description: 'do not transmit')
@@ -380,5 +380,35 @@ RSpec.describe Embeddings::Lifecycle, 'generation recovery', :ci_guard, :chat_wi
       expect(wire.calls.size).to eq(3)
       expect(org.ai_usages).to be_empty
     end
+  end
+
+  it 'does not dispatch a note withdrawn during the final session check' do
+    permit
+    source = note_text('Text.').fragmentable
+    order = start_build
+    at_check = Queue.new
+    proceed = Queue.new
+    allow_any_instance_of(described_class::Claims).to receive(:held!).and_wrap_original do |original|
+      original.call.tap do
+        at_check << true
+        Timeout.timeout(10) { proceed.pop }
+      end
+    end
+    job = described_class::OperationsJob.new
+    allow(job).to receive(:release).and_return(release)
+    message = messages_for_job.sole
+    worker, pid = in_thread(:building) { job.perform(message) }
+    Timeout.timeout(10) { at_check.pop }
+    participant = described_class::Participant.new(authority: verified)
+    Embeddings::SourceChanges.with(participant) { source.update!(create_embeddings: false) }
+    expect(source.reload.create_embeddings).to be(false)
+    proceed << true
+    values_of(worker)
+    expect(wire.calls).to be_empty
+    expect(live.resolve.order.inflight_batch).to be_nil
+    expect(stored(order.target_generation_id, type: 'Fragment')).to be_empty
+    expect(org.ai_usages).to be_empty
+  ensure
+    stop([worker], [pid], proceed)
   end
 end

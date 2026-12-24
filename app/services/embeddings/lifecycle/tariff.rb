@@ -54,7 +54,8 @@ module Embeddings
         sources = Preflight::Sources.new(organisation:, target:, cuts: StreamingCuts.new)
         @room = ADAPTERS.include?(target.provider) ? Shipment.room(target) : 1
         @provider = target.provider
-        @records = @tokens = @estimate = @request_tokens = @bytes = @size = 0
+        @records = @tokens = @estimate = 0
+        @group = []
         @incomplete = @oversize = false
         @gaps = Hash.new(0)
         existing = Vector.where(organisation_id: organisation.id, generation_id: restore).readonly if restore
@@ -91,21 +92,29 @@ module Embeddings
         @incomplete ||= Census::UNRESOLVED.include?(input.status)
         return unless input.status == :ready
 
-        flush if @type != input.type || @size == @room || (@provider == AiCredential::PROVIDER_OPENAI && @bytes + input.bytes > RequestBatch::OPENAI_BYTES)
+        flush if @type != input.type || @group.size == @room
         @type = input.type
         @oversize ||= @bound && input.bytes > @bound
         @gaps[input.type] += 1
         @records += 1
-        @size += 1
-        @bytes += input.bytes
         tokens = input.characters.ceildiv(SwitchEstimate::CHARS_PER_TOKEN)
         @tokens += tokens
-        @request_tokens += tokens
+        @group << [input.bytes, tokens]
       end
 
+      # Build first takes a fixed number of inputs. Shipment then splits
+      # each group by bytes. A byte split does not enlarge the original group.
       def flush
-        @estimate += units(@request_tokens) if basis && @size.positive?
-        @request_tokens = @bytes = @size = 0
+        return if @group.empty? || !basis || !@estimate || ADAPTERS.exclude?(@provider)
+
+        RequestBatch.split(@group, provider: @provider, &:first).each do |request|
+          @estimate += units(request.sum(&:last))
+        end
+      rescue RequestBatch::InputTooLarge
+        @oversize = true
+        @estimate = nil
+      ensure
+        @group.clear
       end
     end
   end

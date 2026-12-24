@@ -195,8 +195,8 @@ module Embeddings
 
     # The block is the caller's own last question. It is asked in front of each
     # physical request, in the look at the database that confirmed the route.
-    def embed(route:, input:, dispatched: nil, &)
-      result = Lalabase::Llm::Factory.embed_generation(self, route:, input:, dispatched:, &)
+    def embed(route:, input:, session_check: nil, dispatched: nil, &)
+      result = Lalabase::Llm::Factory.embed_generation(self, route:, input:, session_check:, dispatched:, &)
       Result.new(route, result.fetch(:embeddings), result.fetch(:total_tokens))
     end
 

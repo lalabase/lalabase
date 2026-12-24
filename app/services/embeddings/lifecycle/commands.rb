@@ -79,7 +79,7 @@ module Embeddings
         row = permitted_row(action, actor:, order:, reason:, units:, batch_id:)
         case action
         when :start, :resume
-          raise Refused, :budget if row.reserved_units.positive? && row.reserved_units == row.limit_units
+          raise Refused, :budget if spent?(row) && !resume_for_check?(row)
 
           row.update!(state: 'building', attempt: row.attempt + 1, reason: nil)
         when :pause, :abort
@@ -108,7 +108,7 @@ module Embeddings
       def next_action(row)
         action = if row.inflight_batch
                    :settle
-                 elsif row.state == 'paused' && row.reserved_units.positive? && row.reserved_units == row.limit_units
+                 elsif row.state == 'paused' && spent?(row) && !resume_for_check?(row)
                    :abort
                  else
                    { 'approved' => :start, 'building' => :ready, 'ready' => :complete, 'paused' => :resume }.fetch(row.state)
@@ -139,6 +139,15 @@ module Embeddings
       end
 
       private
+
+      def spent?(row) = row.reserved_units.positive? && row.reserved_units == row.limit_units
+
+      # The last paid answer may have used both the final credit and
+      # the entire reservation. Once quota returns, an explicit resume
+      # allows the stock check. The spent order still cannot send.
+      def resume_for_check?(row)
+        @store.verified? && row.state == 'paused' && row.reason == 'quota' && row.approver_kind == 'user'
+      end
 
       def permitted_row(action, actor:, order:, reason: nil, units: nil, batch_id: nil)
         raise Refused, :stale unless order.is_a?(Order) && order.organisation_id == @org.id

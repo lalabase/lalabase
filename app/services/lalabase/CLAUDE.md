@@ -355,7 +355,8 @@ Important:
      have no separate usage row, as in the standard index.
      An outstanding build request retains the rate, credit block size and
      counting flag in force when reserved, even after an access is removed.
-     QuotaLedger counts those charges under the original terms. A paid answer may use
+     QuotaLedger counts those charges in the month that admitted the
+     request, even on a later reconciliation. A paid answer may use
      the final credit. A new request must pass the quota check again.
      The standard index retains its existing billing path.
    * **An embedding adapter has no model of its own.** It sends the one it was built with

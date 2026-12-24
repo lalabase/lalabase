@@ -33,7 +33,7 @@ module Embeddings
         # reservation limits this order. Only actual usage consumes quota.
         reference = SecureRandom.uuid
         Register.write("request:#{reference}", { rate: credential.embedding_cost_per_1m_cents, counted: credential.included_in_quota?,
-                                                 credit_terms: tariff.credit_terms, count:, bound: count * proof.fetch('tokens_per_input') })
+                                                 credit_terms: tariff.credit_terms, reserved_at: Time.current.iso8601(6), count:, bound: count * proof.fetch('tokens_per_input') })
         [amount, reference]
       end
 
@@ -47,12 +47,24 @@ module Embeddings
 
         previous = @row.receipt
         @row.update!(inflight_batch: nil)
-        @row.update!(state: 'paused', reason: 'interrupted') if manual && @row.state == 'building'
         @store.audit(:settle, actor_id, previous, @row.receipt, manual:, tokens:, amount:, unit: @row.approval.fetch('unit'))
+        if @row.state == 'building'
+          if !operator? && amount.positive? && details.fetch('counted') && Lalabase::Llm::QuotaLedger.for(@org).hard_exhausted?
+            pause(actor_id, 'quota')
+          elsif manual
+            pause(actor_id, 'interrupted')
+          end
+        end
         @row.receipt
       end
 
       private
+
+      def pause(actor_id, reason)
+        previous = @row.receipt
+        @row.update!(state: 'paused', reason:)
+        @store.audit(:pause, actor_id, previous, @row.receipt, reason:)
+      end
 
       def operator? = @row.approver_kind == 'operator'
 
@@ -70,6 +82,10 @@ module Embeddings
                                                               reserved_rate: billing)
         raise Refused, :booking_failed unless usage&.persisted?
 
+        # A late reconciliation belongs to the month whose quota admitted
+        # the request. Correct the existing row before this transaction commits.
+        reserved_at = Time.iso8601(details.fetch('reserved_at'))
+        usage.update!(used_at: reserved_at) unless usage.used_at.all_month.cover?(reserved_at)
         usage.credits_used
       end
     end

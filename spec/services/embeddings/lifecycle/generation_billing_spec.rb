@@ -6,6 +6,7 @@ require_relative 'operations_support'
 
 RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wire, :real_transactions do
   include_context 'verified operations'
+  include ActiveSupport::Testing::TimeHelpers
 
   %w[openai google openai_compatible].each do |vendor|
     context "using #{vendor}" do
@@ -372,5 +373,66 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
     expect(org.ai_usages.pluck(:tokens_used, :credits_used)).to eq([[1001, 2]])
     expect(org.ai_quota_ledger.used).to eq(2)
     expect(wire.calls.size).to eq(1)
+  end
+
+  it 'pauses when the last text spends the last credit and can later finish without another request' do
+    first_activation
+    org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)
+    create(:project_capability, project:, description: 'the only missing text')
+    transition(:start, customer_order)
+    perform_build
+    waiting = live.resolve.order
+    expect(org.ai_quota_ledger.used).to eq(1)
+    expect(waiting).to have_attributes(state: 'paused', reason: 'quota', reserved_units: 1, limit_units: 1)
+    expect_refusal(:quota) { transition(:resume, waiting) }
+    org.update_column(:ai_quota_credits_override, 2)
+    expect(live.resolve.action).to eq(:resume)
+    expect(messages_for_job.size).to eq(1)
+    resumed = transition(:resume, waiting)
+    expect(messages_for_job.size).to eq(1)
+    expect(live.resolve.build.reason).to eq(:budget)
+    expect(hand_over(resumed).state).to eq('completed')
+    expect(wire.calls.size).to eq(1)
+    expect(org.ai_quota_ledger.used).to eq(1)
+  end
+
+  it 'uses the month of the reservation when a lost response is reconciled in a new month' do
+    first_activation
+    create(:project_capability, project:, description: 'confirmed in previous month')
+    transition(:start, customer_order)
+    wire.on_request = ->(_) { raise Net::ReadTimeout }
+    perform_build
+    waiting = live.resolve.order
+    expect(waiting.inflight_batch).to be_present
+    earlier = Time.current
+    next_month = earlier.next_month.beginning_of_month + 1.day
+    travel_to(next_month) do
+      transition(:settle, waiting, batch_id: waiting.inflight_batch.fetch('id'), tokens: 10)
+      expect(org.ai_usages.count).to eq(1)
+      expect(org.ai_quota_ledger.used).to eq(0)
+      expect(Lalabase::Llm::QuotaLedger.for(org, now: earlier).used).to eq(1)
+    end
+  end
+
+  context 'quoting OpenAI text and byte limits simultaneously' do
+    include_context 'native access', 'openai'
+
+    it 'counts each split within the original hundred-input groups when rounding customer credits' do
+      first_activation
+      access = run_action(:inspect_access, credential_id: credential.id)
+      run_action(:confirm, **access, tokens_per_input: 8192, account_id: live.resolve.active.recipient.fetch('account_id'), same_account: true)
+      items = Array.new(101) { |i| { organisation_id: org.id, project_id: project.id, name: "item #{i}", description: 'x' * 4001 } }
+      ProjectCapability.insert_all!(items)
+      next_operation
+      proposed = live.preview(actor: admin, kind: 'selection', tier_key: 'fast', scope: 'full', keep_source: true, package_id: publish('second').id)
+      expect(proposed.price.estimated_units).to eq(104)
+      next_operation
+      transition(:start, live.approve(offer: proposed, actor: admin))
+      scan_batches_apart
+      requests = native_endpoint
+      perform_build
+      expect(requests.map(&:size)).to eq([74, 26, 1])
+      expect(org.ai_usages.count).to eq(3)
+    end
   end
 end

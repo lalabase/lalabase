@@ -818,15 +818,16 @@ module Lalabase
       #
       # `not_sent` is said only while nothing of the whole call has left. After
       # that, a failure is a transport error, whichever request it came from.
-      def embed_generation(lifecycle, route:, input:, dispatched: nil, &last_check)
+      def embed_generation(lifecycle, route:, input:, session_check: nil, dispatched: nil, &last_check)
         sent = false
-        question = lambda do |org|
-          last_check&.call(org)
-          lambda do
-            lifecycle.dispatch!(route, Array(input).size)
-            dispatched&.call
-            sent = true
-          end
+        question = lambda do |guard|
+          # The session check may block. Do not retain a snapshot from
+          # before it for either the recipient or the text being sent.
+          session_check&.call
+          guard.call(&last_check)
+          lifecycle.dispatch!(route, Array(input).size)
+          dispatched&.call
+          sent = true
         end
         # A Vertex list takes one request per text. Stop at the first
         # unusable answer, before any more texts leave the process.
@@ -896,24 +897,14 @@ module Lalabase
         lifecycle.with_transport_access(route) do |org, package|
           access = generation_descriptor(org, package, retained: route.target)
           guard = lambda do |&question|
-            permission = nil
             lifecycle.with_transport_access(route) do |current, selection|
               fresh = generation_descriptor(current, selection, retained: route.target)
               raise RotatedBeforeSend unless access.api_key == fresh.api_key
 
-              permission = question&.call(current)
-            end
-            permission
-          end
-          dispatch = lambda do
-            send_request = guard.call(&last_check)
-            if send_request
-              # Reading the sources can take time. Recheck the recipient in
-              # a fresh snapshot after it, before marking the request sent.
-              guard.call
-              send_request.call
+              question&.call(current)
             end
           end
+          dispatch = -> { last_check ? last_check.call(guard) : guard.call }
           # The guard also stands in front of the exchange of a token, which
           # carries no text. Only the dispatch says that one is about to leave.
           provider = build_provider(access, org, guard, :generation, model: route.target.model, embedding_profile: route.target.profile,

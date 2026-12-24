@@ -936,7 +936,10 @@ Directory overview (selection):
   Only explicit reconciliation can release an unanswered request. `Release` is closed.
   Approval, queue delivery and activation are separate operations.
   The journal distinguishes automatic worker actions from decisions by
-  the approver and commands by the operator.
+  the approver and commands by the operator. If the last paid input
+  exhausted both quota and the order, a new month does not restart the
+  work. An explicit resume allows a stock check without queuing a build.
+  A gap with no remaining order budget requires a new approval.
   * **The review in the AI settings**: `Lifecycle::Review` (built with an organisation and an
     authority) answers the access page and `confirm_package` in plain values and words. It gets
     there through one seam, `AiSettingsController#embedding_review`, a private method that

@@ -400,4 +400,16 @@ RSpec.describe Embeddings::Lifecycle, 'local maintenance', :ci_guard, :chat_wire
     expect(row[:reasons]).not_to be_empty
     expect(wire.calls).to be_empty
   end
+
+  it 'journals the supplied receipt on a refused command from a deactivated operator' do
+    permit
+    approved = approve_plan
+    operator.update_column(:active, false)
+    expect_refusal(:unauthorized) { transition(:start, approved.as_json) }
+    events = SystemSetting.where("key LIKE 'embedding_operations:event:%'").pluck(:value).map { |value| JSON.parse(value) }
+    refusal = events.select { |event| event['result'] == 'unauthorized' }.sole
+    expect(refusal['expected']).to include('id' => approved.id, 'state' => 'approved', 'attempt' => 0)
+    expect(refusal['actual']).to eq(refusal['expected'])
+    expect(wire.calls).to be_empty
+  end
 end

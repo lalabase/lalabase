@@ -33,7 +33,8 @@ module Organisations
       @invitation.terms_accepted = accept_invitation_params[:terms_accepted]
       unless @invitation.terms_accepted == '1'
         flash.now[:alert] = t('flash.accept_invitations.accept_terms')
-        return render :show
+        # Turbo drops a 200 answer to a form: every refusal needs a 4xx to be shown.
+        return render :show, status: :unprocessable_content
       end
 
       ActsAsTenant.with_tenant(@invitation.organisation) do
@@ -52,9 +53,7 @@ module Organisations
                       notice: t('flash.accept_invitations.accepted')
         else
           flash.now[:alert] = result.errors.join(', ')
-          # Turbo needs a 422 to display the form with its validation errors.
-          status = result.code == :validation_failed ? :unprocessable_content : :ok
-          render :show, status: status
+          render :show, status: :unprocessable_content
         end
       end
     end

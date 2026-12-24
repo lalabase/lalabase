@@ -39,8 +39,8 @@ RSpec.describe 'The language of an invitation', type: :request do
 
   # The language of the page itself. The status is part of the answer: an error page
   # has a language of its own and would be read for the page that was asked for.
-  def page_language
-    expect(response).to have_http_status(:ok)
+  def page_language(status: :ok)
+    expect(response).to have_http_status(status)
     page.at_css('html')['lang']
   end
 
@@ -312,7 +312,7 @@ RSpec.describe 'The language of an invitation', type: :request do
         it 'refuses a form sent on the acceptance page in its language' do
           accept_on_the_page(headers: german_browser)
 
-          expect(page_language).to eq('en')
+          expect(page_language(status: :unprocessable_content)).to eq('en')
           expect(invitee).to be_nil
         end
       end

@@ -52,6 +52,13 @@ RSpec.describe 'Invitation acceptance consent',
       expect(response.body).to include('zur Kenntnis genommen')
     end
 
+    it 'marks the consent checkbox as required' do
+      get organisation_accept_invitation_path(organisation_id: organisation.id, token: invitation.token)
+
+      box = Nokogiri::HTML(response.body).at_css('input[type="checkbox"][name="invitation[terms_accepted]"]')
+      expect(box['required']).to be_present
+    end
+
     # A self-hosted instance may set no legal URLs. The sentence still names both
     # documents, as text: a link to nowhere would be worse than none.
     it 'names terms and privacy without links when no URL is configured' do
@@ -82,7 +89,12 @@ RSpec.describe 'Invitation acceptance consent',
         }
       }
 
-      expect(response).to have_http_status(:ok) # re-renders the form, does not proceed
+      # Turbo drops a 200 answer to a form: only a 422 shows the message.
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(CGI.escapeHTML(I18n.t('flash.accept_invitations.accept_terms')))
+      form = Nokogiri::HTML(response.body)
+      expect(form.at_css('input[name="invitation[first_name]"]')['value']).to eq('Otto')
+      expect(form.at_css('input[name="invitation[last_name]"]')['value']).to eq('Neuling')
       expect(User.count).to eq(user_count)
       expect(Membership.count).to eq(membership_count)
       expect(invitation.reload.accepted_at).to be_nil
@@ -124,7 +136,7 @@ RSpec.describe 'Invitation acceptance consent',
         }
       end.not_to change(User, :count)
 
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include(CGI.escapeHTML(I18n.t('flash.accept_invitations.accept_terms')))
       expect(invitation.reload.accepted_at).to be_nil
     end
@@ -141,7 +153,7 @@ RSpec.describe 'Invitation acceptance consent',
     it 'still requires the terms box' do
       patch update_path, params: { invitation: { token: invitation.token, terms_accepted: '0' } }
 
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(invitation.reload.accepted_at).to be_nil
       expect(Membership.unscoped.exists?(user_id: invitee.id, organisation_id: organisation.id)).to be(false)
     end
@@ -179,7 +191,7 @@ RSpec.describe 'Invitation acceptance consent',
 
       expect { accept_with(invitation.token) }.not_to change(User, :count)
 
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(invitation.reload.accepted_at).to be_nil
     end
 

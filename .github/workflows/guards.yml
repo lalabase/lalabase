@@ -850,6 +850,7 @@ jobs:
           spec/requests/legal_identity_spec.rb
           spec/requests/admin/system_settings_legal_identity_spec.rb
           spec/requests/organisations/accept_invitations_consent_spec.rb
+          spec/system/invitation_consent_spec.rb
           spec/requests/locale_per_request_spec.rb
           spec/requests/user_preferences_spec.rb
           spec/requests/users/registrations_display_avatar_spec.rb

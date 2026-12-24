@@ -50,7 +50,7 @@
         <% end %>
 
         <div class="mb-6 flex items-start gap-2">
-          <%= f.check_box :terms_accepted, class: 'mt-0.5 w-4 h-4 shrink-0 border border-slate-200 rounded focus:ring-2 focus:ring-black', value: 'true' %>
+          <%= f.check_box :terms_accepted, class: 'mt-0.5 w-4 h-4 shrink-0 border border-slate-200 rounded focus:ring-2 focus:ring-black', required: true, value: 'true' %>
           <%= f.label :terms_accepted,
                 t('views.shared.consent.accept_terms_html',
                   terms_link: legal_page_link(:terms,

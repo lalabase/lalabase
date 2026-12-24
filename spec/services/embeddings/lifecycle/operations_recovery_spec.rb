@@ -34,6 +34,122 @@ RSpec.describe Embeddings::Lifecycle, 'generation recovery', :ci_guard, :chat_wi
     end
   end
 
+  context 'after customer confirmation' do
+    let(:destination) { publish('another') }
+    let(:terms) do
+      destination.referenced_credentials.index_with do |item|
+        create(:ai_credential_contract, ai_credential: item, training_usage: 'excluded', retention_policy: 'limited', retention_days: 7)
+      end
+    end
+
+    before do
+      first_activation
+      terms
+      clear_enqueued_jobs
+    end
+
+    it 'requires new consent if the training agreement changes before start' do
+      order = customer_order(destination)
+      terms.fetch(credential).update!(training_usage: 'used')
+      expect_refusal(:stale) { transition(:start, order) }
+      expect(live.resolve.order).to eq(order)
+      expect(messages_for_job).to be_empty
+      expect(wire.calls).to be_empty
+      transition(:abort, order, reason: 'operator')
+      expect(transition(:start, customer_order(destination)).state).to eq('building')
+    end
+
+    it 'checks the whole package again before sending a build or a new edit' do
+      create(:project_capability, project:, description: 'old')
+      transition(:start, customer_order(destination))
+      terms.except(credential).values.first.update!(retention_days: 90)
+      input = ticket_text('new')
+      expect(live.resolve.writer.reason).to eq(:stale)
+      expect_refusal(:stale) do
+        described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [input.id])
+      end
+      perform_build
+      expect(wire.calls).to be_empty
+      expect(org.ai_usages).to be_empty
+      expect(live.resolve.order.state).to eq('paused')
+    end
+
+    it 'stops after the final source check when another connection changes the terms' do
+      create(:project_capability, project:, description: 'one')
+      transition(:start, customer_order(destination))
+      contract = terms.fetch(credential)
+      changed = false
+      allow_any_instance_of(described_class::Shipment).to receive(:still_open!).and_wrap_original do |check, *args|
+        check.call(*args).tap do
+          peer, pid = in_thread(:terms) { AiCredentialContract.find(contract.id).update!(retention_days: 90) }
+          expect(pid).not_to eq(backend_pid)
+          changed = values_of(peer).sole
+        end
+      end
+      perform_build
+      expect(changed).to be(true)
+      expect(live.resolve.order).to have_attributes(state: 'paused', inflight_batch: nil)
+      expect(org.ai_usages).to be_empty
+      expect(wire.calls).to be_empty
+    end
+
+    it 'refuses a change of terms during the last inventory check' do
+      current = live.resolve.activation_id
+      ready = transition(:ready, transition(:start, customer_order(destination)))
+      allow_any_instance_of(described_class::Completeness).to receive(:verify!).and_wrap_original do |verify, *args, **keys|
+        verify.call(*args, **keys).tap do
+          terms.fetch(credential).update!(training_usage: 'used') unless db.select_value('SHOW transaction_read_only') == 'on'
+        end
+      end
+      expect_refusal(:stale) { transition(:complete, ready) }
+      expect(live.resolve.activation_id).to eq(current)
+      expect(wire.calls).to be_empty
+    end
+  end
+
+  it 'settles a known bill once and pauses without storing vectors when the release closes during HTTP' do
+    first_activation
+    create(:project_capability, project:, description: 'one')
+    started = transition(:start, customer_order)
+    wire.on_request = lambda do |_|
+      allow(release).to receive(:call).and_return(false)
+      nil
+    end
+    perform_build
+    waiting = live.resolve.order
+    expect(waiting).to have_attributes(state: 'paused', inflight_batch: nil, reason: 'interrupted')
+    expect(stored(started.target_generation_id, type: 'ProjectCapability')).to be_empty
+    allow(release).to receive(:call).and_return(true)
+    perform_build
+    expect(live.resolve.order).to eq(waiting)
+    expect(org.ai_usages.pluck(:tokens_used)).to eq([3])
+    expect(wire.calls.size).to eq(1)
+    events = SystemSetting.where("key LIKE 'embedding_operations:event:%'").pluck(:value).map { |value| JSON.parse(value) }
+    bills = events.select { |event| event['action'] == 'settle' && event.dig('actual', 'id') == waiting.id }
+    expect(bills.sole).to include('actor_kind' => 'worker', 'approved_by_id' => admin.id, 'tokens' => 3)
+  end
+
+  it 'keeps a timeout during release loss open for explicit reconciliation' do
+    first_activation
+    create(:project_capability, project:, description: 'one')
+    transition(:start, customer_order)
+    wire.on_request = lambda do |_|
+      allow(release).to receive(:call).and_return(false)
+      raise Net::ReadTimeout
+    end
+    perform_build
+    waiting = live.resolve.order
+    expect(waiting.state).to eq('paused')
+    expect(org.ai_usages).to be_empty
+    args = { batch_id: waiting.inflight_batch.fetch('id'), tokens: 3 }
+    expect_refusal(:closed) { transition(:settle, waiting, **args) }
+    allow(release).to receive(:call).and_return(true)
+    transition(:settle, waiting, **args)
+    expect_refusal(:stale) { transition(:settle, waiting, **args) }
+    expect(org.ai_usages.pluck(:tokens_used)).to eq([3])
+    expect(wire.calls.size).to eq(1)
+  end
+
   it 'requires explicit resumption after queue delivery failed after the commit' do
     permit
     order = approve_plan

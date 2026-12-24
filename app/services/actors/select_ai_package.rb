@@ -47,7 +47,9 @@ module Actors
         facts << organisation.ai_package&.cache_key_with_version
         facts << Factory.embedding_source_key(organisation)
         facts << Factory.embedding_destination_key(organisation, package:)
-        facts << Factory.embedding_switch?(organisation, package:)
+        moving = Factory.embedding_switch?(organisation, package:)
+        facts << moving
+        facts << :initial if moving && !review_context && before_cutover(organisation, package:) == :initial
         facts << [package&.embedding_credential_id, package&.embedding_model, package&.embedding_dims]
       end
 
@@ -65,6 +67,19 @@ module Actors
       end
     end
     private_class_method :selection_terms
+
+    # Before the first order a package still supplies the live index.
+    # A configured installation must never start a second, standard build.
+    # An organisation with no previous search can still choose its first
+    # package. Filling its index is a separate operator decision.
+    def self.before_cutover(organisation, package:)
+      return unless ::Embeddings::Installation.installed?
+      return :cutover if Factory.embedding_destination_key(organisation, package: :current)
+      return :cutover if organisation.active_embedding_space_id && !Factory.restores_active_access?(organisation, package:)
+      return :cutover unless Factory.embedding_destination_key(organisation, package:)
+
+      :initial
+    end
 
     # Older vectors may exist without a corresponding space. Their triple
     # cannot distinguish two deployments of the same model.
@@ -159,10 +174,15 @@ module Actors
     def plan_search_change(previous, package)
       return if previous&.id == package&.id
 
+      moving = Factory.embedding_switch?(@organisation, package:)
+      mode = self.class.before_cutover(@organisation, package:) if moving
+      reject!(:stale_selection) if mode == :cutover
+      return if mode == :initial
+
       destination = Factory.embedding_destination_key(@organisation, package:)
       return unless destination
 
-      if Factory.embedding_switch?(@organisation, package:)
+      if moving
         reject!(:conflicting_deployment) if self.class.conflicting_deployment?(@organisation, package:)
 
         @destination_key = destination

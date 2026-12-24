@@ -117,8 +117,14 @@ module Embeddings
           Permission.new(route, :send)
         end
 
+        # A release grants permission to reserve and send. It cannot change
+        # who owns a request already sent, its bill or the duty to pause.
         def worker?(place)
-          @release.call && @worker && @worker == place
+          @worker && @worker == place
+        end
+
+        def owns_reservation?(order)
+          worker?(Place.for(order)) && @batch && @batch == order.inflight_batch&.fetch('id')
         end
 
         def dispatch!(route, count)

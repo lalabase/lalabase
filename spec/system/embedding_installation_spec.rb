@@ -6,7 +6,7 @@ RSpec.describe Embeddings::Lifecycle, 'customer review with a verified access', 
   include ChatWire
   include_context 'verified operations'
 
-  before do
+  before do |example|
     allow_any_instance_of(Net::HTTP).to receive(:connect).and_wrap_original do |connect|
       raise 'Unexpected external request' unless %w[127.0.0.1 localhost ::1].include?(connect.receiver.address)
 
@@ -14,7 +14,7 @@ RSpec.describe Embeddings::Lifecycle, 'customer review with a verified access', 
     end
     allow(described_class::Release).to receive(:installed?).and_return(true)
     allow(described_class::Release).to receive(:call).and_return(true)
-    first_activation
+    first_activation unless example.metadata[:first_approval]
     create(:project_capability, project:, description: 'example text')
     clear_enqueued_jobs
   end
@@ -35,6 +35,22 @@ RSpec.describe Embeddings::Lifecycle, 'customer review with a verified access', 
   end
 
   %i[de en].each do |language|
+    it "explains the initial migration before a package change in #{language}", :first_approval do
+      admin.update!(language_preference: language.to_s)
+      destination = publish('another')
+      sign_in admin
+      I18n.with_locale(language) do
+        visit confirm_package_organisation_ai_settings_path(org, ai_package_id: destination.id)
+        expect(page).to have_css('[data-model-check="cutover"]', text: label('check.before_cutover'))
+        expect(page).to have_no_css('input[name="selection_token"]', visible: :all)
+        org.update_columns(ai_package_id: nil, ai_package_tier_key: nil, embedding_access_token: nil)
+        visit confirm_package_organisation_ai_settings_path(org, ai_package_id: destination.id)
+        expect(page).to have_css('[data-model-check="initial"]', text: label('check.first_package'))
+        expect(page).to have_css('input[name="selection_token"]', visible: :all)
+        expect(wire.calls).to be_empty
+      end
+    end
+
     it "keeps account changes, privacy differences and a quota stop visible in the summary in #{language}" do
       admin.update!(language_preference: language.to_s)
       other = create(

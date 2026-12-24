@@ -570,13 +570,29 @@ module Lalabase
       def embedding_switch?(organisation, package:)
         return false unless organisation
 
-        destination = embedding_identity_for(organisation, package: package)
+        destination = selection_destination(organisation, package)
         previous = begin
-          current_embedding_identity(organisation)
+          selection_destination(organisation, :current)
         rescue MissingCredentialError
           nil
         end
         destination != previous
+      rescue MissingCredentialError => e
+        e.reason == :conflict && ::Embeddings::Installation.installed?
+      end
+
+      # Before the first order, two accounts on the same host may still
+      # have the same legacy triple. The package must not silently swap them.
+      def selection_destination(organisation, package)
+        return embedding_identity_for(organisation, package:) unless ::Embeddings::Installation.installed?
+
+        configured_descriptor(organisation, package).destination
+      end
+      private_class_method :selection_destination
+
+      def restores_active_access?(organisation, package:)
+        row = active_space_row(organisation)
+        row && !row.retired_at && descriptor_from_space(row).destination == configured_descriptor(organisation, package).destination
       rescue MissingCredentialError
         false
       end

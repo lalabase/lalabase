@@ -387,6 +387,8 @@ en:
             page: "Check search model"
             title: "Check search model"
             intro: "This checks the search model of “%{target}”. The page changes nothing and sends nothing to a provider."
+            before_cutover: "Your current search index stays in place. The operator must finish the initial migration before you can change the search model. Your selection has not changed."
+            first_package: "Choosing this package does not start a search index rebuild or use credits for one."
             compare_heading: "Model used by search"
             today: "Active today"
             candidate: "Checked"

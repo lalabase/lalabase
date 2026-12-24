@@ -355,10 +355,14 @@ Important:
      against the attested source. An abort retains that binding. Old providers recheck
      the credential and deployment under the lock after checking quota. The generation
      dispatch decision runs under the same lock as the final source check.
-     A generation refusal never opens a fallback provider.
+     A generation refusal never opens a fallback provider. Before the initial
+     migration `selection_destination` includes the access and deployment on
+     enabled installations, even when both packages use the same host and model.
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
-     against its reservation. UsageTracking records a search per request and
+     against its reservation. If the deployment changes in flight, the worker
+     can still account for its own request and pause. An unknown outcome keeps
+     the reservation open for reconciliation. UsageTracking records a search per request and
      ordinary document edits per processing run. Project and symbol updates
      have no separate usage row, as in the standard index.
      An outstanding build request retains the rate, credit block size and

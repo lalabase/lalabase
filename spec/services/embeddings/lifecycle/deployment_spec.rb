@@ -108,6 +108,24 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
     end
   end
 
+  it 'settles a reserved answer if a different client version appears during HTTP' do
+    tagged do
+      first_activation
+      create(:project_capability, project:, description: 'one')
+      started = transition(:start, customer_order)
+      wire.on_request = lambda do |_|
+        db.execute("SET application_name = 'old'")
+        nil
+      end
+      described_class::OperationsJob.new.perform(messages_for_job.last)
+      expect(gate.call).to be(false)
+      expect(live.resolve.order).to have_attributes(state: 'paused', inflight_batch: nil)
+      expect(org.ai_usages.pluck(:tokens_used)).to eq([3])
+      expect(stored(started.target_generation_id, type: 'ProjectCapability')).to be_empty
+      expect(wire.calls.size).to eq(1)
+    end
+  end
+
   it 'withdraws rich text changed without callbacks under the same barrier' do
     first = first_activation
     input = note_text('withdrawn', create_embeddings: true)

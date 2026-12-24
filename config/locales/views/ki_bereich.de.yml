@@ -407,6 +407,8 @@ de:
             page: "Suchmodell prüfen"
             title: "Suchmodell prüfen"
             intro: "Geprüft wird das Suchmodell von „%{target}“. Diese Seite ändert nichts und sendet nichts an einen Anbieter."
+            before_cutover: "Der bisherige Suchindex bleibt erhalten. Bevor du das Suchmodell wechseln kannst, muss der Betreiber den ersten Umstieg abschließen. Die Auswahl wurde nicht geändert."
+            first_package: "Du wählst das Paket. Dabei startet kein Neuaufbau des Suchindex und es werden keine Credits dafür verbraucht."
             compare_heading: "Modell der Suche"
             today: "Heute aktiv"
             candidate: "Geprüft"

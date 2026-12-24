@@ -958,15 +958,21 @@ Directory overview (selection):
   * **The review in the AI settings**: `Lifecycle::Review` (built with an organisation and an
     authority) answers the access page and `confirm_package` in plain values and words. It gets
     there through one seam, `AiSettingsController#embedding_review`, a private method that
-    calls `Installation.review` from the first approval onwards. Without a review both pages and
-    `select_package` follow the standard path. `#overview` counts nothing (the page has many cards),
+    calls `Installation.review` from the first approval onwards. Before approval
+    `Actors::SelectAiPackage.before_cutover` protects the working index on an enabled
+    installation. It permits a first access or restoring the same active destination
+    without scheduling a rebuild. The standard path remains unchanged on installations
+    that never opted in. `#overview` counts nothing (the page has many cards),
     `#check` measures the one target that was asked about and never writes, `#decide` approves
     the offer that was shown and nothing else. nil from `#decide` hands the choice to
     `Actors::SelectAiPackage`, only for a tier of the package in force or a package that
     leaves the active search in place. The actor skips the standard switch on that path. For a package change the actor checks
     the active generation, both packages' terms and the ordinary selection token again
     under the organisation lock. A tier change keeps the ordinary token. The offer travels encrypted for one person and
-    organisation, because its seal can be read and names an account. Texts:
+    organisation, because its seal can be read and names an account.
+    `Store#check_consent!` compares the approved disclosure of both packages with the
+    current one at start, before sending and through activation. Only the comparison
+    digest is saved alongside a customer order. Texts:
     `views.organisations.ai_overview.model_change`, one line per word of the review
     (`spec/locales/embedding_model_review_keys_spec.rb`). ⚠️ An estimate is no price: without
     `Authority::Price` there is nothing to confirm. Who gets the texts is read from the access

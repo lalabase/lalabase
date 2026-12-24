@@ -32,7 +32,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   the original account binding. Local full text remains available when sending
   is suspended. The package list, model review and index status start with
   a summary. Customers can expand the technical details without changing
-  the offer or starting a build.
+  the offer or starting a build. Once enabled, package selection cannot
+  start a standard rebuild before the first migration. Changes to the
+  reviewed terms block delivery and activation. A deployment change during
+  a request pauses the build and preserves any known charge.
 
 - Internal services can track approvals, build attempts and activation history for
   search indexes, and can search, fill and inspect one such index at a time, through

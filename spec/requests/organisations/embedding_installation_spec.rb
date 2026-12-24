@@ -58,6 +58,90 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
     expect(wire.calls).to be_empty
   end
 
+  context 'before the first order', :first_approval do
+    def open_choice(other)
+      next_operation
+      get confirm_package_organisation_ai_settings_path(org, ai_package_id: other.id)
+      page
+    end
+
+    def standard_fields(other)
+      open_choice(other).find("form[action='#{select_package_organisation_ai_settings_path(org)}']")
+                        .all('input[type="hidden"]', visible: :all).to_h { |input| [input['name'].to_sym, input.value] }
+    end
+
+    it 'keeps a working index when a pre-release confirmation arrives after opening the installation' do
+      space = Embeddings::EnsureSpace.call(organisation: org)
+      org.update_column(:active_embedding_space_id, space.id)
+      other = publish('another')
+      allow(described_class::Release).to receive(:installed?).and_return(false)
+      old = standard_fields(other)
+      allow(described_class::Release).to receive(:installed?).and_return(true)
+      clear_enqueued_jobs
+
+      expect(open_choice(other)).to have_css('[data-model-check="cutover"]')
+      expect(page).to have_no_css('input[name="selection_token"]', visible: :all)
+      confirm(other, **old)
+      fresh = Actors::SelectAiPackage.selection_params(org.reload, package: other)
+      confirm(other, **fresh)
+      expect(org.reload.ai_package_id).to eq(package.id)
+      expect(org.active_embedding_space_id).to eq(space.id)
+      expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+      expect(messages_for_job).to be_empty
+      expect(wire.calls).to be_empty
+    end
+
+    it 'does not reopen the standard switch after an approval is cancelled before start' do
+      space = Embeddings::EnsureSpace.call(organisation: org)
+      org.update_column(:active_embedding_space_id, space.id)
+      permit
+      transition(:abort, approve_plan, reason: 'operator')
+      other = publish('another')
+      expect(open_choice(other)).to have_css('[data-model-check="cutover"]')
+      confirm(other, **Actors::SelectAiPackage.selection_params(org.reload, package: other))
+      expect(org.reload.ai_package_id).to eq(package.id)
+      expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+      expect(wire.calls).to be_empty
+    end
+
+    [true, false].each do |with_pointer|
+      it "protects a working access from another account on the same host and model (pointer: #{with_pointer})" do
+        org.update_column(:active_embedding_space_id, Embeddings::EnsureSpace.call(organisation: org).id) if with_pointer
+        access = create(:ai_credential, :openai_compatible, :eu_company, region: 'eu', access_token: wire.key('other'), api_base: credential.api_base)
+        other = publish('first', access:, binding: SecureRandom.uuid)
+        confirm(other, **Actors::SelectAiPackage.selection_params(org.reload, package: other))
+        expect(org.reload.ai_package_id).to eq(package.id)
+        expect(open_choice(other)).to have_css('[data-model-check="cutover"]')
+        expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+        expect(wire.calls).to be_empty
+      end
+    end
+
+    it 'allows restoring the exact active access without starting another build' do
+      space = Embeddings::EnsureSpace.call(organisation: org)
+      org.update_columns(active_embedding_space_id: space.id, ai_package_id: nil, ai_package_tier_key: nil, embedding_access_token: nil)
+      expect(open_choice(publish('another'))).to have_css('[data-model-check="cutover"]')
+      confirm(package, **standard_fields(package))
+      expect(org.reload.ai_package_id).to eq(package.id)
+      expect(org.active_embedding_space_id).to eq(space.id)
+      expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+      expect(wire.calls).to be_empty
+    end
+
+    it 'allows a first package for an unconfigured organisation without queuing a rebuild' do
+      org.update_columns(ai_package_id: nil, ai_package_tier_key: nil, embedding_access_token: nil)
+      other = publish('another')
+      fields = standard_fields(other)
+      expect(page).to have_css('[data-model-check="initial"]')
+      confirm(other, **fields)
+      expect(org.reload.ai_package_id).to eq(other.id)
+      expect(org.active_embedding_space_id).to be_nil
+      expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+      expect(messages_for_job).to be_empty
+      expect(wire.calls).to be_empty
+    end
+  end
+
   it 'keeps the existing search and indexing recipients visible until the initial start', :first_approval do
     space = Embeddings::EnsureSpace.call(organisation: org)
     org.update_column(:active_embedding_space_id, space.id)

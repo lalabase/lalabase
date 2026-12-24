@@ -42,10 +42,7 @@ module Embeddings
         raise Refused, :stale if disclosure && offer.tier_key != @store.selection_tier_key
         raise Refused, :stale unless review!(subject, offer.tier_key, :approve) == offer.price
 
-        if disclosure
-          comparison = { source: @store.active_disclosure.to_h, destination: @store.disclosure(subject.package_id, subject.target).to_h }
-          raise Refused, :stale unless comparison.as_json == disclosure
-        end
+        raise Refused, :stale if disclosure && @store.comparison(subject.package_id, subject.target) != disclosure
         raise Refused, :consumed if @store.history.where.not(id: @store.pending&.id).exists?(id: offer.id)
 
         if @store.pending
@@ -98,6 +95,8 @@ module Embeddings
         when *FINAL
           verify!(row, order, action)
           @authority.ensure_released! if @store.verified?
+          # The comparison can take minutes. Terms may expire while it runs.
+          @store.check_consent!(row, refresh: true)
           action == :ready ? row.update!(state: 'ready') : hand_over!(row)
         end
         Budget.track(row.receipt) if @store.verified? && action == :abort && row.approver_kind == 'operator'
@@ -136,6 +135,8 @@ module Embeddings
                               restore_generation_id: (row.target_generation_id if row.kind == 'rollback'))
         raise Refused, :stale unless subject.from_activation_id == @store.active&.id
         raise Refused, :price_changed unless validate!(subject, action:) == price_of(row)
+
+        @store.check_consent!(row)
 
         subject
       end

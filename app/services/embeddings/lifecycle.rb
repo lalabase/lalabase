@@ -222,6 +222,7 @@ module Embeddings
         live = confirm!(store, route, before_send: true)
         store.check_delivery!(live)
         yield store.org, store.package(live.package_id) if block_given?
+        store.check_consent!(store.pending, refresh: true) if final && live.role != :reader && live.generation_id == store.pending&.target_generation_id
         nil
       end
     end
@@ -276,7 +277,7 @@ module Embeddings
     def finish_request(order, tokens: @authority.tokens)
       snapshot(write: :shared) do |store|
         row = store.settleable(order.id)
-        raise Refused, :wrong_batch unless store.verified? && @authority.worker?(Place.for(order))
+        raise Refused, :wrong_batch unless store.verified? && @authority.owns_reservation?(order)
         raise Refused, :wrong_batch unless row&.inflight_batch && row.inflight_batch == order.inflight_batch
 
         Settlement.new(store:, row:).finish(tokens:, actor_id: row.approved_by_id)

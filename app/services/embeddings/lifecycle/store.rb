@@ -319,6 +319,20 @@ module Embeddings
         raise Refused, :invalid_tier unless @tier && [@tier.ai_package_id, @tier.key] == [package_id, key] && !@tier.chat_failure
       end
 
+      # A customer consents to the disclosed comparison, including the
+      # effective terms of all tiers. Keep only a fingerprint for this order.
+      def comparison(package_id, target)
+        { source: active_disclosure.to_h, destination: disclosure(package_id, target).to_h }.as_json
+      end
+
+      def check_consent!(row, refresh: false)
+        return unless verified? && row.kind == 'selection'
+
+        @disclosed = nil if refresh
+        @consent ||= Register.read("consent:#{org.id}:#{row.id}")
+        raise Refused, :stale unless @consent == consent_digest(row.approval.fetch('package_id'), generation(row))
+      end
+
       def create_order(offer)
         subject = offer.subject
         Budget.check!(offer.price.limit_units) if verified? && subject.approver_kind == 'operator'
@@ -328,6 +342,7 @@ module Embeddings
         order = history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,
                                 approved_at: Time.current, **subject.to_h.slice(:kind, :approver_kind, :approved_by_id,
                                                                                 :from_activation_id, :restore_activation_id)).receipt
+        Register.write("consent:#{org.id}:#{order.id}", consent_digest(subject.package_id, subject.target)) if verified? && subject.kind == 'selection'
         Budget.track(order) if verified? && subject.approver_kind == 'operator'
         audit(:approve, subject.approved_by_id, nil, order)
         order
@@ -348,6 +363,10 @@ module Embeddings
       end
 
       private
+
+      def consent_digest(package_id, target)
+        Digest::SHA256.hexdigest(comparison(package_id, target).to_json)
+      end
 
       def package_with_terms(id)
         catalogue = AiPackage.where(kind: AiPackage::CURATED)

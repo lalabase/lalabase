@@ -279,7 +279,8 @@ module Organisations
       # An absent destination has no migration cost, but does change what
       # search can do. A saved confirmation link must still explain that.
       @target_search_failure = ::Lalabase::Llm::Factory.embedding_failure(@organisation, package: @target_package)
-      unless @target_search_failure || switch_moves_lane?
+      moving = switch_moves_lane?
+      unless @target_search_failure || moving
         return redirect_to(organisation_ai_settings_path(@organisation),
                            notice: t('views.organisations.ai_settings.packages.switch.same_lane'))
       end
@@ -289,6 +290,7 @@ module Organisations
                            alert: t("#{Actors::SelectAiPackage::ERROR_SCOPE}.conflicting_deployment"))
       end
 
+      @before_cutover = Actors::SelectAiPackage.before_cutover(@organisation, package: @target_package) if moving
       load_switch_consequences
     end
 
@@ -564,7 +566,7 @@ module Organisations
         @current_package = package if package&.curated?
       end
       compare_claims
-      return if @target_search_failure || !@organisation.ai_enabled?
+      return if @before_cutover || @target_search_failure || !@organisation.ai_enabled?
 
       @estimate = ::Embeddings::SwitchEstimate.call(organisation: @organisation)
       load_quota_consequences

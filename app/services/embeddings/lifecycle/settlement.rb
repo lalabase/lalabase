@@ -29,10 +29,8 @@ module Embeddings
         raise Refused, :unbounded unless largest.is_a?(Integer) && largest.between?(1, proof.fetch('tokens_per_input'))
 
         amount = tariff.reservation(count)
-        if !operator? && credential.included_in_quota?
-          ledger = Lalabase::Llm::QuotaLedger.for(@org)
-          raise Refused, :quota if amount > ledger.hard_limit - ledger.used
-        end
+        # Store already checked the live monthly gate. The conservative
+        # reservation limits this order. Only actual usage consumes quota.
         reference = SecureRandom.uuid
         Register.write("request:#{reference}", { rate: credential.embedding_cost_per_1m_cents, counted: credential.included_in_quota?, count:, bound: count * proof.fetch('tokens_per_input') })
         [amount, reference]

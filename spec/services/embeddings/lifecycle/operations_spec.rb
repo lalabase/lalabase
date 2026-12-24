@@ -181,8 +181,8 @@ RSpec.describe Embeddings::Lifecycle, 'operator commands', :ci_guard, :chat_wire
     next_operation
     expect(search_index(verified).embed('question', org)).to be_present
     expect(org.ai_usages.where(action: 'semantic_search').count).to eq(1)
-    second = create(:project_capability, project:, description: 'ordinary change')
-    described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'ProjectCapability', ids: [second.id])
+    second = ticket_text('ordinary change')
+    described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [second.id])
     expect(org.ai_usages.where(action: 'document_indexing').count).to eq(2)
   end
 
@@ -790,10 +790,10 @@ RSpec.describe Embeddings::Lifecycle, 'operator commands', :ci_guard, :chat_wire
   it 'files the ordinary edit that paid the last credit' do
     first_activation
     org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)
-    row = create(:project_capability, project:, description: 'last permitted input')
+    row = ticket_text('last permitted input')
     write = lambda do
       next_operation
-      described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'ProjectCapability', ids: [row.id])
+      described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [row.id])
     end
     expect(write.call).to eq([row.id])
     expect_refusal(:quota, &write)
@@ -955,5 +955,149 @@ RSpec.describe Embeddings::Lifecycle, 'operator commands', :ci_guard, :chat_wire
     ensure
       previous ? ENV['LOCALE'] = previous : ENV.delete('LOCALE')
     end
+  end
+
+  it 'names budget when the first physical request consumed all remaining units' do
+    credential.update_column(:embedding_cost_per_1m_cents, 2)
+    permit
+    wire.on_request = ->(_) { next_operation && nil }
+    ticket_text('one')
+    create(:project_capability, project:, description: 'two')
+    start_build(limit: 20)
+    perform_build
+    expect(live.resolve.order).to have_attributes(state: 'paused', reason: 'budget', reserved_units: 20)
+    expect(wire.calls.size).to eq(1)
+    expect(org.ai_usages).to be_empty
+  end
+
+  it 'names quota when the last available credit was spent by the first request' do
+    first_activation
+    org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)
+    wire.on_request = ->(_) { next_operation && nil }
+    ticket_text('one')
+    create(:project_capability, project:, description: 'two')
+    transition(:start, customer_order)
+    perform_build
+    expect(live.resolve.order).to have_attributes(state: 'paused', reason: 'quota', reserved_units: 1)
+    expect(wire.calls.size).to eq(1)
+    expect(org.ai_quota_ledger.used).to eq(1)
+  end
+
+  it 'charges actual usage against quota independently of the conservative order reservation' do
+    first_activation
+    access = run_action(:inspect_access, credential_id: credential.id)
+    run_action(:confirm, **access, tokens_per_input: 8192, account_id: live.resolve.active.recipient.fetch('account_id'), same_account: true)
+    org.update_columns(ai_quota_credits_override: 4, ai_quota_buffer_override: 0)
+    create(:project_capability, project:, description: 'small input')
+    transition(:start, customer_order)
+    perform_build
+    expect(wire.calls.size).to eq(1)
+    expect(org.ai_quota_ledger.used).to eq(1)
+    expect(live.resolve.order).to have_attributes(state: 'building', reserved_units: 9)
+  end
+
+  it 'does not add metering to ordinary project indexing' do
+    first_activation
+    row = create(:project_capability, project:, description: 'ordinary change')
+    described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'ProjectCapability', ids: [row.id])
+    expect(wire.calls.size).to eq(1)
+    expect(org.ai_usages).to be_empty
+  end
+
+  it 'never prints credentials embedded in current or historical model names' do
+    model = "bad-#{credential.access_token}"
+    package.update_column(:embedding_model, model)
+    create(:content_embedding, organisation: org, embeddable: ticket_text('sample'), embedding_model: model)
+    next_operation
+    result = described_class::Overview.call { next_operation }
+    expect(result.to_json.include?(credential.access_token)).to be(false)
+    expect(result[:organisations].sole[:reasons]).to include(:invalid_model)
+    expect(wire.calls).to be_empty
+  end
+
+  context 'metering a multi-fragment document' do
+    include_context 'native access', 'google'
+
+    it 'keeps one usage row for all physical requests in an ordinary document change' do
+      first_activation
+      org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)
+      note = create(:note, organisation: org, project:, creator: admin, content: Array.new(100) { |i| "Part #{i} of the note." }.join(' '))
+      worker = described_class::Participant.new(authority: verified, place: live.place)
+      native_endpoint
+      next_operation
+      Embeddings::SourceChanges.with(worker) { EmbeddingProcessingJob.new.perform(record_class: Note, record_id: note.id) }
+      next_operation
+      expect(note.fragments.count).to be > 1
+      expect(transfers.size).to eq(note.fragments.count)
+      expect(org.ai_usages.pluck(:tokens_used, :credits_used)).to eq([[3 * transfers.size, 1]])
+      expect(org.ai_quota_ledger.used).to eq(1)
+    end
+  end
+
+  context 'with an incompatible OpenAI dimension' do
+    include_context 'native access', 'openai'
+
+    it 'keeps an invalid model profile out of installation totals' do
+      permit
+      package.update_columns(embedding_dims: 3072, embedding_model: 'text-embedding-3-small')
+      expect_refusal(:invalid_profile) { run_action(:plan, **target) }
+      next_operation
+      report = described_class::Overview.call { next_operation }
+      row = report[:organisations].sole
+      expect(row[:reasons]).to include(:invalid_profile)
+      expect(row).to include(payer: :invalid, estimate: nil)
+    end
+  end
+
+  it 'rechecks the receiver after the source and session check, before dispatch' do
+    proof = attest
+    run_action(:ceiling, limit: 500)
+    create(:project_capability, project:, description: 'do not transmit')
+    start_build
+    at_check = Queue.new
+    proceed = Queue.new
+    allow_any_instance_of(described_class::Claims).to receive(:held!).and_wrap_original do |original|
+      original.call.tap do
+        at_check << true
+        Timeout.timeout(10) { proceed.pop }
+      end
+    end
+    job = described_class::OperationsJob.new
+    allow(job).to receive(:release).and_return(release)
+    message = messages_for_job.sole
+    worker, pid = in_thread(:building) { job.perform(message) }
+    Timeout.timeout(10) { at_check.pop }
+    run_action(:revoke, credential_id: credential.id, account_id: proof[:account_id], previous_id: proof[:id])
+    proceed << true
+    values_of(worker)
+    expect(wire.calls).to be_empty
+    expect(live.resolve.order.inflight_batch).to be_nil
+    expect(org.ai_usages).to be_empty
+  ensure
+    stop([worker], [pid], proceed)
+  end
+
+  it 'reads the receipt and outstanding requests in a single status snapshot' do
+    permit
+    order = start_build
+    worker = described_class::Authority::Verified.new(organisation_id: org.id, release:, worker: described_class::Place.for(order))
+    reserved = described_class.new(organisation_id: org.id, authority: worker).execute(:reserve, actor: operator, order:, units: 1, largest: 3)
+    read = Queue.new
+    proceed = Queue.new
+    allow_any_instance_of(described_class::Status).to receive(:report).and_wrap_original do |original|
+      original.call.tap do
+        read << true
+        Timeout.timeout(10) { proceed.pop }
+      end
+    end
+    viewer, pid = in_thread(:status) { operations.call(action: :status, **identity, release:) }
+    Timeout.timeout(10) { read.pop }
+    transition(:settle, reserved, batch_id: reserved.inflight_batch.fetch('id'), tokens: 0)
+    proceed << true
+    view = values_of(viewer).sole
+    expect(view[:order]).to eq(reserved)
+    expect(view[:unsettled]).to eq([reserved])
+  ensure
+    stop([viewer], [pid], proceed)
   end
 end

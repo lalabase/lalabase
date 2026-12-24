@@ -117,8 +117,7 @@ module Embeddings
       end
 
       def status
-        report = lifecycle.status
-        report.to_h.merge(unsettled: Store.unsettled(@organisation_id), ceiling: Register.read('ceiling'), committed: Budget.committed)
+        lifecycle.operating_status
       end
 
       def command(order:, reason: nil, batch_id: nil, tokens: nil)

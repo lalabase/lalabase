@@ -46,27 +46,46 @@ module Embeddings
 
       def report
         credential = @destination.credential
+        check_target
         proof = Attestation.new(organisation_id: @org.id, credential_id: credential.id).current if credential
         inventory = Preflight::Inventory.new(organisation: @org, target: @destination)
         tariff = Tariff.new(credential:, operator: true, tokens_per_input: proof&.fetch('tokens_per_input'))
         result = tariff.measure(organisation: @org, target: @destination) { |batch| inventory.compare(batch) }
         result[:reasons] |= @destination.blockers
         result[:reasons] |= @destination.uncertainties.excluding(:account_unbound, :endpoint_unverified)
+        result[:reasons] |= [@invalid] if @invalid
         result[:reasons] << :unbound if credential && !proof
         result[:reasons] << :invalid_model if @destination.model && !@destination.report.dig(:configured, :model)
         result[:reasons] << :own_access if @destination.kind == 'own'
         result[:reasons] << :unknown_price unless tariff.basis
         result[:estimate] = result[:upper] = nil unless payer == :operator
         result.merge(organisation_id: @org.id, ai_enabled: @org.ai_enabled?, semantic: semantic?, payer:,
-                     target: @destination.report[:configured], credential_id: credential&.id, findings: inventory.uncertainties,
-                     coverage: inventory.report.slice(:legacy, :generations))
+                     target: @target, credential_id: credential&.id, findings: inventory.uncertainties,
+                     coverage: inventory.report.slice(:legacy, :generations).transform_values { |rows| rows.map { |row| row.except(:stamp) } })
       end
 
       private
 
+      # Never print editable legacy names. Even the current model has
+      # to pass the same checks as a proposed generation before display.
+      def check_target
+        return unless @destination.kind
+
+        store = Store.new(org: @org, authority: Authority.new, write: false)
+        id = store.selected_package_id
+        target = store.target(id)
+        @target = target.to_h.slice(:provider, :model, :dims, :profile)
+        store.check_model!(id, target)
+      rescue Refused => e
+        @invalid = e.reason == :invalid_recipient ? :invalid_model : e.reason
+      rescue ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
+        @invalid = :invalid_access
+      end
+
       def payer
         return :disabled unless @org.ai_enabled?
         return :own if @destination.kind == 'own'
+        return :invalid if @invalid
         return :invalid unless @destination.credential && @destination.report.dig(:configured, :model) && @destination.blockers.empty?
 
         :operator

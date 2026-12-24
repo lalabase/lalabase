@@ -350,7 +350,9 @@ Important:
      Existing callers keep using the space contract below.
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
-     against its reservation. Ordinary writes and queries use UsageTracking.
+     against its reservation. UsageTracking records a search per request and
+     ordinary document edits per processing run. Project and symbol updates
+     have no separate usage row, as in the standard index.
      QuotaLedger uses the counting flag agreed at reservation for a generation
      build, even if its access is subsequently removed. A paid answer may use
      the final credit. A new request must pass the quota check again.

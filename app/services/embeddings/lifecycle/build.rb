@@ -100,6 +100,9 @@ module Embeddings
       end
 
       def fill(type, ids)
+        # A previous request may have spent the last available units.
+        # Check before taking any more input claims.
+        open_route if verified? && @after
         shipment = Shipment.new(lifecycle: @lifecycle, type:, ids:, cuts: @cuts)
         Claims.hold(names: ids.map { |id| [@route.generation_id, type, id] }, within: @worker) do |claims|
           tries = 0

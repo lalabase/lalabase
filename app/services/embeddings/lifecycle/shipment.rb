@@ -85,9 +85,10 @@ module Embeddings
         raise Refused.new(:invalid_input), cause: nil
       end
 
-      # The block is asked last, in the same look at the database.
+      # The block checks session ownership after reading the sources.
+      # Only the final dispatch marks the shipment as sent.
       def deliver(route, &)
-        answer = @lifecycle.embed(route:, input: @texts) { |org| still_open!(org, route, &) }
+        answer = @lifecycle.embed(route:, input: @texts, dispatched: -> { @sent = true }) { |org| still_open!(org, route, &) }
         @vectors = answer.vectors
       end
 
@@ -121,7 +122,6 @@ module Embeddings
         raise Refused, :drifted unless @inputs.all? { |input| now[input.id] == input && kept[input.id] != input.source_hash }
 
         yield if block_given?
-        @sent = true
       end
 
       def judge(org, route, packing: false)

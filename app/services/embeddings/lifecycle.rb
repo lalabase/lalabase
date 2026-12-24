@@ -110,6 +110,15 @@ module Embeddings
       snapshot { |store| Status.new(store:).report }
     end
 
+    # The receipt, outstanding requests and liabilities must agree even
+    # when a request settles during a long count.
+    def operating_status
+      snapshot do |store|
+        report = Status.new(store:).report
+        report.to_h.merge(unsettled: Store.unsettled(@organisation_id), ceiling: Register.read('ceiling'), committed: Budget.committed)
+      end
+    end
+
     # What approving a choice would mean. Nothing is written, sent or put into
     # the queue, whatever the answer is.
     def appraise(actor:, package_id:)
@@ -186,8 +195,8 @@ module Embeddings
 
     # The block is the caller's own last question. It is asked in front of each
     # physical request, in the look at the database that confirmed the route.
-    def embed(route:, input:, &)
-      result = Lalabase::Llm::Factory.embed_generation(self, route:, input:, &)
+    def embed(route:, input:, dispatched: nil, &)
+      result = Lalabase::Llm::Factory.embed_generation(self, route:, input:, dispatched:, &)
       Result.new(route, result.fetch(:embeddings), result.fetch(:total_tokens))
     end
 
@@ -206,6 +215,17 @@ module Embeddings
       @authority.dispatch!(route, count) if @authority.is_a?(Authority::Verified)
     end
 
+    # The standard document processor meters a whole run, including any
+    # paid prefix on failure. Project indexing has no separate usage row.
+    def writing(type)
+      @document = type == 'Fragment'
+      @inputs = @tokens = 0
+      yield
+    ensure
+      record_usage(@provider, @model, Tariff::INDEXING, @tokens, @inputs) if @document && @inputs.positive?
+      @provider = @model = @document = nil
+    end
+
     # Called once per physical response, including paid invalid answers.
     # A build carries its usage to the atomic settlement. Ordinary work uses
     # the same usage writer as the standard index, on the access that served it.
@@ -213,16 +233,15 @@ module Embeddings
       return unless @authority.is_a?(Authority::Verified)
       return @authority.received(route, tokens) if route.role == :build
 
-      action = route.role == :reader ? Tariff::REGISTRY::SEMANTIC_SEARCH : Tariff::INDEXING
-      org = Organisation.find(@organisation_id)
-      ActsAsTenant.with_tenant(org) do
-        usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model: route.target.model,
-                                                              action:, fragment_count: count)
-        raise Refused, :booking_failed unless usage&.persisted?
-
-        # This answer may have used the last credit. Only the exact route
-        # that paid can read or commit it. Every dispatch still checks quota.
+      if route.role == :reader
+        record_usage(provider, route.target.model, Tariff::REGISTRY::SEMANTIC_SEARCH, tokens, count)
+        # Only the query that paid the last credit can use that answer.
         @paid[route] = true
+      elsif @document
+        @provider ||= provider
+        @model ||= route.target.model
+        @inputs += count
+        @tokens += tokens.to_i
       end
     end
 
@@ -261,12 +280,22 @@ module Embeddings
 
     private
 
+    def record_usage(provider, model, action, tokens, count)
+      org = Organisation.find(@organisation_id)
+      ActsAsTenant.with_tenant(org) do
+        usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model:,
+                                                              action:, fragment_count: count)
+        raise Refused, :booking_failed unless usage&.persisted?
+      end
+    end
+
     def confirm!(store, route, before_send: false)
       raise Refused, :stale unless route.is_a?(Route) && !route.reason && ROLES.include?(route.role)
 
       resolution = Resolution.new(store:)
       live = resolution.route(route.role, batch: route.batch_id)
       return live if route == live
+      raise Refused, live.reason if route.role == :build && @authority.is_a?(Authority::Verified) && %i[quota budget].include?(live.reason)
 
       if before_send && route.role == :writer
         # A build may have reserved a request while this writer waited for a token.

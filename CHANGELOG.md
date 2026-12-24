@@ -189,6 +189,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 - Clearing a permission in the role editor now revokes it on save. Previously
   an unchecked box could leave the permission in effect.
+- The link in a notification mail that ends the mails of one kind works. It led
+  nowhere, its address was only "#". A failure while it is built is logged now.
 - When a file of a comment was refused, the comment was saved without it and without a word.
   It is not saved at all now, and a comment that could not be saved stays in its field:
   before, its text was gone, and a failed edit ended in an error.

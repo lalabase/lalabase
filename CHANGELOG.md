@@ -28,6 +28,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Fixed
 
+- The link in notification mails that ends mails of one kind works. It had the address
+  `#` and did nothing; it now opens the page that stops these mails, without signing in.
 - The mail about a changed priority arrives. Every delivery of it failed, and the e-mail log of
   the admin area said so; the notification in the app was right. The mail says who changed the
   priority, from what to what, in the words of the project's field, and no longer calls the

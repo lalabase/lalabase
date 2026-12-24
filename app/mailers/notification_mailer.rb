@@ -440,9 +440,12 @@ class NotificationMailer < ApplicationMailer
   def generate_unsubscribe_url(recipient, event_type)
     Rails.application.routes.url_helpers.unsubscribe_notifications_url(
       token: generate_unsubscribe_token(recipient, event_type),
-      locale: I18n.locale.to_s
+      locale: I18n.locale.to_s,
+      host: default_url_options[:host],
+      protocol: default_url_options[:protocol]
     )
-  rescue StandardError
+  rescue StandardError => e
+    Rails.logger.error "Failed to generate notification unsubscribe URL: #{e.message}"
     '#'
   end
 
@@ -467,7 +470,8 @@ class NotificationMailer < ApplicationMailer
     }
 
     JWT.encode(payload, Rails.application.secret_key_base, 'HS256')
-  rescue StandardError
+  rescue StandardError => e
+    Rails.logger.error "Failed to generate notification unsubscribe token: #{e.message}"
     'invalid'
   end
 

@@ -135,6 +135,41 @@ RSpec.describe NotificationMailer, type: :mailer do
     end
   end
 
+  describe 'the unsubscribe link' do
+    # The suite sets a host on the ROUTES, no environment of the application does. The
+    # link was "#" everywhere else, and the examples that read it here stayed green.
+    around do |example|
+      of_routes = Rails.application.routes.default_url_options.delete(:host)
+      of_mailers = ActionMailer::Base.default_url_options
+      ActionMailer::Base.default_url_options = { host: 'lala.example.com', protocol: 'https' }
+      example.run
+    ensure
+      ActionMailer::Base.default_url_options = of_mailers
+      Rails.application.routes.default_url_options[:host] = of_routes
+    end
+
+    it 'is a full address on the host of the mailer in both parts' do
+      ticket = create(:ticket, project: project, organisation: organisation)
+      row = create(:notification, recipient: recipient, organisation: organisation, project: project,
+                                  notifiable: ticket, event_type: 'ticket_assigned', channel: 'email')
+      mail = described_class.ticket_assignment(row)
+      address = 'https://lala.example.com/unsubscribe/notifications?'
+
+      expect(Nokogiri::HTML(mail.html_part.body.to_s).css('a').map { |link| link['href'] })
+        .to include(start_with(address))
+      expect(mail.text_part.body.to_s).to include(address)
+    end
+
+    it 'logs why there is no address' do
+      allow(JWT).to receive(:encode).and_raise(ArgumentError, 'no key')
+      allow(Rails.logger).to receive(:error)
+
+      described_class.index_completed(notification('index_completed')).message
+
+      expect(Rails.logger).to have_received(:error).with(/unsubscribe token: no key/)
+    end
+  end
+
   # The mailer writes the delivered subject itself; EmailDeliveryJob passes none.
   # Regression for the "Code index ready: item" bug: the repo full_name must stay in it.
   describe 'delivered subject (EmailDeliveryJob pipeline)' do

@@ -59,7 +59,8 @@ module Embeddings
         result[:reasons] << :own_access if @destination.kind == 'own'
         result[:reasons] << :unknown_price unless tariff.basis
         result[:estimate] = result[:upper] = nil unless payer == :operator
-        result.merge(organisation_id: @org.id, ai_enabled: @org.ai_enabled?, semantic: semantic?, payer:,
+        blocker = search_blocker
+        result.merge(organisation_id: @org.id, ai_enabled: @org.ai_enabled?, semantic: blocker.nil?, search_blocker: blocker, payer:,
                      target: @target, credential_id: credential&.id, findings: inventory.uncertainties,
                      coverage: inventory.report.slice(:legacy, :generations).transform_values { |rows| rows.map { |row| row.except(:stamp) } })
       end
@@ -91,13 +92,17 @@ module Embeddings
         :operator
       end
 
-      def semantic?
-        return false unless @org.ai_enabled?
+      # The current search may be out of quota even where an
+      # operator-funded cutover is possible.
+      def search_blocker
+        return :ai_disabled unless @org.ai_enabled?
 
         Lalabase::Llm::Factory.for_embeddings(@org, space: :active)
-        true
-      rescue Lalabase::Llm::Factory::MissingCredentialError, Lalabase::Llm::QuotaExceededError, ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
-        false
+        nil
+      rescue Lalabase::Llm::QuotaExceededError
+        :quota
+      rescue Lalabase::Llm::Factory::MissingCredentialError, ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
+        :invalid_access
       end
     end
   end

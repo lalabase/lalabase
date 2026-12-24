@@ -411,4 +411,52 @@ RSpec.describe Embeddings::Lifecycle, 'generation recovery', :ci_guard, :chat_wi
   ensure
     stop([worker], [pid], proceed)
   end
+
+  %i[access source].each do |change|
+    it "serializes withdrawal of the #{change} with the final source and recipient decision" do
+      proof = attest
+      run_action(:ceiling, limit: 500)
+      source = note_text('Text.').fragmentable
+      order = start_build
+      reading = Queue.new
+      proceed = Queue.new
+      withdrawn = Queue.new
+      allow_any_instance_of(described_class::Shipment).to receive(:still_open!).and_wrap_original do |original, *args|
+        reading << true
+        Timeout.timeout(10) { proceed.pop }
+        original.call(*args)
+      end
+      wire.on_request = lambda do |_|
+        expect(db.transaction_open?).to be(false)
+        Timeout.timeout(10) { withdrawn.pop }
+        nil
+      end
+      job = described_class::OperationsJob.new
+      allow(job).to receive(:release).and_return(release)
+      message = messages_for_job.sole
+      worker, pid = in_thread(:building) { job.perform(message) }
+      Timeout.timeout(10) { reading.pop }
+      revoker, other_pid = in_thread(:withdrawing, tenant: org) do
+        if change == :access
+          operations.call(action: :revoke, **identity, release:, credential_id: credential.id, account_id: proof[:account_id], previous_id: proof[:id])
+        else
+          participant = described_class::Participant.new(authority: verified)
+          Embeddings::SourceChanges.with(participant) { source.update!(create_embeddings: false) }
+        end
+        withdrawn << true
+      end
+      waits_for_decision = waiting_for_lock?(other_pid, within: 3)
+      values_of(revoker) unless waits_for_decision
+      proceed << true
+      values_of(worker, revoker)
+      expect(wire.calls.size).to eq(waits_for_decision ? 1 : 0)
+      expect(waits_for_decision).to be(true)
+      expect(stored(order.target_generation_id, type: 'Fragment')).to be_empty
+      expect(live.resolve.order.inflight_batch).to be_nil
+      expect(org.ai_usages).to be_empty
+    ensure
+      withdrawn&.push(true)
+      stop([worker, revoker], [pid, other_pid], proceed)
+    end
+  end
 end

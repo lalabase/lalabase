@@ -202,8 +202,11 @@ module Embeddings
 
     # Used only by the factory, before building the client and again inside
     # the adapter guard. The block must finish before the HTTP request.
-    def with_transport_access(route)
-      snapshot do |store|
+    def with_transport_access(route, final: false)
+      # Serialise the final decision with withdrawal. Hold these locks for
+      # the local checks only. The caller cannot dispatch before commit.
+      lock = :exclusive if final && @authority.is_a?(Authority::Verified)
+      snapshot(write: lock) do |store|
         live = confirm!(store, route, before_send: true)
         store.check_delivery!(live)
         yield store.org, store.package(live.package_id) if block_given?

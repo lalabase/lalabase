@@ -340,8 +340,10 @@ Important:
      `Factory.generation_target` without consulting legacy spaces. The v1 endpoint is
      the SHA-256 of a JSON array containing scheme, lower-case hostname, effective port
      and SDK path. Vertex uses the regional predict path with a literal `{model}` slot.
-     Only an explicitly authorized, cost-free transport can exercise
-     `Factory.embed_generation` through the lifecycle. It builds from current access,
+     Only an explicitly authorized transport can exercise
+     `Factory.embed_generation` through the lifecycle. A paid build also
+     requires a committed reservation. The final decision locks sources and
+     access together and releases the locks before HTTP. It builds from current access,
      applies the generation's model and dimensions profile and checks again immediately
      before sending. Only rotation detected before dispatch may rebuild the client.
      A caller may ask a last question of its own in that check (the block of

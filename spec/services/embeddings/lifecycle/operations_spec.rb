@@ -412,4 +412,32 @@ RSpec.describe Embeddings::Lifecycle, 'local maintenance', :ci_guard, :chat_wire
     expect(refusal['actual']).to eq(refusal['expected'])
     expect(wire.calls).to be_empty
   end
+
+  it 'explains when current semantic search is unavailable despite a valid operator target' do
+    credential.update_columns(embedding_cost_per_1m_cents: 2, included_in_quota: true)
+    org.update_columns(ai_quota_credits_override: 0, ai_quota_buffer_override: 0)
+    permit
+    result = described_class::Overview.call { next_operation }
+    row = result[:organisations].sole
+    expect(row).to include(payer: :operator, semantic: false, search_blocker: :quota)
+    expect(row[:reasons]).not_to include(:quota)
+    expect(run_action(:plan, **target)[:offer]).to be_present
+    expect(wire.calls).to be_empty
+  end
+
+  it 'retains only validated identifiers on a refused override at the console boundary' do
+    permit
+    approved = approve_plan
+    data = identity.merge(order: approved, release: credential.access_token)
+    code = described_class::Console.call(action: :start, locale: 'de', input: StringIO.new(data.to_json), output: StringIO.new)
+    expect(code).to eq(64)
+    events = SystemSetting.where("key LIKE 'embedding_operations:event:%'").pluck(:value)
+    expect(events.join.include?(credential.access_token)).to be(false)
+    refusal = events.map { |value| JSON.parse(value) }.select { |event| event['result'] == 'invalid_arguments' }.sole
+    expect(refusal).to include('actor_id' => operator.id, 'organisation_id' => org.id)
+    expect(refusal.dig('expected', 'id')).to eq(approved.id)
+    expect(refusal['actual']).to eq(refusal['expected'])
+    expect(live.resolve.order).to eq(approved)
+    expect(wire.calls).to be_empty
+  end
 end

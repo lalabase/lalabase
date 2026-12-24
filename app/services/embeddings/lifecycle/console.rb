@@ -21,14 +21,31 @@ module Embeddings
         output.puts JSON.generate(result.as_json.merge('summary' => I18n.t!("embedding_operations.#{action}", locale:)))
         0
       rescue ArgumentError, JSON::ParserError
-        unless action == :estimate
-          Register.record(action: Operations::ACTIONS.include?(action) ? action : :invalid, organisation_id: nil, actor_id: nil, result: :invalid_arguments)
-        end
+        record_invalid(action, options) unless action == :estimate
         failure(output, locale, :invalid_arguments, 64)
       rescue Refused => e
         failure(output, locale, e.reason, e.reason == :invalid_arguments ? 64 : 1)
       rescue StandardError
         failure(output, locale, :failed, 1)
+      end
+
+      # Even a forbidden override can carry a valid receipt. Record only
+      # validated identifiers and the journal's allowlist of state fields.
+      def self.record_invalid(action, options)
+        fields = options.is_a?(Hash) ? options : {}
+        organisation_id = fields['organisation_id'] if Lifecycle.uuid?(fields['organisation_id'])
+        actor_id = fields['operator_id'] if Lifecycle.uuid?(fields['operator_id'])
+        if organisation_id && Operations::COMMANDS.include?(action)
+          expected = supplied_order(organisation_id, fields['order'])
+          actual = Store.receipt(organisation_id, expected.id) if expected && actor_id
+        end
+        Register.record(action: Operations::ACTIONS.include?(action) ? action : :invalid, organisation_id:, actor_id:, expected:, actual:, result: :invalid_arguments)
+      end
+
+      def self.supplied_order(organisation_id, value)
+        Operations.receipt(organisation_id, value)
+      rescue ArgumentError, TypeError
+        nil
       end
 
       def self.failure(output, locale, reason, code)

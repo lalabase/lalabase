@@ -11,9 +11,9 @@ module Embeddings
     # itself, whoever runs the order gives it again.
     #
     # Every request takes a reservation first, and the vectors commit together
-    # with its settlement. A request whose outcome is unknown or useless keeps
-    # the reservation: then nothing is sent until somebody settled it. One that
-    # was refused before it left gives it back.
+    # with its settlement. An unknown outcome blocks further transport until
+    # explicit reconciliation. Unusable paid answers still cost money. A
+    # refusal before dispatch settles at zero. Reservations never decrease.
     #
     # A reservation closes the ordinary way for as long as its request takes, and
     # one request may carry a single text. A change that is put off more often than

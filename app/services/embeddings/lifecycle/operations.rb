@@ -15,6 +15,11 @@ module Embeddings
 
       def self.call(**) = new(**).call
 
+      def self.receipt(organisation_id, order)
+        order = Order.new(**order.symbolize_keys) if order.is_a?(Hash)
+        order if order.is_a?(Order) && order.organisation_id == organisation_id
+      end
+
       def initialize(action:, organisation_id:, operator_id:, release: Release, **params)
         @action = action
         @organisation_id = organisation_id
@@ -45,13 +50,7 @@ module Embeddings
         raise Refused, :invalid_organisation unless Lifecycle.uuid?(@organisation_id)
         raise Refused, :unauthorized unless Lifecycle.uuid?(@operator_id)
 
-        if COMMANDS.include?(@action)
-          order = @params.fetch(:order)
-          order = Order.new(**order.symbolize_keys) if order.is_a?(Hash)
-          raise Refused, :stale unless order.is_a?(Order) && order.organisation_id == @organisation_id
-
-          @expected = order
-        end
+        @expected = Operations.receipt(@organisation_id, @params.fetch(:order)) || raise(Refused, :stale) if COMMANDS.include?(@action)
         @operator = Beuser.find_by(id: @operator_id)
         raise Refused, :unauthorized unless @operator&.active_admin?
         raise Refused, :invalid_organisation unless Organisation.exists?(id: @organisation_id)

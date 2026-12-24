@@ -587,7 +587,7 @@ module Lalabase
       end
 
       # The same opt-in, active access and quota as a live search,
-      # without constructing an adapter or obtaining a token.
+      # without obtaining a token or sending a query.
       def embedding_search_blocker(organisation)
         current_embedding_access(organisation, :active, row_id: nil, rollback: false)
         nil
@@ -888,18 +888,19 @@ module Lalabase
       private_class_method :generation_answer
 
       def generation_request(provider, route, input)
-        if input.is_a?(Array)
-          # A repeated or missing position would file a vector under the wrong text.
-          return provider.embed_batch_with_usage(texts: input, model: route.target.model) do |positions|
-            raise ::Embeddings::Lifecycle::Refused, :invalid_answer unless Provider.embedding_positions_match?(positions, count: input.size)
-          end
-        end
+        # Some adapters report positions before returning usage. Keep
+        # the bill even for a response whose vectors must all be rejected.
+        positions = nil
+        batch = input.is_a?(Array)
+        result = if batch
+                   provider.embed_batch_with_usage(texts: input, model: route.target.model) { |reported| positions = reported }
+                 else
+                   provider.embed_with_usage(text: input, model: route.target.model) { |reported| positions = reported }
+                 end
+        valid = positions && Provider.embedding_positions_match?(positions, count: Array(input).size, allow_missing: !batch)
+        raise Provider::InvalidEmbeddingError.new('Invalid embedding positions', total_tokens: result[:total_tokens]) unless valid
 
-        # A single answer may leave its position out, and name no other one.
-        result = provider.embed_with_usage(text: input, model: route.target.model) do |positions|
-          raise ::Embeddings::Lifecycle::Refused, :invalid_answer unless Provider.embedding_positions_match?(positions, count: 1, allow_missing: true)
-        end
-        { embeddings: [result.fetch(:embedding)], total_tokens: result.fetch(:total_tokens) }
+        batch ? result : { embeddings: [result.fetch(:embedding)], total_tokens: result.fetch(:total_tokens) }
       end
       private_class_method :generation_request
 

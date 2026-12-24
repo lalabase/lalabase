@@ -493,4 +493,58 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
       expect(after).to have_attributes(state: :building, reason: nil, next_step: :building)
     end
   end
+
+  context 'with two Vertex predictions for a single paid input' do
+    include_context 'native access', 'google'
+
+    before do
+      first_activation
+      on_transfer { native_answer(0, 0, tokens: 7) }
+    end
+
+    it 'rejects the search response but still charges the reported usage once' do
+      expect { search_index(verified).embed('question', org) }.to raise_error(Lalabase::Llm::Provider::Error)
+      expect(transfers.size).to eq(1)
+      expect(org.ai_usages.pluck(:tokens_used, :credits_used, :action)).to eq([[7, 1, 'semantic_search']])
+      expect(org.ai_quota_ledger.used).to eq(1)
+    end
+
+    it 'charges the document once and stores no vector' do
+      fragment = note_text('first input')
+      expect_refusal(:invalid_answer) do
+        described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [fragment.id])
+      end
+      expect(transfers.size).to eq(1)
+      expect(stored(live.resolve.reader.generation_id)).to be_empty
+      expect(org.ai_usages.pluck(:tokens_used, :credits_used)).to eq([[7, 1]])
+      expect(org.ai_quota_ledger.used).to eq(1)
+    end
+
+    it 'settles a known bill on the customer build without storing or retrying the bad answer' do
+      create(:project_capability, project:, description: 'build input')
+      order = transition(:start, customer_order)
+      perform_build
+      expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+      expect(transfers.size).to eq(1)
+      expect(live.resolve.order).to have_attributes(state: 'paused', inflight_batch: nil)
+      expect { perform_build }.not_to change(wire.calls, :size)
+      expect(org.ai_usages.pluck(:tokens_used, :credits_used)).to eq([[7, 1]])
+      expect(org.ai_quota_ledger.used).to eq(1)
+    end
+
+    it 'settles the operator request and leaves the customer quota intact' do
+      run_action(:ceiling, limit: 1000)
+      create(:project_capability, project:, description: 'build input')
+      order = start_build(kind: 'operator', package_id: publish('second').id)
+      perform_build
+      expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+      expect(transfers.size).to eq(1)
+      expect(live.resolve.order).to have_attributes(state: 'paused', inflight_batch: nil)
+      events = SystemSetting.where("key LIKE 'embedding_operations:event:%'").pluck(:value).map { |entry| JSON.parse(entry) }
+      settlement = events.select { |e| e['action'] == 'settle' }.sole
+      expect(settlement).to include('tokens' => 7, 'unit' => 'micro_eur', 'amount' => 1)
+      expect(org.ai_usages).to be_empty
+      expect(org.ai_quota_ledger.used).to eq(0)
+    end
+  end
 end

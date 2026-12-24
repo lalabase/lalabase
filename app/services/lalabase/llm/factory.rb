@@ -586,6 +586,19 @@ module Lalabase
         e.reason || :no_credential
       end
 
+      # The same opt-in, active access and quota as a live search,
+      # without constructing an adapter or obtaining a token.
+      def embedding_search_blocker(organisation)
+        current_embedding_access(organisation, :active, row_id: nil, rollback: false)
+        nil
+      rescue AiDisabledError
+        :ai_disabled
+      rescue QuotaExceededError
+        :quota
+      rescue MissingCredentialError
+        :invalid_access
+      end
+
       def embedding_recipient_label(organisation, package:)
         target = configured_descriptor(organisation, package)
         activation_label(target.provider_name, target.credential, target.api_base)

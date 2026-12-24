@@ -471,4 +471,26 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
     expect(live.resolve.order).to have_attributes(state: 'paused', reason: 'budget', reserved_units: 20, inflight_batch: nil)
     expect(live.resolve.action).to eq(:abort)
   end
+
+  it 'keeps the final reserved request and the stock check distinct from a budget pause' do
+    first_activation
+    access = run_action(:inspect_access, credential_id: credential.id)
+    run_action(:confirm, **access, tokens_per_input: 8192, account_id: live.resolve.active.recipient.fetch('account_id'), same_account: true)
+    org.update_columns(ai_quota_credits_override: 4, ai_quota_buffer_override: 0)
+    create(:project_capability, project:, description: 'only input')
+    review = described_class::Review.new(organisation_id: org.id, authority: verified)
+    transition(:start, customer_order)
+    during = nil
+    observe_during_transfer { during = review.overview(organisation: org.reload) }
+    next_operation
+    after = review.overview(organisation: org.reload)
+    expect(live.resolve.order).to have_attributes(state: 'building', reserved_units: 9, limit_units: 9)
+    expect(live.resolve.action).to eq(:ready)
+    expect(hand_over(live.resolve.order).state).to eq('completed')
+    expect(wire.calls.size).to eq(1)
+    aggregate_failures do
+      expect(during).to have_attributes(state: :building, reason: :in_flight, next_step: :building)
+      expect(after).to have_attributes(state: :building, reason: nil, next_step: :building)
+    end
+  end
 end

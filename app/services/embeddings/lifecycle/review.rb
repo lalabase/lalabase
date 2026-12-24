@@ -176,6 +176,12 @@ module Embeddings
           :held if decision.action == :blocked
         when :building
           build = decision.outlook.fetch(:build)
+          # Spending the final reservation prevents a further dispatch.
+          # It does not block the outstanding answer or the stock check.
+          if build.reason == :budget
+            return :in_flight if decision.order.inflight_batch
+            return if decision.action == :ready
+          end
           return word(build.reason) unless OPEN.include?(build.reason)
           return :in_flight if decision.order.inflight_batch
 

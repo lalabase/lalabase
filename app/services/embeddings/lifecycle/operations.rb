@@ -118,6 +118,7 @@ module Embeddings
         raise Refused, :invalid_offer unless plain
 
         proposal = Offer.from_json(plain)
+        @proposal_id = proposal.id if proposal.subject.organisation_id == @organisation_id && Lifecycle.uuid?(proposal.id)
         order = lifecycle(expected: proposal.subject, limit: proposal.price.limit_units).approve(offer: proposal, actor: @operator)
         { order: }
       end
@@ -158,10 +159,16 @@ module Embeddings
         org = @organisation_id if Lifecycle.uuid?(@organisation_id)
         actor = @operator_id if Lifecycle.uuid?(@operator_id)
         if org && actor && (@expected || @operator&.active_admin?)
-          actual = @expected ? Store.receipt(org, @expected.id) : Store.pending_receipt(org)
+          # A repeated approval may refer to a completed order. Never
+          # attribute it to a newer order that happens to be pending.
+          if @action == :approve
+            actual = Store.receipt(org, @proposal_id) if @proposal_id
+          else
+            actual = @expected ? Store.receipt(org, @expected.id) : Store.pending_receipt(org)
+          end
         end
         Register.record(action: ACTIONS.include?(@action) ? @action : :invalid, organisation_id: org, actor_id: actor,
-                        result: reason, expected: @expected, actual:)
+                        result: reason, expected: @expected, actual:, order_id: @proposal_id)
       end
 
       def purpose = [PURPOSE, @organisation_id, @operator_id].join('/')

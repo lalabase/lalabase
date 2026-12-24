@@ -489,4 +489,21 @@ RSpec.describe Embeddings::Lifecycle, 'local maintenance', :ci_guard, :chat_wire
     expect(live.resolve.proposal.recipient['account_id']).to be_nil
     expect(wire.calls).to be_empty
   end
+
+  it 'attributes a refused repeat approval to the original order even while another order is pending' do
+    permit
+    offer = run_action(:plan, **target).fetch(:offer)
+    original = run_action(:approve, offer:).fetch(:order)
+    completed = hand_over(transition(:start, original))
+    run_action(:ceiling, limit: 1000)
+    pending = approve_plan(kind: 'operator', package_id: publish('second').id)
+    expect_refusal(:stale) { run_action(:approve, offer:) }
+    events = SystemSetting.where("key LIKE 'embedding_operations:event:%'").pluck(:value)
+    refused = events.map { |value| JSON.parse(value) }.select { |event| event['result'] == 'stale' }.sole
+    expect(refused['order_id']).to eq(completed.id)
+    expect(refused['actual']).to include('id' => completed.id, 'state' => 'completed')
+    expect(refused.to_json).not_to include(pending.id, offer, 'price_basis')
+    expect(live.resolve.order).to eq(pending)
+    expect(wire.calls).to be_empty
+  end
 end

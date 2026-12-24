@@ -6,7 +6,7 @@
 module Embeddings
   class Lifecycle
     class Settlement
-      Provider = Data.define(:provider_name, :billing_credential)
+      BillingSource = Data.define(:provider_name, :billing_credential)
 
       def initialize(store:, row:)
         @store = store
@@ -75,7 +75,7 @@ module Embeddings
         # Deleting an access nullifies its prior usage rows. A late reply
         # has the same attribution, with the original cost and credits.
         credential = AiCredential.lock('FOR KEY SHARE').find_by(id: @target.recipient.fetch('credential_id'))
-        provider = Provider.new(@target.provider, credential)
+        provider = BillingSource.new(@target.provider, credential)
         billing = Lalabase::Llm::UsageTracking::EmbeddingRate.new(details.fetch('rate'), details.fetch('counted'), details.fetch('credit_terms').symbolize_keys)
         usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: @org, provider:, total_tokens: tokens,
                                                               action: Tariff::INDEXING, model: @target.model, fragment_count: details.fetch('count'),

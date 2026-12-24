@@ -105,13 +105,8 @@ module Embeddings
       # The current search may be out of quota even where an
       # operator-funded cutover is possible.
       def search_blocker
-        return :ai_disabled unless @org.ai_enabled?
-
-        Lalabase::Llm::Factory.for_embeddings(@org, space: :active)
-        nil
-      rescue Lalabase::Llm::QuotaExceededError
-        :quota
-      rescue Lalabase::Llm::Factory::MissingCredentialError, ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
+        Lalabase::Llm::Factory.embedding_search_blocker(@org)
+      rescue ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
         :invalid_access
       end
     end

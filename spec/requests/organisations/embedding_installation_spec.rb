@@ -1,0 +1,117 @@
+# frozen_string_literal: true
+
+require_relative '../../services/embeddings/lifecycle/operations_support'
+
+RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_guard: true, chat_wire: true, real_transactions: true do
+  include_context 'verified operations'
+
+  before do
+    allow(described_class::Release).to receive(:installed?).and_return(true)
+    allow(described_class::Release).to receive(:call).and_return(true)
+    first_activation
+    sign_in admin
+  end
+
+  def page
+    expect(response).to have_http_status(:ok)
+    Capybara.string(response.body)
+  end
+
+  def confirm(selected, **params)
+    next_operation
+    post select_package_organisation_ai_settings_path(org), params: params.merge(ai_package_id: selected&.id.to_s)
+    expect(response).to have_http_status(:redirect)
+  end
+
+  def offer_for(choice)
+    next_operation
+    get confirm_package_organisation_ai_settings_path(org, ai_package_id: choice.id)
+    page.find('input[name="offer_token"]', visible: :all).value
+  end
+
+  it 'binds consent to the displayed package, access and actor, then leaves approval at attempt zero' do
+    selected = publish('another')
+    token = offer_for(selected)
+    confirm(publish('elsewhere'), offer_token: token)
+    expect(live.resolve.order).to be_nil
+    account_id = live.resolve.active.recipient.fetch('account_id')
+    credential.update_column(:embedding_cost_per_1m_cents, 5)
+    fresh = run_action(:inspect_access, credential_id: credential.id)
+    run_action(:confirm, **fresh, account_id:, same_account: true)
+    confirm(selected, offer_token: token)
+    expect(live.resolve.order).to be_nil
+    token = offer_for(selected)
+    confirm(selected, offer_token: token)
+    expect(live.resolve.order).to have_attributes(state: 'approved', attempt: 0)
+    expect(org.reload.ai_package_id).to eq(package.id)
+    expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+    expect(messages_for_job).to be_empty
+    expect(wire.calls).to be_empty
+  end
+
+  it 'explains a refused transfer and withholds the confirmation control when the deployment is no longer uniform' do
+    selected = publish('another')
+    allow(described_class::Release).to receive(:call).and_return(false)
+    get confirm_package_organisation_ai_settings_path(org, ai_package_id: selected.id)
+    expect(page).to have_css('[data-model-reason="delivery"]')
+    expect(page).to have_no_css('input[name="offer_token"]', visible: :all)
+    expect(wire.calls).to be_empty
+  end
+
+  it 'discloses the actual search access before reactivation, even with no selected package' do
+    org.update_columns(ai_package_id: nil, ai_package_tier_key: nil, ai_enabled: false)
+    get organisation_ai_settings_path(org)
+    expect(page).to have_text('vectors.example.com')
+    expect(wire.calls).to be_empty
+  end
+
+  it 'shows separate active and approved models in indexing, the overview and the operator area' do
+    selected = publish('another')
+    confirm(selected, offer_token: offer_for(selected))
+    [organisation_ai_overview_path(org), organisation_ai_sync_status_path(org)].each do |location|
+      next_operation
+      get location
+      expect(page).to have_css('[data-generation-state="approved"]', text: 'first')
+      expect(page).to have_css('[data-generation-state="approved"]', text: 'another')
+    end
+    next_operation
+    post admin_log_in_path, params: { email: operator.email, password: operator.password }
+    expect(response).to redirect_to(admin_dashboard_path)
+    get admin_organisation_path(org)
+    expect(page).to have_css('[data-generation-state="approved"]', text: 'another')
+    expect(wire.calls).to be_empty
+  end
+
+  it 'requires a current activation for manual catch-up, with no transfer in the request' do
+    note = note_text('word', create_embeddings: true).fragmentable
+    note.update_column(:embeddings_creation_flag, false)
+    clear_enqueued_jobs
+    get organisation_ai_sync_status_path(org)
+    field = page.find('input[name="index_receipt"]', visible: :all)
+    path = reprocess_embeddings_organisation_ai_sync_status_path(org)
+    post path, params: { index_receipt: 'stale' }
+    expect(queued(EmbeddingProcessingJob)).to be_empty
+    expect(messages_for_job).to be_empty
+    next_operation
+    post path, params: { index_receipt: field.value }
+    expect(messages_for_job.sole).to include('work' => 'content', 'activation_id' => live.resolve.activation_id)
+    expect(wire.calls).to be_empty
+    clear_enqueued_jobs
+    transition(:start, customer_order)
+    clear_enqueued_jobs
+    post path, params: { index_receipt: field.value }
+    expect(messages_for_job).to be_empty
+    expect(queued(EmbeddingProcessingJob)).to be_empty
+  end
+
+  it 'reactivates AI without rebuilding or reviving an order' do
+    post deactivate_organisation_ai_settings_path(org)
+    expect(org.reload.ai_enabled?).to be(false)
+    next_operation
+    post activate_organisation_ai_settings_path(org)
+    expect(org.reload.ai_enabled?).to be(true)
+    expect(queued(EmbeddingProcessingJob)).to be_empty
+    expect(messages_for_job).to be_empty
+    expect(wire.calls).to be_empty
+  end
+end

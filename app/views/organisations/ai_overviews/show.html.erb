@@ -152,7 +152,9 @@
         path: organisation_ai_sync_status_path(@organisation),
         locked: !ai_on,
         title: t('views.organisations.ai_overview.rows.index.title'),
-        value: if @index_health.failed.positive?
+        value: if @model_overview
+                 tag.span(embedding_review_text("states.#{@model_overview.state}.title"), data: { generation_state: @model_overview.state })
+               elsif @index_health.failed.positive?
                  t('views.organisations.ai_overview.rows.index.value_failed_html',
                    failed: ai_overview_figure(number_with_delimiter(@index_health.failed)))
                elsif @index_health.pending.positive?
@@ -163,7 +165,10 @@
                end,
         state: index_state,
         state_title: index_state_title,
-        description: if @index_health.pause_reason
+        description: if @model_overview
+                       tag.span(embedding_review_models(@model_overview).map { |role, model| "#{embedding_review_text("models.#{role}")} · #{model.model}" }.join(' · '),
+                         data: { generation_state: @model_overview.state }, class: 'break-words')
+                     elsif @index_health.pause_reason
                        t('views.organisations.ai_overview.index_summary.heading_unavailable')
                      elsif @index_health.paused?
                        t('views.organisations.ai_overview.rows.index.description_paused')

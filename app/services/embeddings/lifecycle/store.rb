@@ -52,6 +52,49 @@ module Embeddings
         @restored = {}
       end
 
+      # Never use the thread tenant for routing a change to its owner.
+      def self.managed_ids
+        Transition.unscoped.where(state: %w[building paused ready completed]).select(:organisation_id)
+      end
+
+      # Show a first approval before any writer has moved.
+      def self.tracked?(organisation_id)
+        ApplicationRecord.uncached do
+          Transition.unscoped.where(organisation_id:, state: [*RUNNING, 'completed']).exists?
+        end
+      end
+
+      def self.managed?(organisation_id)
+        ApplicationRecord.uncached do
+          managed_ids.where(organisation_id:).exists?
+        end
+      end
+
+      def self.legacy_reader?(organisation_id)
+        ApplicationRecord.uncached do
+          row = Transition.unscoped.where(organisation_id:, state: %w[building paused ready completed]).first
+          next true unless row
+          next false if row.state == 'completed' || row.from_activation_id || !row.approval['keep_source']
+
+          org = Organisation.find_by(id: organisation_id)
+          next false unless org
+
+          ActsAsTenant.with_tenant(org) do
+            store = new(org:, authority: Authority::Verified.new(organisation_id:), write: false)
+            !store.active && store.pending&.id == row.id && store.same_source?(store.generation(row))
+          end
+        end
+      rescue Refused
+        false
+      end
+
+      def same_source?(expected)
+        return false if expected.recipient['account_id'].blank?
+
+        @legacy_target = Lalabase::Llm::Factory.legacy_target(org, package: package(selected_package_id), authority:) unless defined?(@legacy_target)
+        @legacy_target == expected
+      end
+
       def self.pending_receipt(organisation_id)
         org = Organisation.find_by(id: organisation_id)
         ActsAsTenant.with_tenant(org) { Transition.find_by(organisation_id:, state: RUNNING)&.receipt } if org
@@ -252,6 +295,7 @@ module Embeddings
       def create_order(offer)
         subject = offer.subject
         Budget.check!(offer.price.limit_units) if verified? && subject.approver_kind == 'operator'
+        Release.remember! if verified? && authority.installed?
         target_id = subject.restore_generation_id || Generation.create!(organisation_id: org.id, **subject.target.attributes).id
         approval = subject.to_h.slice(:package_id, :scope, :keep_source).merge(offer.price.to_h.except(:limit_units))
         order = history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,

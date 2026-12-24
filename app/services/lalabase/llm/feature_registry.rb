@@ -341,6 +341,12 @@ module Lalabase
       private_class_method :chat_failure
 
       def embedding_failure(organisation, space = :configured)
+        if ::Embeddings::Installation.managed?(organisation.id)
+          return if ::Embeddings::Installation.available?(organisation, space)
+
+          return [:invalid_embedding_access, nil]
+        end
+
         reason = Factory.embedding_failure(organisation, space: space)
         [reason, Factory.embedding_provider_name(organisation)] if reason
       end

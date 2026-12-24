@@ -19,12 +19,12 @@ module Embeddings
         @authority = store.authority
       end
 
-      def preview(actor:, kind:, package_id:, tier_key:, scope:, keep_source:, restore_activation_id: nil, restore_generation_id: nil)
+      def preview(actor:, kind:, package_id:, tier_key:, scope:, keep_source:, restore_activation_id: nil, restore_generation_id: nil, &)
         role, id = principal(actor)
         subject = Subject.new(organisation_id: @org.id, from_activation_id: @store.active&.id, kind:, approver_kind: role,
                               approved_by_id: id, package_id:, target: @store.target(package_id), tariff: @store.tariff(package_id), scope:, keep_source:,
                               restore_activation_id:, restore_generation_id:)
-        price = review!(subject, tier_key, :preview)
+        price = review!(subject, tier_key, :preview, &)
         offer = Offer.new(SecureRandom.uuid, subject, tier_key, @org.ai_package_id, @store.history_size, price, nil)
         offer.with(seal: verifier.generate(offer.to_json))
       end
@@ -67,6 +67,7 @@ module Embeddings
         raise Refused, :stale unless offer.history_size == @store.history_size
         return :unchanged if subject.kind == 'selection' && @store.generation(@store.active) == subject.target
 
+        @authority.ensure_released! if @store.verified?
         @store.create_order(offer)
       end
 
@@ -96,6 +97,7 @@ module Embeddings
           row.update!(inflight_batch: nil)
         when *FINAL
           verify!(row, order, action)
+          @authority.ensure_released! if @store.verified?
           action == :ready ? row.update!(state: 'ready') : hand_over!(row)
         end
         Budget.track(row.receipt) if @store.verified? && action == :abort && row.approver_kind == 'operator'
@@ -206,19 +208,19 @@ module Embeddings
         [role, actor.id]
       end
 
-      def review!(subject, tier_key, action)
+      def review!(subject, tier_key, action, &)
         @store.validate_tier!(subject.package_id, tier_key)
-        validate!(subject, action:)
+        validate!(subject, action:, &)
       end
 
-      def validate!(subject, action:)
+      def validate!(subject, action:, &)
         @store.authorize_actor!(subject.approver_kind, subject.approved_by_id)
         @store.check_access!(subject.package_id, subject.target, operator: subject.approver_kind == 'operator')
         raise Refused, :stale unless @store.target(subject.package_id) == subject.target && @store.tariff(subject.package_id) == subject.tariff
 
         validate_kind!(subject)
         @authority.authorize!(subject, action:, **authority_context)
-        price = @authority.price(subject, action:, **authority_context)
+        price = @authority.price(subject, action:, **authority_context, &)
         raise Refused, :unpriced unless price.is_a?(Authority::Price) && Lifecycle.uuid?(price.price_basis) &&
                                         %w[credits micro_eur].include?(price.unit) && amount?(price.estimated_units) &&
                                         amount?(price.limit_units) && price.estimated_units <= price.limit_units
@@ -231,6 +233,12 @@ module Embeddings
       end
 
       def validate_kind!(subject)
+        if @store.verified? && !subject.from_activation_id && subject.approver_kind == 'operator'
+          raise Refused, :own_access unless @store.selected_package_id
+          raise Refused, :stale unless @store.selected_package_id == subject.package_id
+          raise Refused, :conflict if subject.keep_source && !@store.same_source?(subject.target)
+        end
+
         kinds = subject.from_activation_id ? %w[selection operator rollback] : %w[initial cutover]
         raise Refused, :invalid_order unless kinds.include?(subject.kind) && [true, false].include?(subject.keep_source)
         raise Refused, :unauthorized if %w[operator cutover].include?(subject.kind) && subject.approver_kind != 'operator'

@@ -102,7 +102,7 @@ module Lalabase
       # and decides alone where to. The jobs then write the texts, and they neither
       # ask nor pay for an address of their own.
       def vectors_elsewhere?
-        Embeddings::SourceChanges.current.present?
+        Embeddings::SourceChanges.writing?(ActsAsTenant.current_tenant&.id)
       end
 
       # Keep the same configured writer across the layers of one repository run.

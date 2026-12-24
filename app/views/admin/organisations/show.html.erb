@@ -28,6 +28,16 @@
     <h3><%= t("#{scope}.ai_routing_chat") %></h3>
     <%= render 'admin/organisations/ai_routing', routing: @ai_routing %>
     <h3><%= t("#{scope}.ai_routing_search") %></h3>
+    <% if @model_overview %>
+      <div data-generation-state="<%= @model_overview.state %>">
+        <p><%= embedding_review_text("states.#{@model_overview.state}.title") %></p>
+        <%= render 'admin/directory/details', entries: embedding_review_models(@model_overview).to_h { |role, model|
+              [embedding_review_text("models.#{role}"), embedding_model_line(model)]
+            } %>
+        <p><%= embedding_review_search(@model_overview) %></p>
+        <p><%= embedding_review_text("next_steps.#{@model_overview.next_step}") %></p>
+      </div>
+    <% end %>
     <%= render 'admin/directory/details', entries: {
           t("#{panel}.provider") => safe_join([@disclosure.embedding_provider_label, tag.span(@disclosure.embedding_provider_name, class: 'muted')], ' · ')
         } %>

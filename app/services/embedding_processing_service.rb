@@ -39,7 +39,7 @@ class EmbeddingProcessingService
     # job, and this run's verdict is simply replaced.
     # Every worker checks for an empty source under the same lock
     # as a replacement. Its initial read may predate a newer transcript.
-    participating = Embeddings::SourceChanges.current
+    participating = Embeddings::SourceChanges.writing?(record.organisation_id) if record.is_a?(ApplicationRecord)
     unless record.is_a?(ApplicationRecord) || (record.respond_to?(:plain_text_version) && record.plain_text_version.present?)
       settle_as_nothing_to_index('no extractable text')
       return
@@ -410,7 +410,7 @@ class EmbeddingProcessingService
       @processed_hash = ContentEmbedding.source_hash_for(record.plain_text_version)
       token = write_fragments if record.plain_text_version.present?
       settle_as_nothing_to_index('nothing to split') unless token
-      @owner_version = record.class.uncached { owner_version(record.class.where(id: record.id)) } if token && !Embeddings::SourceChanges.current
+      @owner_version = record.class.uncached { owner_version(record.class.where(id: record.id)) } if token && !Embeddings::SourceChanges.writing?(record.organisation_id)
       token
     end
   end

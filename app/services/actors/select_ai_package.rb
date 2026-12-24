@@ -108,12 +108,13 @@ module Actors
       # A stale tab can describe a mere tier change while another administrator
       # has since selected an entirely different package. Check after reloading.
       @organisation.lock!
+      @review ||= ::Embeddings::Installation.review(@organisation)
       previous_package, package = selection_packages
       tier_key = resolve_tier_key(package)
       @organisation.association(:ai_package).target = previous_package
       previous_tier_key = @organisation.ai_package_tier_key
       confirm_selection!(package, tier_key)
-      plan_search_change(previous_package, package)
+      plan_search_change(previous_package, package) unless @review
       # The protocol is stamped for a rung change too: same columns, same
       # responsibility trail. Who moved this org onto the expensive rung is as
       # much an operating fact as who chose the jurisdiction (§7).

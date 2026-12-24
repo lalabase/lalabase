@@ -272,6 +272,11 @@ de:
         # the notice below the "Aktuell" line of the access page, and the page that
         # checks one choice. Each word of the review has its line once.
         model_change:
+          refresh: "Diese Seite ist nicht mehr aktuell. Prüfe den Suchindex erneut."
+          coverage: "Im Index passen %{matched} von %{expected} Textteilen zum aktuellen Inhalt."
+          unverified: "Der Bestand ist noch nicht vollständig prüfbar."
+          catch_up: "Nur ausstehende Inhalte im aktiven Suchindex nachholen. Dafür gilt das Monatskontingent. Dies startet keinen Modellwechsel."
+          enabled: "KI-Funktionen sind eingeschaltet. Ein Indexaufbau oder ein pausierter Auftrag startet dadurch nicht."
           states:
             setup:
               title: "Kein bestätigtes Suchmodell aktiv"

@@ -82,8 +82,14 @@ module EmbeddingReviewHelper
   # The recipients of the access page, with the search as its own state says it
   # is served and not as the standard index would be.
   def ai_recipients_with_review(organisation, overview)
-    recipients = Lalabase::Llm::Factory.activation_recipients(organisation).except(:search, :indexing)
-    regions = Lalabase::Llm::Factory.activation_regions(organisation).except(:search, :indexing)
+    recipients = Lalabase::Llm::Factory.activation_recipients(organisation)
+    regions = Lalabase::Llm::Factory.activation_regions(organisation)
+    # Before opt-in there is no permitted transfer. Disclose the verified
+    # access that would be used after activation even then.
+    return [recipients, regions] if Embeddings::Installation.managed?(organisation.id)
+
+    recipients = recipients.except(:search, :indexing)
+    regions = regions.except(:search, :indexing)
     open = { search: overview.search, indexing: overview.indexing }.reject { |_, way| way.reason }
     open.each do |task, way|
       recipients[task], regions[task] = way.recipient

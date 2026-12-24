@@ -52,6 +52,7 @@ module Documents
     def renumber(document)
       quoted_id = DocumentVersion.connection.quote(document.id)
       DocumentVersion.transaction do
+        Embeddings::SourceChanges.join(@organisation.id)
         document.lock!
         document.document_versions.update_all(number: nil)
         # Raw, not update_all(string): the relation would append its own WHERE

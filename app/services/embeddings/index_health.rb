@@ -115,6 +115,13 @@ module Embeddings
     # or broken credential is an operator finding (`embeddings:check_alignment` reports
     # it); it must not turn the page that would show the backlog into a 500.
     def active_space
+      if Installation.managed?(@organisation.id) && !Installation.legacy_reader?(@organisation.id)
+        active = Installation.decision(@organisation)&.active
+        return { embedding_provider: active.provider, embedding_model: active.model, embedding_dims: active.dims } if active
+
+        return
+      end
+
       ::Lalabase::Llm::Factory.embedding_space_for(@organisation, space: :active)
     rescue ::Lalabase::Llm::Provider::Error => e
       Rails.logger.warn("#{self.class}: active embedding space unresolvable for organisation " \

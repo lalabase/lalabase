@@ -23,13 +23,18 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - Operators can inspect search access, attest the provider account and deployment,
   set an installation spending limit and estimate the first build with
   `embeddings:operations:estimate`. The report lists unknown costs separately.
-  The installation still refuses to start or approve a generation change.
+  Search generations are off by default. Enabling them requires matching release
+  identifiers, session affinity and confirmation that every writer participates.
+  Each organisation needs its own approval, start, stock check and activation.
+  The first build through a system access needs an explicit operator budget.
+  Customers see the estimate and limit in credits before approving a model
+  change. Confirmation alone starts no work.
 
 - Internal services can track approvals, build attempts and activation history for
   search indexes, and can search, fill and inspect one such index at a time, through
   OpenAI, Google Vertex AI and compatible endpoints. The AI settings can show a changed
-  search model, estimate what a new index takes and ask for a confirmation. All of this is
-  disabled in the application. Upgrading keeps the current search settings, the models of
+  search model, estimate what a new index takes and ask for a confirmation.
+  Upgrading keeps the current search settings, the models of
   the current index and the package choice, and starts no rebuild.
 
 - Run `bin/rails "embeddings:preflight[ORGANISATION_ID]"` to check local search inputs,

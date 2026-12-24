@@ -32,11 +32,11 @@ module Embeddings
       # What a person is told, and the refusals of the lifecycle it stands for.
       # Whatever has no line here is said to be unclear, never left out.
       REASONS = {
-        ai_disabled: %i[ai_disabled], quota: %i[quota], budget: %i[budget], price: %i[unpriced price_changed],
+        ai_disabled: %i[ai_disabled], quota: %i[quota], budget: %i[budget], price: %i[unpriced price_changed unbounded],
         access: %i[invalid_access invalid_endpoint invalid_recipient], package: %i[unavailable_package], tier: %i[invalid_tier],
         model: %i[invalid_model invalid_profile], recipient: %i[different unknown], permission: %i[unauthorized],
         changed: %i[stale consumed invalid_offer conflict], setup: %i[local no_activation], unsettled: %i[unsettled],
-        withdrawn: %i[source_withdrawn], gap: %i[gap], activation_only: %i[activation_only], delivery: %i[transport_disabled billable unsupported_adapter]
+        withdrawn: %i[source_withdrawn], gap: %i[gap], activation_only: %i[activation_only], delivery: %i[transport_disabled billable unsupported_adapter closed]
       }.flat_map { |word, refusals| refusals.map { |refusal| [refusal, word] } }.to_h.freeze
       # Why an order was paused, in the words it was paused with.
       PAUSED = Commands::REASONS.index_with { |reason| :"paused_#{reason}" }.freeze
@@ -46,6 +46,7 @@ module Embeddings
 
       def initialize(organisation_id:, authority:)
         @organisation_id = organisation_id
+        @independent = authority.is_a?(Authority::Verified)
         @lifecycle = Lifecycle.new(organisation_id:, authority:)
       end
 
@@ -121,6 +122,8 @@ module Embeddings
       # Choosing a package starts the jobs of the standard index when that one
       # moves. Beside generations nothing may start them.
       def at_rest?(organisation, package)
+        return true if @independent && @lifecycle.resolve.activation_id
+
         !Lalabase::Llm::Factory.embedding_switch?(organisation, package:)
       end
 
@@ -128,6 +131,11 @@ module Embeddings
         state = state(decision)
         search, indexing = %i[reader writer].map { |role| way(decision.outlook.fetch(role), decision.recipients.fetch(role)) }
         reason = held_up(state, decision)
+        if @independent && !decision.active && decision.order && Store.legacy_reader?(@organisation_id)
+          blocker = Lalabase::Llm::Factory.embedding_search_blocker(Organisation.find(@organisation_id))
+          search = search.with(reason: blocker && word(blocker), stamp: stamp(decision.approved))
+          indexing = search if state == :approved
+        end
         third = decision.proposal unless [decision.active, decision.approved].include?(decision.proposal)
         Overview.new(state:, reason:, ai_enabled: decision.ai_enabled, active: stamp(decision.active), proposed: stamp(decision.proposal),
                      approved: stamp(decision.approved), changes: decision.order ? [] : changes(decision.active, decision.proposal),

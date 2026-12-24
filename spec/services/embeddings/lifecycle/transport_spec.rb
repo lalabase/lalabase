@@ -60,7 +60,7 @@ RSpec.describe Embeddings::Lifecycle, :ci_guard, :real_transactions, :chat_wire 
 
   it 'keeps A usable when a new model name cannot be displayed safely' do
     original = activate
-    package.update!(embedding_model: 'vendor/embedding-v2')
+    package.update!(embedding_model: 'vendor/../embedding-v2')
     decision = lifecycle.resolve
     expect(decision.proposal_error).to eq(:invalid_model)
     expect(decision.proposal).to be_nil

@@ -14,7 +14,9 @@ class AiQuotaMonthlyResumeJob < ApplicationJob
   def perform
     ids = Embeddings::PendingBacklog.organisation_ids_oldest_first
     # ONE load, then iterate in the oldest-first order (no per-id N+1).
-    organisations_by_id = Organisation.where(id: ids).index_by(&:id)
+    organisations = Organisation.where(id: ids)
+    organisations = organisations.where.not(id: Embeddings::Installation.managed_ids) if Embeddings::Installation.installed?
+    organisations_by_id = organisations.index_by(&:id)
     ids.each do |organisation_id|
       organisation = organisations_by_id[organisation_id]
       next unless organisation&.ai_enabled?

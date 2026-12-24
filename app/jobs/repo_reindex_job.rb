@@ -42,6 +42,7 @@ class RepoReindexJob < ApplicationJob
   #                       the run history and carried through a full-index fallback.
   # triggered_by_user_id: the user who clicked "reindex now" (nil for a push).
   def perform(project_repository, after_sha: nil, trigger: 'push', triggered_by_user_id: nil)
+    return if !Embeddings::SourceChanges.addressed? && Embeddings::Installation.managed?(project_repository.organisation_id)
     return unless code_indexing?(project_repository) # per-org operator gate (webhooks bypass Pundit)
     return unless ai_enabled_or_settle_index!(project_repository) # GDPR opt-in: settles index as failed instead of deadlocking pending
 

@@ -879,8 +879,9 @@ Directory overview (selection):
   the metric per record type, the required INNER JOIN (M1) and the 4a index predicates — NEVER build new
   vector searches alongside it. The rest: GC/reindex operations helpers.
   Every reader takes a `search_index:` (`embed`, `nearest`, `vectors`, `covers?`), by default
-  `Embeddings::StandardIndex`, which is this seam. No row, parameter, setting or environment
-  variable selects another one, and a reader that calls the seam itself cannot be handed one.
+  `Embeddings::StandardIndex`. It asks `Embeddings::Installation` for the authorised reader.
+  A generation query stays with its issuer for every later lookup. A copy, a foreign query
+  or a stale activation cannot reach another index.
   **Local inventory** — `LOCALE=en bin/rails "embeddings:preflight[11111111-1111-4111-8111-111111111111]"`
   takes one organisation UUID. The example uses a synthetic ID. Exit 0 means the JSON report
   completed, 64 means an invalid invocation or missing organisation, 1 means the check failed.
@@ -933,8 +934,21 @@ Directory overview (selection):
   The installation lock precedes the source barrier on operator approval. `Budget` counts
   each full limit until cancellation, then the amount reserved. `Settlement` books the
   actual usage, with the vectors when usable. PostgreSQL keeps reservations monotone.
-  Only explicit reconciliation can release an unanswered request. `Release` is closed.
-  Approval, queue delivery and activation are separate operations.
+  Only explicit reconciliation can release an unanswered request.
+  **Installation** — `Lifecycle::Release` defaults to closed. A release must have a
+  full lower-case commit in `REVISION`, a matching `LALABASE_EMBEDDING_RELEASE` and
+  `LALABASE_EMBEDDING_WRITERS=session:<commit>`. The latter confirms session affinity,
+  every writer and the retirement of older processes, including disconnected workers.
+  A new connection announces the pinned release via `application_name`. A visible version
+  mismatch, an unmarked connection, missing source hooks or demo mode blocks the operation.
+  This check cannot see offline processes. Never deploy an older writer after approval.
+  The installation marker survives configuration loss and keeps activated organisations
+  away from the former index. The switch is installation-wide. Each approval, start and
+  activation covers one organisation. No automatic start or return.
+  Until the first start the standard index serves. The first build can retain its reader
+  only with the same attested access. A later approval keeps the active generation reading
+  and writing until start. A started order alone names the new writer. A withdrawal takes
+  effect even during a pause. A return needs a fresh order and a full comparison.
   The journal distinguishes automatic worker actions from decisions by
   the approver and commands by the operator. If the last paid input
   exhausted both quota and the order, a new month does not restart the
@@ -943,12 +957,12 @@ Directory overview (selection):
   * **The review in the AI settings**: `Lifecycle::Review` (built with an organisation and an
     authority) answers the access page and `confirm_package` in plain values and words. It gets
     there through one seam, `AiSettingsController#embedding_review`, a private method that
-    answers nil: no parameter, setting or row opens it, and without a review both pages and
-    `select_package` are the standard way. `#overview` counts nothing (the page has many cards),
+    calls `Installation.review` for a managed organisation. Without a review both pages and
+    `select_package` follow the standard path. `#overview` counts nothing (the page has many cards),
     `#check` measures the one target that was asked about and never writes, `#decide` approves
     the offer that was shown and nothing else. nil from `#decide` hands the choice to
     `Actors::SelectAiPackage`, only for a tier of the package in force or a package that moves
-    the search neither here nor in the standard index. For a package change the actor checks
+    leaves the active search in place. The actor skips the standard switch on that path. For a package change the actor checks
     the active generation, both packages' terms and the ordinary selection token again
     under the organisation lock. A tier change keeps the ordinary token. The offer travels encrypted for one person and
     organisation, because its seal can be read and names an account. Texts:
@@ -956,24 +970,25 @@ Directory overview (selection):
     (`spec/locales/embedding_model_review_keys_spec.rb`). ⚠️ An estimate is no price: without
     `Authority::Price` there is nothing to confirm. Who gets the texts is read from the access
     they go through (`Factory.generation_recipient`), never from the lookups of the standard
-    index: those refuse a model that `embedding_spaces` holds through another access. The hub
-    (`AiOverviewsController`) does not know the review.
+    index. The hub and admin area show the active and approved models separately. The
+    indexing page uses the actual stock and can retry pending work with a signed receipt
+    for the same person and activation. It never advances an order.
   * **Reading**: `Lifecycle::SearchIndex` is a `search_index:` for one organisation. A query
     vector belongs to the index that issued it, by identity. Permission, parents, release and
     text are conditions of the statement in front of its limit (`Lifecycle::Readable`, built
     from `ContentTypes`). A second transaction confirms each hit's ID and source hash.
     A later vector lookup must match the text version that produced the hit. No reader falls
     back to the vectors of the standard index, only to the words.
-  * **Changing a source**: `Embeddings::SourceChanges.with(participant)` is the one seam. Inside
-    of it `EmbeddingSource` and `EmbeddingSourcePart` (concerns of the source models, bulk
-    statements included) take the tenant lock in front of every row lock, withdraw the vectors
+  * **Changing a source**: `Embeddings::SourceChanges.current` provides a session per executor.
+    An addressed job uses `SourceChanges.with(participant)`. `EmbeddingSource` and
+    `EmbeddingSourcePart` take the tenant barrier, withdraw vectors
     of all generations in the transaction of the change and tell the participant once after
     the outermost commit. Without a participant they do nothing. `source_changes/tree.rb` says
     what hangs on what. `lock!` and `with_lock` of a source take the tenant lock first by
     themselves. A transaction that locks rows through a relation (`.lock`) calls
-    `SourceChanges.join` in front of it (`BaseActor` does). ⚠️ Not covered: raw SQL
-    (`Demo::Reset`, `Documents::NumberVersions`) and bulk statements on the tables of Action
-    Text and Active Storage, which are answered for one row at a time.
+    `SourceChanges.join` in front of it (`BaseActor` and `Documents::NumberVersions` do).
+    `PartWrites` covers relation changes to rich text and attachments. A reassignment
+    withdraws both owners. Raw SQL outside the barrier is incompatible with activation.
     ⚠️ The final comparison relies on EVERY writing process taking part.
   * **Writing**: `Writer` (a change), `Build` (an order, one reservation per request), both
     through `Shipment`, which judges an input when it is read, in front of the request and at the
@@ -1001,7 +1016,7 @@ Directory overview (selection):
     standard index, a watcher, a backfill or a task never writes a generation.
   * **Looking and clearing**: `#status` counts the current generation and the approved target
     each by itself. `#discard(generation_id:)` removes the vectors of a cancelled target and
-    refuses whatever serves, was approved or could be returned to. Nothing calls either.
+    refuses whatever serves, was approved or could be returned to. No automatic discard.
   `Census` is the one comparison of sources and vectors: missing inputs, completeness and
   status all count there. Guards: `spec/services/embeddings/lifecycle/` and
   `legacy_generation_isolation_spec.rb`, which keeps the names of this module out of the rest.

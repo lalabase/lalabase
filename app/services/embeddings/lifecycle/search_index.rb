@@ -15,7 +15,10 @@ module Embeddings
       class Query
         delegate :empty?, :length, to: :@values
 
-        def initialize(values:)
+        attr_reader :issuer
+
+        def initialize(values:, issuer: nil)
+          @issuer = issuer
           @values = values.freeze
         end
 
@@ -24,6 +27,13 @@ module Embeddings
         def inspect = '#<Query>'
       end
       private_constant :Query
+
+      def self.issuer(query)
+        return unless query.is_a?(Query)
+        raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed) unless query.issuer.is_a?(self)
+
+        query.issuer
+      end
 
       Issued = Data.define(:route, :shown) do
         # A caller can use one query for several overlapping scopes. A
@@ -49,7 +59,7 @@ module Embeddings
           raise Refused, route.reason if route.reason
 
           answer = @lifecycle.embed(route:, input: text.to_s[0, Lalabase::QueryEmbedding::MAX_QUERY_LENGTH])
-          query = Query.new(values: answer.vectors.sole)
+          query = Query.new(values: answer.vectors.sole, issuer: self)
           @issued[query] = Issued.new(route, {})
           query
         end

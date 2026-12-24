@@ -349,7 +349,11 @@ Important:
      A caller may ask a last question of its own in that check (the block of
      `Lifecycle#embed`). An answer is stored through `Lifecycle#commit`, which resolves
      the route again, alone with the sources.
-     Existing callers keep using the space contract below.
+     `Embeddings::Installation` routes application callers and checks the actual
+     recipient for opt-in. The standard space contract still applies until the first
+     start. During the first build `Factory.legacy_target` checks a retained reader
+     against the attested source. Old providers check their permission again before
+     sending. A generation refusal never opens a fallback provider.
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
      against its reservation. UsageTracking records a search per request and

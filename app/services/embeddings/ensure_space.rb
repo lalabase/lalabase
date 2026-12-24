@@ -7,6 +7,7 @@ module Embeddings
   class EnsureSpace
     def self.call(organisation:, staged: false)
       organisation.with_lock do
+        raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed) if Installation.managed?(organisation.id)
         raise Lalabase::Llm::AiDisabledError unless organisation.ai_enabled?
 
         next if staged && !Lalabase::Llm::Factory.embedding_switch_pending?(organisation)

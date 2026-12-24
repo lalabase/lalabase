@@ -39,6 +39,8 @@ module Embeddings
     #   five hundred, and the caller then announced plain success either way. The repo-index
     #   revive stays a side effect: it has no failure to report that is not already logged.
     def call
+      return { success: true, total_jobs: 0, managed: true } if Installation.tracked?(@organisation.id)
+
       # BEFORE the embedding work, so the pointer already names the space those
       # vectors land in (writes go to the CONFIGURED triple, which is exactly what
       # EnsureSpace resolves).

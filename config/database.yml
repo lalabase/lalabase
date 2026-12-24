@@ -14,6 +14,10 @@
 #
 default: &default
   adapter: postgresql
+<% require Rails.root.join('lib/lalabase/deployment').to_s %>
+<% if (release = Lalabase::Deployment.embedding_version) %>
+  application_name: "lalabase:<%= release %>"
+<% end %>
   encoding: unicode
   # For details on connection pooling, see Rails configuration guide
   # https://guides.rubyonrails.org/configuring.html#database-pooling

@@ -11,6 +11,18 @@ module Lalabase
         revision_file.exist? ? read(revision_file) : git_head
       end
 
+      # Pin the release at boot. The second acknowledgement covers all
+      # writers (including offline workers) and session-preserving pooling.
+      def embedding_version
+        return @embedding_version if defined?(@embedding_version)
+
+        release = ENV['LALABASE_EMBEDDING_RELEASE']
+        @embedding_version = if release&.match?(/\A[a-f0-9]{40}\z/) && release == read(revision_file) &&
+                                ENV['LALABASE_EMBEDDING_WRITERS'] == "session:#{release}"
+                               release.freeze
+                             end
+      end
+
       def deployed_at
         revision_file.mtime.in_time_zone if revision_file.exist?
       end

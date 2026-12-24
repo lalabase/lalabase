@@ -25,7 +25,7 @@ module Embeddings
 
       def report
         @decision = Resolution.new(store: @store).decision
-        census = Census.new(org: @org, target: @decision.active, generation_ids: shown.keys)
+        census = Census.new(org: @org, target: @decision.active, generation_ids: shown.keys, cuts: Tariff::StreamingCuts.new)
         @unresolved = Hash.new { |all, type| all[type] = Hash.new(0) }
         counted = census.count { |type, inputs| note(type, inputs) }
         current, approved = [@store.active, @store.pending].map { |row| held(row.target_generation_id, counted) if row }

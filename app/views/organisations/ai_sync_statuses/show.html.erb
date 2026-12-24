@@ -19,7 +19,11 @@
   <div class="space-y-10">
 
   <%# The answer first, the raw numbers after (§3.5 of doc/ki_bereich_navigation_plan.md). %>
-  <%= render 'organisations/ai_sync_statuses/summary' %>
+  <% if @model_overview %>
+    <%= render 'organisations/ai_sync_statuses/generation', overview: @model_overview, report: @generation_status %>
+  <% else %>
+    <%= render 'organisations/ai_sync_statuses/summary' %>
+  <% end %>
 
   <% overview = @sync_statistics[:overview] %>
   <section aria-labelledby="ai-sync-overview">
@@ -44,7 +48,7 @@
     </dl>
   </section>
 
-  <section aria-labelledby="ai-sync-projects">
+  <section aria-labelledby="ai-sync-projects" class="relative overflow-x-auto">
     <h2 id="ai-sync-projects" class="mb-3 text-sm font-semibold text-heading">
       <%= t('views.organisations.ai_sync_statuses.show.projects') %>
     </h2>
@@ -151,7 +155,7 @@
       <%= t('views.organisations.ai_sync_statuses.show.fragment_statistics') %>
     </h2>
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2">
-      <div>
+      <div class="overflow-x-auto">
       <p class="mb-2 text-xs text-muted"><%= t('views.organisations.ai_sync_statuses.show.by_content_type') %></p>
       <% if @sync_statistics[:fragments][:by_type].any? %>
       <table class="min-w-full border-collapse">
@@ -177,7 +181,7 @@
       <% end %>
       </div>
 
-      <div>
+      <div class="overflow-x-auto">
         <p class="mb-2 text-xs text-muted"><%= t('views.organisations.ai_sync_statuses.show.recent_fragments') %></p>
         <% if @sync_statistics[:fragments][:recent_fragments].any? %>
           <table class="min-w-full border-collapse">

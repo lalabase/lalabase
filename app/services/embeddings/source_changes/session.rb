@@ -88,14 +88,21 @@ module Embeddings
       # The formatted text or the file of an owner, kept in a table of its own.
       # A new file is read by a job of its own, which then tells of the text.
       def revise_part(type, id, renewed:)
-        return unless Tree::OWNERS.include?(type)
+        revise_parts([[type, id]], renewed:)
+      end
 
-        organisation_id = type.constantize.unscoped.where(id:).pick(:organisation_id)
-        return unless organisation_id
+      def revise_parts(owners, renewed:)
+        owners.group_by(&:first).each do |type, group|
+          next unless Tree::OWNERS.include?(type)
 
-        join(organisation_id)
-        withdraw(organisation_id, Tree.parts(type, Tree.rows(type, organisation_id).where(id:), organisation_id))
-        deliver(organisation_id, type, [id]) if renewed
+          rows = type.constantize.unscoped.where(id: group.map(&:last)).pluck(:organisation_id, :id)
+          rows.group_by(&:first).sort.each do |organisation_id, records|
+            join(organisation_id)
+            ids = records.map(&:last)
+            withdraw(organisation_id, Tree.parts(type, Tree.rows(type, organisation_id).where(id: ids), organisation_id))
+            deliver(organisation_id, type, ids) if renewed
+          end
+        end
       end
 
       def look_again(rows, organisation_id)

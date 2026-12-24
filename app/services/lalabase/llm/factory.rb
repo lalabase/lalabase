@@ -155,6 +155,12 @@ module Lalabase
         chat_name = chat_provider_name(organisation)
         reader = search_access(organisation)
         label = chat_recipient(reader.provider_name, reader.credential, reader.api_base).label if reader
+        if (routes = ::Embeddings::Installation.recipients(organisation)) && !::Embeddings::Installation.legacy_reader?(organisation.id)
+          search = routes[:search]
+          return Disclosure.new(chat_provider_name: chat_name, embedding_provider_name: search&.dig(:provider),
+                                chat_provider_label: chat_recipient_label(organisation), embedding_provider_label: search&.dig(:label),
+                                package:, search_on_package_lane: package && search&.dig(:package_id) == package.id)
+        end
         Disclosure.new(
           chat_provider_name: chat_name, embedding_provider_name: reader&.provider_name,
           chat_provider_label: chat_recipient_label(organisation), embedding_provider_label: label,
@@ -361,11 +367,12 @@ module Lalabase
       # Name the routes before opt-in without sending anything. Helper tasks may
       # have a separate tier. During a switch the live index still serves search.
       def activation_recipients(organisation)
+        routes = ::Embeddings::Installation.recipients(organisation)
         {
           chat: activation_chat_label(organisation, utility: false),
           utility: activation_chat_label(organisation, utility: true),
-          search: activation_embedding_label(organisation, :active),
-          indexing: activation_embedding_label(organisation, :configured),
+          search: activation_embedding_label(organisation, :active, routes),
+          indexing: activation_embedding_label(organisation, :configured, routes),
           dictation: activation_speech_label(organisation)
         }.compact
       end
@@ -376,7 +383,8 @@ module Lalabase
         return true if chat_provider_name(organisation) || chat_provider_name(organisation, utility: true)
         return true if activation_speech_label(organisation)
 
-        activation_embedding_label(organisation, :configured).present?
+        routes = ::Embeddings::Installation.recipients(organisation)
+        activation_embedding_label(organisation, :configured, routes).present? || routes&.dig(:search, :label).present?
       end
 
       # Return only locations known for the actual recipients. Do not infer
@@ -390,7 +398,12 @@ module Lalabase
         keys[:dictation] = speech_access(organisation).credential
         keys[:search] = search_access(organisation)&.credential
         regions = keys.transform_values { |credential| processing_region(credential) }
-        regions.merge(indexing: embedding_region(organisation, package: :current)).compact
+        regions[:indexing] = embedding_region(organisation, package: :current)
+        if (routes = ::Embeddings::Installation.recipients(organisation))
+          regions[:search] = routes.dig(:search, :region) unless ::Embeddings::Installation.legacy_reader?(organisation.id)
+          regions[:indexing] = routes.dig(:indexing, :region)
+        end
+        regions.compact
       end
 
       def embedding_region(organisation, package:)
@@ -418,7 +431,12 @@ module Lalabase
       end
       private_class_method :activation_chat_label
 
-      def activation_embedding_label(organisation, space)
+      def activation_embedding_label(organisation, space, routes)
+        if routes
+          return routes.dig(:indexing, :label) if space == :configured
+          return routes.dig(:search, :label) unless ::Embeddings::Installation.legacy_reader?(organisation.id)
+        end
+
         access = embedding_descriptor(organisation, space)
         activation_label(access.provider_name, access.credential, access.api_base)
       rescue MissingCredentialError, ActiveRecord::Encryption::Errors::Decryption
@@ -530,6 +548,8 @@ module Lalabase
       def search_space_for(organisation, vector:)
         ::Organisation.uncached do
           org = current_embedding_organisation(organisation)
+          raise MissingCredentialError.new(reason: :access_changed) unless ::Embeddings::Installation.legacy_reader?(org.id)
+
           access = embedding_descriptor(org, :active)
           raise MissingCredentialError.new(reason: :access_changed) if vector.is_a?(::Lalabase::QueryEmbedding::Vector) && vector.source_key != embedding_source_key(org, access)
 
@@ -782,6 +802,15 @@ module Lalabase
 
       # Internal generation selection deliberately ignores the legacy pointer,
       # held triples and adapter defaults. Never return the live descriptor.
+      # A cutover can retain the legacy reader only while the same
+      # deployment and account still serve the agreed package.
+      def legacy_target(organisation, package:, authority:)
+        access = embedding_descriptor(organisation, :active)
+        ::Embeddings::Lifecycle::Target.from_access(organisation, package, access, authority)
+      rescue MissingCredentialError
+        nil
+      end
+
       def generation_target(organisation, package:, authority:, retained: nil)
         access = generation_descriptor(organisation, package, retained:)
         ::Embeddings::Lifecycle::Target.from_access(organisation, package, access, authority)
@@ -1083,6 +1112,13 @@ module Lalabase
       def current_embedding_access(organisation, space, row_id:, rollback:)
         ::Organisation.uncached do
           org = current_embedding_organisation(organisation)
+          allowed = if space == :active && !rollback
+                      ::Embeddings::Installation.legacy_reader?(org.id)
+                    else
+                      !::Embeddings::Installation.managed?(org.id)
+                    end
+          raise MissingCredentialError.new(reason: :access_changed) unless allowed
+
           if rollback
             configured_descriptor(org)
             descriptor = descriptor_from_space(held_space(org, row_id))

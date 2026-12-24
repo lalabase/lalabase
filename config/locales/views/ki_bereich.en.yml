@@ -252,6 +252,11 @@ en:
         # the notice below the "Current" line of the access page, and the page that
         # checks one choice. Each word of the review has its line once.
         model_change:
+          refresh: "This page is out of date. Check the search index again."
+          coverage: "%{matched} of %{expected} text segments in the index match the current content."
+          unverified: "The full inventory cannot be verified yet."
+          catch_up: "Catch up on pending content in the active search index only. This uses the monthly quota and does not start a model change."
+          enabled: "AI features are enabled. This does not start an index build or resume a paused order."
           states:
             setup:
               title: "No confirmed search model is active"

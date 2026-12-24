@@ -10,7 +10,8 @@ module Embeddings
         return leave(:closed) unless release.call
 
         message = Message.parse(payload)
-        return leave(:unknown_message) unless message.work == 'build'
+        # Ordinary changes have their own address, never a build grant.
+        return super unless message.work == 'build'
 
         @place = message.place
         org = message.organisation_id

@@ -21,6 +21,7 @@ module Embeddings
     def perform(organisation_id, space_id)
       organisation = Organisation.find_by(id: organisation_id)
       return if organisation.nil?
+      return if Installation.managed?(organisation_id)
 
       space = ActsAsTenant.with_tenant(organisation) do
         EmbeddingSpace.find_by(id: space_id, organisation_id: organisation.id)
@@ -52,6 +53,7 @@ module Embeddings
         # nil   → the org was deleted while this job waited; nothing to retire.
         # equal → this space is active AGAIN (flip → roll-back within queue latency).
         next unless locked&.ai_enabled?
+        next if Installation.managed?(locked.id)
         next if locked.active_embedding_space_id == space.id
         # A queued retirement can outlive a deselection or a return to
         # this space. Neither permits retiring its vectors now.

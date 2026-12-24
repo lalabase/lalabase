@@ -303,15 +303,8 @@ module Organisations
 
     private
 
-    # Who reviews and approves a change of the embedding model apart from the
-    # package choice (Embeddings::Lifecycle::Review). Nobody: a package choice is a
-    # choice of the search as well, its page says what follows from it, and
-    # Actors::SelectAiPackage starts it.
-    #
-    # Only trusted code that brings approvals of its own hands one in, by
-    # overriding this method. No parameter, setting or row of the database does.
     def embedding_review
-      nil
+      @embedding_review ||= Embeddings::Installation.review(@organisation)
     end
 
     # GET confirm_package with a review: the page checks the one target that was
@@ -412,6 +405,8 @@ module Organisations
     #
     # A missing search lane must never block activation of a configured chat or dictation access.
     def activation_flash(backfill)
+      return { notice: helpers.embedding_review_text('enabled') } if backfill.is_a?(Hash) && backfill[:managed]
+
       return { alert: t('flash.ai_settings.activated_without_embedding_access') } unless embedding_access_usable?
 
       # `false`, not falsy: a backfill the rescue above swallowed leaves nil here, and

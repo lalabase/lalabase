@@ -110,6 +110,18 @@ module Embeddings
       snapshot { |store| Status.new(store:).report }
     end
 
+    # Local disclosure before AI opt-in. Unlike resolve this grants no
+    # access. It only names recipients whose bindings can be proved now.
+    def recipients
+      snapshot do |store|
+        pending = store.pending unless store.pending&.state == 'approved'
+        reader = store.active unless pending && !pending.approval.fetch('keep_source')
+        writer = pending || store.active
+        writer = nil if pending && (pending.state == 'paused' || pending.approval.fetch('scope') == 'activate')
+        { search: reader, indexing: writer }.transform_values { |row| destination(store, row) if row }.compact
+      end
+    end
+
     # The receipt, outstanding requests and liabilities must agree even
     # when a request settles during a long count.
     def operating_status
@@ -220,13 +232,14 @@ module Embeddings
 
     # The standard document processor meters a whole run, including any
     # paid prefix on failure. Project indexing has no separate usage row.
-    def writing(type)
+    def writing(type, ids:)
       @document = type == 'Fragment'
+      @subject = owner_of(ids) if @document && @authority.is_a?(Authority::Verified)
       @inputs = @tokens = 0
       yield
     ensure
       record_usage(@provider, @model, Tariff::INDEXING, @tokens, @inputs) if @document && @inputs.positive?
-      @provider = @model = @document = nil
+      @provider = @model = @document = @subject = nil
     end
 
     # Called once per physical response, including paid invalid answers.
@@ -283,11 +296,31 @@ module Embeddings
 
     private
 
+    def destination(store, row)
+      target = store.generation(row)
+      id = row.approval.fetch('package_id')
+      return unless target == store.target(id, retained: target)
+
+      store.check_model!(id, target)
+      label, region = store.recipient(id, target)
+      { label:, region:, provider: target.provider, package_id: id }
+    rescue Refused
+      nil
+    end
+
+    def owner_of(ids)
+      owners = Fragment.unscoped.where(organisation_id: @organisation_id, id: ids).distinct.limit(2).pluck(:fragmentable_type, :fragmentable_id)
+      return unless owners.one?
+
+      type, id = owners.sole
+      type.constantize.unscoped.find_by(organisation_id: @organisation_id, id:) if SourceChanges::Tree::OWNERS.include?(type)
+    end
+
     def record_usage(provider, model, action, tokens, count)
       org = Organisation.find(@organisation_id)
       ActsAsTenant.with_tenant(org) do
-        usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model:,
-                                                              action:, fragment_count: count)
+        metadata = action == Tariff::INDEXING ? { subject: @subject, fragment_count: count } : { call_type: 'semantic_search' }
+        usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model:, action:, **metadata)
         raise Refused, :booking_failed unless usage&.persisted?
       end
     end

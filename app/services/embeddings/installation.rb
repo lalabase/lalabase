@@ -1,0 +1,130 @@
+# frozen_string_literal: true
+
+# The only application boundary for the generation services. Until a first
+# start the existing index still serves. A permission failure after that
+# never chooses a different recipient.
+# Entry point: installed?, managed?, review, search, changes
+module Embeddings
+  module Installation
+    module_function
+
+    def installed? = Lifecycle::Release.installed?
+
+    def managed_ids = Lifecycle::Store.managed_ids
+
+    def tracked?(organisation_id)
+      installed? && Lifecycle::Store.tracked?(organisation_id)
+    end
+
+    def managed?(organisation_id)
+      installed? && Lifecycle::Store.managed?(organisation_id)
+    end
+
+    def legacy_reader?(organisation_id)
+      !installed? || Lifecycle::Store.legacy_reader?(organisation_id)
+    end
+
+    def review(organisation)
+      return unless organisation && tracked?(organisation.id)
+
+      Lifecycle::Review.new(organisation_id: organisation.id, authority: authority(organisation.id))
+    end
+
+    # Advisory only. A transaction already in progress cannot be used to
+    # issue a route or authorise a transfer.
+    def decision(organisation)
+      id = organisation.id
+      return unless managed?(id)
+
+      Lifecycle.new(organisation_id: id, authority: authority(id)).resolve(outlook: true)
+    rescue Lifecycle::Refused
+      nil
+    end
+
+    def available?(organisation, space)
+      return Lalabase::Llm::Factory.embedding_search_blocker(organisation).nil? if space == :active && legacy_reader?(organisation.id)
+
+      role = space == :active ? :reader : :writer
+      route = decision(organisation)&.outlook&.fetch(role)
+      route.present? && route.reason.nil?
+    end
+
+    def status(organisation)
+      id = organisation.id
+      Lifecycle.new(organisation_id: id, authority: authority(id)).status if installed?
+    end
+
+    def recipients(organisation)
+      return unless installed? && organisation
+
+      id = organisation.id
+      return unless managed?(id)
+
+      Lifecycle.new(organisation_id: id, authority: authority(id)).recipients
+    rescue Lifecycle::Refused
+      {}
+    end
+
+    def catch_up(organisation, user)
+      Lifecycle::CatchUp.new(organisation:, user:, authority: authority(organisation.id))
+    end
+
+    def fragments(organisation)
+      return Fragment.with_sidecar_embedding if legacy_reader?(organisation.id)
+
+      choice = decision(organisation)
+      return Fragment.none unless choice&.reader&.generation_id
+
+      Lifecycle::Readable.call(sources: Fragment.all, org: organisation, generation_id: choice.reader.generation_id,
+                               dims: choice.active.dims)
+    end
+
+    def search(organisation)
+      return if legacy_reader?(organisation.id)
+
+      Lifecycle::SearchIndex.new(organisation_id: organisation.id, authority: authority(organisation.id))
+    end
+
+    def issued(query)
+      Lifecycle::SearchIndex.issuer(query) if installed?
+    end
+
+    def authority(organisation_id)
+      Lifecycle::Authority::Verified.new(organisation_id:)
+    end
+
+    # A single transaction can change records of several organisations.
+    # Withdrawal and the barrier apply even before the first activation.
+    class Changes < SourceChanges::Participant
+      def join(organisation_ids)
+        Lifecycle::Barrier.share(*organisation_ids)
+      end
+
+      def withdraw(organisation_id, sources)
+        participant(organisation_id).withdraw(organisation_id, sources)
+      end
+
+      def deliver(organisation_id, sources, again: {})
+        participant(organisation_id).deliver(organisation_id, sources, again:) if Installation.managed?(organisation_id)
+      end
+
+      def accept(job, repository, arguments)
+        id = repository.organisation_id
+        Installation.managed?(id) && participant(id).accept(job, repository, arguments)
+      end
+
+      # An unaddressed job can only keep the local full text current.
+      def write(*) = nil
+
+      private
+
+      def participant(id)
+        Lifecycle::Participant.new(authority: Installation.authority(id), jobs: Lifecycle::OperationsJob)
+      end
+    end
+
+    def changes
+      SourceChanges::Session.new(participant: Changes.new) if installed?
+    end
+  end
+end

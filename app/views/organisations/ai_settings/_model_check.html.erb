@@ -164,7 +164,7 @@
       <p class="mt-1 text-sm text-body"><%= closed %></p>
     <% end %>
     <%# Once an order was started it is the one that says where new contents go. %>
-    <% if changing && check.order_scope != 'activate' && (closed.nil? || %i[changed approved].include?(check.state)) %>
+    <% if changing && check.order_scope != 'activate' && (closed.nil? || %i[changed unavailable approved].include?(check.state)) %>
       <p class="mt-1 text-sm text-body"><%= embedding_review_text('check.search_during') %></p>
     <% end %>
     <% if check.verdict == :approvable && recipient %>

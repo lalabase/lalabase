@@ -18,10 +18,10 @@
 
 <%# Flat like every box on the page (F28): the chosen card has an ink edge and the
     "Gewählt" label, no hard shadow (that shape means "press me"). %>
-<div class="rounded-lg border p-5 bg-surface-raised <%= selected ? 'border-ink' : 'border-cream-300' %>"
+<div class="min-w-0 rounded-lg border p-5 bg-surface-raised <%= selected ? 'border-ink' : 'border-cream-300' %>"
      data-package-card="<%= package.id %>">
   <div class="flex items-start justify-between gap-3">
-    <h4 class="text-base font-semibold text-heading"><%= package.name %></h4>
+    <h4 class="min-w-0 break-words text-base font-semibold text-heading"><%= package.name %></h4>
     <% if selected %>
       <span class="shrink-0 inline-flex items-center rounded bg-cream-200 px-2 py-0.5 text-xs text-body">
         <i class="bi bi-check-lg mr-1" aria-hidden="true"></i><%= t('views.organisations.ai_settings.packages.card.selected_badge') %>

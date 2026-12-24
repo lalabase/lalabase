@@ -34,6 +34,7 @@ class ProjectIndexerJob < ApplicationJob
   # default), 'manual' (operator-triggered, future), or 'push' (a webhook with no
   # diffable baseline falls back to a full re-index). Logged in the run history.
   def perform(project_repository, trigger: 'initial')
+    return if !Embeddings::SourceChanges.addressed? && Embeddings::Installation.managed?(project_repository.organisation_id)
     return unless code_indexing?(project_repository) # per-org operator gate (defensive: flag may flip after enqueue)
     return unless ai_enabled_or_settle_index!(project_repository) # GDPR opt-in: settles index as failed instead of deadlocking pending
 

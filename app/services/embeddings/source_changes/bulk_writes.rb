@@ -67,7 +67,8 @@ module Embeddings
 
         organisations = attributes.map { |row| row.fetch(:organisation_id) { row['organisation_id'] } }
         organisations += [scope_for_create['organisation_id'], ActsAsTenant.current_tenant&.id]
-        session.inserted(klass, organisations, changes:) { yield([:id, *Array(returning)].uniq(&:to_s)) }
+        result = session.inserted(klass, organisations, changes:) { yield([:id, *Array(returning || nil)].uniq(&:to_s)) }
+        returning == false ? ActiveRecord::Result.empty : result
       end
     end
   end

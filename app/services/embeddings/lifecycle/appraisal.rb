@@ -42,7 +42,7 @@ module Embeddings
         source = active && !choice ? active : selected_terms
         Report.new(decision: @decision, candidate: @candidate, chosen:, ordered:, refusal: @refusal, offer:, today: current,
                    source:, destination:, choice:,
-                   estimate: @estimate&.report, progress: @progress, missing: @missing, unresolved: @unresolved,
+                   estimate: estimate_for(offer), progress: @progress, missing: @missing, unresolved: @unresolved,
                    source_kept: @store.pending&.approval&.fetch('keep_source'))
       end
 
@@ -112,6 +112,18 @@ module Embeddings
       rescue Refused => e
         @refusal = e.reason
         nil
+      end
+
+      # Preflight prices a single legacy run. A generation bills separate
+      # physical requests, so its offer supplies the credits for both the
+      # displayed estimate and the quota warning.
+      def estimate_for(offer)
+        report = @estimate&.report
+        return report unless report && @store.verified? && offer&.price&.unit == 'credits'
+
+        credits = offer.price.estimated_units
+        counted = report.dig(:quota, :state) == :not_counted ? 0 : credits
+        report.merge(pricing: report.fetch(:pricing).merge(credits:, quota_credits: counted))
       end
 
       def measure(package_id, estimated:)

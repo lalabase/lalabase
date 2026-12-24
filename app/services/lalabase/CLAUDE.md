@@ -351,6 +351,9 @@ Important:
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
      against its reservation. Ordinary writes and queries use UsageTracking.
+     QuotaLedger uses the counting flag agreed at reservation for a generation
+     build, even if its access is subsequently removed. A paid answer may use
+     the final credit. A new request must pass the quota check again.
      The standard index retains its existing billing path.
    * **An embedding adapter has no model of its own.** It sends the one it was built with
      (`embedding_model:`) and refuses to send without one, before the token exchange and

@@ -15,7 +15,7 @@ module Embeddings
         @org = store.org
       end
 
-      def reserve(count)
+      def reserve(count, largest:)
         raise Refused, :invalid_reservation unless count.is_a?(Integer) && count.between?(1, Shipment.room(@target))
 
         id = @target.recipient.fetch('credential_id')
@@ -24,13 +24,17 @@ module Embeddings
         tariff = Tariff.new(credential:, operator: operator?, tokens_per_input: proof.fetch('tokens_per_input'))
         raise Refused, :price_changed unless tariff.basis == @row.approval.fetch('price_basis')
 
+        # Require both a provider guarantee and a conservative local
+        # input screen. A new or edited source may have outgrown the plan.
+        raise Refused, :unbounded unless largest.is_a?(Integer) && largest.between?(1, proof.fetch('tokens_per_input'))
+
         amount = tariff.reservation(count)
         if !operator? && credential.included_in_quota?
           ledger = Lalabase::Llm::QuotaLedger.for(@org)
           raise Refused, :quota if amount > ledger.hard_limit - ledger.used
         end
         reference = SecureRandom.uuid
-        Register.write("request:#{reference}", { rate: credential.embedding_cost_per_1m_cents, count:, bound: count * proof.fetch('tokens_per_input') })
+        Register.write("request:#{reference}", { rate: credential.embedding_cost_per_1m_cents, counted: credential.included_in_quota?, count:, bound: count * proof.fetch('tokens_per_input') })
         [amount, reference]
       end
 
@@ -57,11 +61,13 @@ module Embeddings
         return 0 if tokens.zero?
         return (tokens * details.fetch('rate')).ceildiv(100) if operator?
 
-        credential = AiCredential.find_by(id: @target.recipient.fetch('credential_id')) || raise(Refused, :missing_credential)
-        credential.embedding_cost_per_1m_cents = details.fetch('rate')
+        # Deleting an access nullifies its prior usage rows. A late reply
+        # has the same attribution, with the original cost and credits.
+        credential = AiCredential.lock('FOR KEY SHARE').find_by(id: @target.recipient.fetch('credential_id'))
         provider = Provider.new(@target.provider, credential)
         usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: @org, provider:, total_tokens: tokens,
-                                                              action: Tariff::INDEXING, model: @target.model, fragment_count: details.fetch('count'))
+                                                              action: Tariff::INDEXING, model: @target.model, fragment_count: details.fetch('count'),
+                                                              reserved_rate: details.fetch('rate'), counted: details.fetch('counted'))
         raise Refused, :booking_failed unless usage&.persisted?
 
         usage.credits_used

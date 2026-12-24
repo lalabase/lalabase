@@ -594,7 +594,7 @@ RSpec.describe Embeddings::Lifecycle, 'operator commands', :ci_guard, :chat_wire
     order = start_build(limit: 20)
     reserve = lambda do
       worker = described_class::Authority::Verified.new(organisation_id: org.id, release:, worker: described_class::Place.for(order))
-      described_class.new(organisation_id: org.id, authority: worker).execute(:reserve, actor: operator, order:, units: 1)
+      described_class.new(organisation_id: org.id, authority: worker).execute(:reserve, actor: operator, order:, units: 1, largest: 3)
     end
     held = Queue.new
     proceed = Queue.new
@@ -745,5 +745,215 @@ RSpec.describe Embeddings::Lifecycle, 'operator commands', :ci_guard, :chat_wire
     expect(result[:organisations].find { |row| row[:organisation_id] == own.id }).to include(payer: :own, estimate: nil)
     expect(result[:totals][:own]).to include(unknown_prices: 1, known_micro_eur: nil)
     expect(wire.calls).to be_empty
+  end
+
+  it 'rejects a second claimed actor at the process boundary' do
+    access = run_action(:inspect_access, credential_id: credential.id)
+    data = identity.merge(access, tokens_per_input: 1000, actor_id: 'invented text')
+    output = StringIO.new
+    result = described_class::Console.call(action: :declare, input: StringIO.new(data.to_json), output:, locale: :en)
+    expect(result).to eq(64)
+    expect(SystemSetting.where("key LIKE 'embedding_operations:%'").pluck(:value).join).not_to include('invented text')
+    expect(live.resolve.proposal.recipient['account_id']).to be_nil
+  end
+
+  it 'retains the operator liability if a tenant is removed' do
+    other = create(:organisation, ai_package: package, ai_package_tier_key: 'fast')
+    id = identity.merge(organisation_id: other.id)
+    access = operations.call(action: :inspect_access, **id, credential_id: credential.id)
+    operations.call(action: :declare, **id, **access, tokens_per_input: 1000)
+    permit
+    offer = operations.call(action: :plan, **id, **target).fetch(:offer)
+    operations.call(action: :approve, **id, offer:, release:)
+    expect(described_class::Budget.committed).to eq(500)
+    other.delete
+    expect(described_class::Budget.committed).to eq(500)
+    expect_refusal(:ceiling) { approve_plan }
+  end
+
+  it 'serves the search that paid the last credit but refuses a new request' do
+    credential.update_columns(embedding_cost_per_1m_cents: 2, included_in_quota: true)
+    permit
+    fragment = ticket_text('readable')
+    start_build
+    perform_build
+    hand_over(live.resolve.order)
+    org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)
+    reader = search_index(verified)
+    query = ask(from: reader)
+    expect(nearest(query, from: reader).map(&:record)).to include(fragment)
+    expect { ask(from: reader) }.to raise_error(Lalabase::Llm::QuotaExceededError)
+    expect(org.ai_quota_ledger.used).to eq(1)
+    expect(wire.calls.size).to eq(2)
+  end
+
+  it 'files the ordinary edit that paid the last credit' do
+    first_activation
+    org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)
+    row = create(:project_capability, project:, description: 'last permitted input')
+    write = lambda do
+      next_operation
+      described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'ProjectCapability', ids: [row.id])
+    end
+    expect(write.call).to eq([row.id])
+    expect_refusal(:quota, &write)
+    expect(org.ai_quota_ledger.used).to eq(1)
+    expect(wire.calls.size).to eq(1)
+  end
+
+  it 'books a paid customer response even if the serving credential was deleted' do
+    first_activation
+    create(:project_capability, project:, description: 'paid reply')
+    order = transition(:start, customer_order)
+    observe_during_transfer do
+      AiPackage.where(embedding_credential_id: credential.id).update_all(embedding_credential_id: nil)
+      credential.delete
+    end
+    expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+    expect(live.resolve.order.inflight_batch).to be_nil
+    expect(org.ai_usages.pluck(:ai_credential_id, :tokens_used, :credits_used, :cost_cents)).to eq([[nil, 3, 1, BigDecimal('0.000006')]])
+    expect(org.ai_quota_ledger.used).to eq(1)
+    expect(wire.calls.size).to eq(1)
+  end
+
+  it 'never restores an outstanding route by confirming a revoked proof' do
+    first_activation
+    create(:project_capability, project:, description: 'old request')
+    order = transition(:start, customer_order)
+    observe_during_transfer do
+      account_id = live.resolve.approved.recipient.fetch('account_id')
+      current = run_action(:inspect_access, credential_id: credential.id)
+      run_action(:revoke, account_id:, credential_id: credential.id, previous_id: current.fetch(:previous_id))
+      revoked = run_action(:inspect_access, credential_id: credential.id)
+      expect_refusal(:revoked) { run_action(:confirm, **revoked, account_id:, same_account: true) }
+      run_action(:declare, **revoked, tokens_per_input: 1000)
+    end
+    expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+    expect(org.ai_usages.pluck(:tokens_used)).to eq([3])
+  end
+
+  it 'distinguishes a permitted next action from authority to execute it' do
+    permit
+    approved = approve_plan
+    expect(live.resolve(outlook: true).action).to eq(:start)
+    expect_refusal(:unauthorized) { live.execute(:start, actor: operator, order: approved) }
+    started = transition(:start, approved)
+    expect(live.resolve(outlook: true).action).to eq(:ready)
+    transition(:ready, started)
+    expect(live.resolve(outlook: true).action).to eq(:complete)
+  end
+
+  it 'rejects an input beyond the attested billing bound before any request' do
+    credential.update_columns(embedding_cost_per_1m_cents: 2)
+    access = run_action(:inspect_access, credential_id: credential.id)
+    run_action(:declare, **access, tokens_per_input: 1)
+    run_action(:ceiling, limit: 1)
+    create(:project_capability, project:, description: 'input')
+    expect_refusal(:unbounded) { approve_plan(limit: 1) }
+    expect(wire.calls).to be_empty
+  end
+
+  it 'shows the same credits as the confirmed price for two physical requests' do
+    first_activation
+    other = publish('another')
+    ticket_text('first input')
+    create(:project_capability, project:, description: 'second input')
+    review = described_class::Review.new(organisation_id: org.id, authority: verified)
+    check = review.check(organisation: org, user: admin, package: other)
+    expect(check.price.estimated_units).to eq(2)
+    expect(check.estimate.credits).to eq(2)
+    expect(wire.calls).to be_empty
+  end
+
+  it 'journals the plan and the actual final receipt even after a repeated command' do
+    permit
+    started = start_build
+    ready = transition(:ready, started)
+    transition(:complete, ready)
+    expect_refusal(:stale) { transition(:complete, ready) }
+    events = SystemSetting.where("key LIKE 'embedding_operations:event:%'").order(:created_at).pluck(:value).map { |json| JSON.parse(json) }
+    expect(events.pluck('action')).to include('inspect_access', 'plan')
+    expect(events.last.dig('actual', 'state')).to eq('completed')
+    expect(events.last.dig('expected', 'state')).to eq('ready')
+    expect(events.to_json).not_to include(credential.access_token, 'price_basis')
+  end
+
+  it 'holds the customer quota decision across a late change of the counting flag' do
+    first_activation
+    credential.update_column(:included_in_quota, false)
+    attest
+    create(:project_capability, project:, description: 'not counted')
+    order = transition(:start, customer_order)
+    observe_during_transfer { credential.update_column(:included_in_quota, true) }
+    expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+    expect(org.ai_usages.pluck(:tokens_used)).to eq([3])
+    expect(org.ai_quota_ledger.used).to eq(0)
+    expect(wire.calls.size).to eq(1)
+  end
+
+  def console_task(name, data, expected, *args)
+    next_operation
+    task = Rake::Task["embeddings:operations:#{name}"]
+    task.reenable
+    previous = [$stdin, $stdout]
+    $stdin = StringIO.new(data.to_json)
+    $stdout = StringIO.new
+    code = begin
+      task.invoke(*args)
+      0
+    rescue SystemExit => e
+      e.status
+    end
+    expect(code).to eq(expected)
+    result = JSON.parse($stdout.string)
+    summary = { 1 => :refused, 64 => :usage }.fetch(code, name)
+    expect(result['summary']).to eq(I18n.t!("embedding_operations.#{summary}", locale: ENV.fetch('LOCALE')))
+    expect($stdout.string).not_to include(credential.access_token, 'private source')
+    result.except('summary').symbolize_keys
+  ensure
+    $stdin, $stdout = previous if previous
+  end
+
+  %w[en de].each do |language|
+    it "runs every local task through JSON in #{language} and refuses to advance even valid orders" do
+      previous = ENV['LOCALE']
+      ENV['LOCALE'] = language
+      Rails.application.load_tasks unless Rake::Task.task_defined?('embeddings:operations:estimate')
+      console_task(:estimate, {}, 0)
+      console_task(:ceiling, identity.merge(limit: 500), 64, 'extra')
+      access = console_task(:inspect_access, identity.merge(credential_id: credential.id), 0)
+      proof = console_task(:declare, identity.merge(access, tokens_per_input: 1000), 0)
+      console_task(:ceiling, identity.merge(limit: 500), 0)
+      plan = console_task(:plan, identity.merge(target), 0)
+      expect(console_task(:approve, identity.merge(offer: plan.fetch(:offer)), 1)[:reason]).to eq('closed')
+      closed = lambda do |action, order, **opts|
+        result = console_task(action, identity.merge(order:, **opts), 1)
+        expect(result[:reason]).to eq('closed')
+      end
+      order = approve_plan
+      closed.call(:start, order)
+      closed.call(:abort, order, reason: 'operator')
+      building = transition(:start, order)
+      closed.call(:pause, building, reason: 'operator')
+      closed.call(:ready, building)
+      ready = transition(:ready, building)
+      closed.call(:complete, ready)
+      create(:project_capability, project:, description: 'private source')
+      transition(:resume, ready)
+      wire.on_request = ->(_) { raise Net::ReadTimeout }
+      perform_build
+      pending = console_task(:status, identity, 0).fetch(:order)
+      batch_id = pending.fetch('inflight_batch').fetch('id')
+      closed.call(:settle, pending, batch_id:, tokens: 0)
+      settled = transition(:settle, pending, batch_id:, tokens: 0)
+      closed.call(:resume, settled)
+      current = console_task(:inspect_access, identity.merge(credential_id: credential.id), 0)
+      confirmed = console_task(:confirm, identity.merge(current, account_id: proof[:account_id], same_account: true), 0)
+      console_task(:revoke, identity.merge(credential_id: credential.id, account_id: proof[:account_id], previous_id: confirmed[:id]), 0)
+      expect(wire.calls.size).to eq(1)
+      expect(messages_for_job.size).to eq(2)
+    ensure
+      previous ? ENV['LOCALE'] = previous : ENV.delete('LOCALE')
+    end
   end
 end

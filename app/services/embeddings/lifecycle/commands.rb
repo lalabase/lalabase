@@ -75,7 +75,7 @@ module Embeddings
         verify!(permitted_row(action, actor:, order:), order, action)
       end
 
-      def execute(action, actor:, order:, reason: nil, units: nil, batch_id: nil)
+      def execute(action, actor:, order:, reason: nil, units: nil, batch_id: nil, largest: nil)
         row = permitted_row(action, actor:, order:, reason:, units:, batch_id:)
         case action
         when :start, :resume
@@ -87,7 +87,7 @@ module Embeddings
 
           row.update!(state: action == :pause ? 'paused' : 'aborted', reason:, finished_at: (Time.current if action == :abort))
         when :reserve
-          reserve!(row, units)
+          reserve!(row, units, largest)
         when :settle
           raise Refused, :wrong_batch unless batch_id && row.inflight_batch&.fetch('id') == batch_id
 
@@ -98,6 +98,7 @@ module Embeddings
           verify!(row, order, action)
           action == :ready ? row.update!(state: 'ready') : hand_over!(row)
         end
+        Budget.track(row.receipt) if @store.verified? && action == :abort && row.approver_kind == 'operator'
         @store.audit(action, actor.id, order, row.receipt, reason: row.reason)
         row.receipt
       end
@@ -114,7 +115,12 @@ module Embeddings
                  end
         reason = 'budget' if action == :abort
         command = Command.new(row.receipt, row.approver_kind, row.approved_by_id, reason, nil, row.inflight_batch&.fetch('id'))
-        authorize_command!(row, action, command)
+        if @store.verified?
+          @authority.check_outlook!(command, store: @store)
+          validate_order!(row, action:) unless %i[abort settle].include?(action)
+        else
+          authorize_command!(row, action, command)
+        end
         action
       rescue Refused
         :blocked
@@ -241,10 +247,10 @@ module Embeddings
         number.is_a?(Integer) && number.between?(0, 2**63 - 1)
       end
 
-      def reserve!(row, units)
+      def reserve!(row, units, largest)
         raise Refused, :invalid_reservation unless amount?(units) && row.approval.fetch('scope') != 'activate'
 
-        units, reference = Settlement.new(store: @store, row:).reserve(units) if @store.verified?
+        units, reference = Settlement.new(store: @store, row:).reserve(units, largest:) if @store.verified?
         raise Refused, :budget unless units <= row.limit_units - row.reserved_units
         raise Refused, :invalid_reservation if !@store.verified? && units.zero? && row.limit_units.positive?
 

@@ -53,6 +53,12 @@ module Embeddings
           Permission.new(subject, action)
         end
 
+        # Explain a possible next step without issuing a command grant.
+        def check_outlook!(command, store:)
+          raise Refused, :closed unless @release.call
+          raise Refused, :unauthorized unless principal?(store, command.actor_kind, command.actor_id)
+        end
+
         def price(subject, action:, store:)
           tariff = tariff_for(subject, store)
           if %i[preview approve].include?(action)

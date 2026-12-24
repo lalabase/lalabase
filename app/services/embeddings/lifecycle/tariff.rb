@@ -38,7 +38,7 @@ module Embeddings
 
       def quote(measurement, limit:)
         raise Refused, :unpriced unless basis
-        raise Refused, :unbounded unless @bound
+        raise Refused, :unbounded unless @bound && !measurement[:reasons].include?(:input_exceeds_bound)
         raise Refused, :unverified if measurement[:incomplete]
 
         limit ||= measurement.fetch(:upper) if unit == 'credits'
@@ -54,7 +54,7 @@ module Embeddings
         @room = ADAPTERS.include?(target.provider) ? Shipment.room(target) : 1
         @provider = target.provider
         @records = @tokens = @estimate = @request_tokens = @bytes = @size = 0
-        @incomplete = false
+        @incomplete = @oversize = false
         @gaps = Hash.new(0)
         existing = Vector.where(organisation_id: organisation.id, generation_id: restore).readonly if restore
         sources.each_batch do |batch|
@@ -68,7 +68,8 @@ module Embeddings
         reasons = sources.findings.keys & Census::UNRESOLVED_FINDINGS
         @incomplete ||= sources.owners.values.any? { |counts| counts.keys.intersect?(Census::UNRESOLVED) }
         reasons << :incomplete_sources if @incomplete
-        { records: @records, gaps: @gaps, tokens: @tokens, estimate: basis && @estimate, unit:, upper: (@records * reservation(1) if basis && @bound),
+        reasons << :input_exceeds_bound if @oversize
+        { records: @records, gaps: @gaps, tokens: @tokens, estimate: basis && @estimate, unit:, upper: (@records * reservation(1) if basis && @bound && !@oversize),
           incomplete: reasons.any?, reasons: }
       end
 
@@ -91,6 +92,7 @@ module Embeddings
 
         flush if @type != input.type || @size == @room || (@provider == AiCredential::PROVIDER_OPENAI && @bytes + input.bytes > RequestBatch::OPENAI_BYTES)
         @type = input.type
+        @oversize ||= @bound && input.bytes > @bound
         @gaps[input.type] += 1
         @records += 1
         @size += 1

@@ -927,7 +927,9 @@ Directory overview (selection):
   separate read-only snapshot. The other tasks take a JSON object on standard input.
   `inspect_access` gives the deployment and row version that an operator must attest.
   `Authority::Verified` needs a fresh confirmation after any write to the credential.
-  `Register` keeps declarations, request terms and journal entries in SystemSetting.
+  `Register` keeps declarations, request terms, liabilities and journal entries in
+  SystemSetting. Revocation ends the account binding. A new declaration gets a
+  fresh identifier. An installation liability survives deletion of a tenant.
   The installation lock precedes the source barrier on operator approval. `Budget` counts
   each full limit until cancellation, then the amount reserved. `Settlement` books the
   actual usage, with the vectors when usable. PostgreSQL keeps reservations monotone.

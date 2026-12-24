@@ -8,6 +8,9 @@ module Embeddings
       PURPOSE = 'embedding-operations'
       ACTIONS = %i[inspect_access declare confirm revoke ceiling plan approve start pause resume settle ready complete abort status].freeze
       COMMANDS = %i[start pause resume settle ready complete abort].freeze
+      DECLARATION = %i[credential_id deployment revision previous_id tokens_per_input].freeze
+      ACCESS_FIELDS = { declare: DECLARATION, confirm: DECLARATION + %i[account_id same_account],
+                        revoke: %i[credential_id account_id previous_id] }.freeze
       CHECKS = %w[session_affinity demo_reset document_numbering bulk_attachments bulk_rich_text].freeze
 
       def self.call(**) = new(**).call
@@ -51,11 +54,11 @@ module Embeddings
         raise Refused, :invalid_arguments if @action == :status && @params.any?
 
         case @action
-        when :inspect_access then attestation.describe
+        when :inspect_access then attestation.describe.tap { |facts| record(credential_id: facts[:credential_id]) }
         when :declare, :confirm, :revoke, :ceiling then configure
         when :plan then plan(**@params)
         when :approve then approve(**@params)
-        when :status then status
+        when :status then status.tap { |report| record(actual: report[:order]) }
         when *COMMANDS then command(**@params)
         end
       end
@@ -71,7 +74,10 @@ module Embeddings
             record(limit: @params.fetch(:limit))
             @params.slice(:limit)
           else
-            proof = attestation.change(action: @action, actor_id: @operator_id, **@params.except(:credential_id))
+            fields = ACCESS_FIELDS.fetch(@action)
+            raise Refused, :invalid_arguments unless (@params.keys - fields).empty?
+
+            proof = attestation.change(**@params.except(:credential_id), action: @action, actor_id: @operator_id)
             record(proof:)
             proof.symbolize_keys.slice(:account_id, :credential_id, :id, :revoked)
           end
@@ -93,6 +99,7 @@ module Embeddings
 
         offer = lifecycle(action: :preview, limit:).preview(actor: @operator, kind:, package_id:, tier_key:, keep_source:, scope:,
                                                             restore_activation_id:, restore_generation_id:)
+        record(unit: offer.price.unit, estimated: offer.price.estimated_units, limit: offer.price.limit_units)
         target = offer.subject.target
         { offer: vault.encrypt_and_sign(offer.to_json, purpose:), price: offer.price, volume: @authority.measurement,
           target: target.to_h.except(:recipient).merge(credential_id: target.recipient['credential_id']),
@@ -148,7 +155,9 @@ module Embeddings
 
         org = @organisation_id if Lifecycle.uuid?(@organisation_id)
         actor = @operator_id if Lifecycle.uuid?(@operator_id)
-        actual = Store.pending_receipt(org) if org && actor && @operator&.active_admin?
+        if org && actor && @operator&.active_admin?
+          actual = @expected ? Store.receipt(org, @expected.id) : Store.pending_receipt(org)
+        end
         Register.record(action: ACTIONS.include?(@action) ? @action : :invalid, organisation_id: org, actor_id: actor,
                         result: reason, expected: @expected, actual:)
       end

@@ -31,6 +31,7 @@ module Embeddings
       def change(action:, actor_id:, account_id: nil, same_account: false, tokens_per_input: nil, **given)
         raise Refused, :stale if (action != :declare) && !(saved && saved['account_id'] == account_id)
 
+        raise Refused, :revoked if action == :confirm && saved['revoked']
         raise Refused, :invalid_arguments if action == :declare && (account_id || same_account)
 
         if action == :revoke

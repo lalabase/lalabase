@@ -32,10 +32,11 @@ module Embeddings
       private_constant :Generation, :Transition
       attr_reader :org, :authority, :active, :pending, :history, :selection_tier_key
 
-      def initialize(org:, authority:, write:, package_id: nil, tier_key: nil)
+      def initialize(org:, authority:, write:, package_id: nil, tier_key: nil, paid: false)
         @org = org
         @authority = authority
         @write = write
+        @paid = paid
         @history = Transition.where(organisation_id: org.id)
         load_access(package_id, tier_key)
         load_orders(lock: true) if write
@@ -54,6 +55,11 @@ module Embeddings
       def self.pending_receipt(organisation_id)
         org = Organisation.find_by(id: organisation_id)
         ActsAsTenant.with_tenant(org) { Transition.find_by(organisation_id:, state: RUNNING)&.receipt } if org
+      end
+
+      def self.receipt(organisation_id, id)
+        org = Organisation.find_by(id: organisation_id)
+        ActsAsTenant.with_tenant(org) { Transition.find_by(organisation_id:, id:)&.receipt } if org && Lifecycle.uuid?(id)
       end
 
       def self.unsettled(organisation_id)
@@ -170,7 +176,7 @@ module Embeddings
         raise Refused, comparison unless comparison == :same
 
         check_model!(package_id, expected)
-        return if verified? && operator
+        return if verified? && (operator || @paid)
         raise Refused, :quota unless @quota.fetch(package_id) { @quota[package_id] = within_quota?(package_id) }
       end
 
@@ -251,6 +257,7 @@ module Embeddings
         order = history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,
                                 approved_at: Time.current, **subject.to_h.slice(:kind, :approver_kind, :approved_by_id,
                                                                                 :from_activation_id, :restore_activation_id)).receipt
+        Budget.track(order) if verified? && subject.approver_kind == 'operator'
         audit(:approve, subject.approved_by_id, nil, order)
         order
       end

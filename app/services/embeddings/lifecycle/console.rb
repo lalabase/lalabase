@@ -5,9 +5,9 @@
 module Embeddings
   class Lifecycle
     class Console
-      def self.call(action:, locale:, input:, output:)
+      def self.call(action:, locale:, input:, output:, extra: false)
         locale = locale.to_s
-        raise ArgumentError unless %w[en de].include?(locale)
+        raise ArgumentError if extra || !%w[en de].include?(locale)
 
         result = if action == :estimate
                    Overview.call

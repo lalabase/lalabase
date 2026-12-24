@@ -104,7 +104,11 @@ module Embeddings
         Claims.hold(names: ids.map { |id| [@route.generation_id, type, id] }, within: @worker) do |claims|
           tries = 0
           while shipment.pack(@route)
-            command(:reserve, units: verified? ? shipment.open.size : 0)
+            if verified?
+              command(:reserve, units: shipment.open.size, largest: shipment.largest)
+            else
+              command(:reserve, units: 0)
+            end
             @authority.reserved(@order, count: shipment.open.size) if verified?
             break if delivered?(shipment, claims)
             raise Deferred, :drifted if (tries += 1) >= Shipment::ATTEMPTS

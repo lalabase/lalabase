@@ -47,6 +47,8 @@ module Embeddings
       # The inputs that still need a vector, once they were packed.
       def open = @inputs.map(&:id)
 
+      def largest = @inputs.map(&:bytes).max
+
       # The build can resume after this input once the request is settled.
       def last_input = @inputs.last
 

@@ -65,6 +65,7 @@ module Embeddings
       @organisation_id = organisation_id
       @authority = authority
       @service_accounts = {}
+      @paid = ObjectSpace::WeakMap.new
     end
 
     # The Google tokens this object was given, for the factory alone. Whether
@@ -164,7 +165,7 @@ module Embeddings
     # One consistent look for a route that is still the current one. No
     # transfer is involved, so no permission to send is asked.
     def read(route, before_send: false)
-      snapshot do |store|
+      snapshot(paid: !before_send && @paid.key?(route)) do |store|
         confirm!(store, route, before_send:)
         yield store
       end
@@ -174,7 +175,7 @@ module Embeddings
     # speak for the moment of the commit, so the route is resolved again here,
     # alone with the sources of the organisation.
     def commit(route)
-      snapshot(write: :exclusive) do |store|
+      snapshot(write: :exclusive, paid: @paid.key?(route)) do |store|
         raise Refused, :stale unless TRANSFERS.include?(confirm!(store, route).role)
 
         yield store
@@ -218,6 +219,10 @@ module Embeddings
         usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model: route.target.model,
                                                               action:, fragment_count: count)
         raise Refused, :booking_failed unless usage&.persisted?
+
+        # This answer may have used the last credit. Only the exact route
+        # that paid can read or commit it. Every dispatch still checks quota.
+        @paid[route] = true
       end
     end
 
@@ -246,7 +251,9 @@ module Embeddings
     end
 
     def current?(route)
-      with_transport_access(route)
+      snapshot(paid: @paid.key?(route)) do |store|
+        store.check_delivery!(confirm!(store, route))
+      end
       true
     rescue Refused
       false

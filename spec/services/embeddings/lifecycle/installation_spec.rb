@@ -54,6 +54,26 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     expect(messages_for_job.pluck('work', 'generation_id')).to eq([['build', started.target_generation_id], ['content', started.target_generation_id]])
   end
 
+  it 'retries only an unsent edit when the build already holds a reservation' do
+    permit
+    create(:project_capability, project:, description: 'original')
+    order = start_build
+    observe_during_transfer do
+      clear_enqueued_jobs
+      create(:project_capability, project:, description: 'subsequent')
+      ActiveJob::Base.execute(take(described_class::OperationsJob).sole)
+      expect(queued(described_class::OperationsJob).pluck('executions')).to eq([1])
+      expect(messages_for_job.sole).to include('work' => 'content', 'generation_id' => order.target_generation_id)
+      expect(wire.calls.size).to eq(1)
+    end
+    wire.on_request = nil
+    ActiveJob::Base.execute(take(described_class::OperationsJob).sole)
+    expect(messages_for_job).to be_empty
+    expect(wire.calls.pluck(3)).to eq(%w[first first])
+    expect(stored(order.target_generation_id, type: 'ProjectCapability').size).to eq(2)
+    expect(hand_over(live.resolve.order).state).to eq('completed')
+  end
+
   it 'withdraws a revoked source even while the installation is closed for new orders' do
     first = first_activation
     input = note_text('withdrawn', create_embeddings: true)
@@ -184,6 +204,234 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     expect(messages_for_job).to be_empty
     expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
     expect(live.resolve.order).to eq(approved)
+  end
+
+  it 'blocks an existing search client when the installation closes during the first build' do
+    existing_index
+    permit
+    start_build
+    client = Lalabase::Llm::Factory.for_feature(:semantic_search, org, space: :active)
+    allow(described_class::Release).to receive(:call).and_return(false)
+    expect { Lalabase::QueryEmbedding.embed('closed', org, provider: client) }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+    expect(wire.calls).to be_empty
+  end
+
+  it 'rechecks the original account after the last quota check on a legacy search' do
+    existing_index
+    permit
+    start_build
+    client = Lalabase::Llm::Factory.for_feature(:semantic_search, org, space: :active)
+    args = identity.merge(credential_id: credential.id, **revocation)
+    revoked = false
+    allow(Lalabase::Llm::Gate).to receive(:ensure_within_quota!).and_wrap_original do |quota, *args_in, **options|
+      quota.call(*args_in, **options).tap do
+        next if revoked
+
+        thread, pid = in_thread { operations.call(action: :revoke, **args) }
+        expect(pid).not_to eq(backend_pid)
+        revoked = thread.value.fetch(:revoked)
+      end
+    end
+    expect { Lalabase::QueryEmbedding.embed('withdrawn', org, provider: client) }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+    expect(revoked).to be(true)
+    expect(wire.calls).to be_empty
+  end
+
+  %i[approved building].each do |phase|
+    it "keeps the existing package and its search while the first order is #{phase}" do
+      existing_index
+      permit
+      approved = approve_plan
+      transition(:start, approved) if phase == :building
+      review = Embeddings::Installation.review(org)
+      check = review.check(organisation: org, user: admin, package: nil)
+      expect(check.verdict).not_to eq(:choosable)
+      expect(review.decide(organisation: org, user: admin, package: nil, token: nil)).not_to be_nil
+      expect(org.reload.ai_package_id).to eq(package.id)
+      query
+      expect(wire.calls.pluck(3)).to eq(['first'])
+    end
+  end
+
+  it 'blocks a direct change away from the package used by the first order' do
+    existing_index
+    permit
+    approved = approve_plan
+    review = Embeddings::Installation.review(org)
+    check = review.check(organisation: org, user: admin, package: nil)
+    params = check.choice&.params || Actors::SelectAiPackage.selection_params(org, package: nil)
+    result = Actors::SelectAiPackage.call(organisation: org, current_user: admin, params:)
+    expect(result.success?).to be(false)
+    expect(org.reload.ai_package_id).to eq(package.id)
+    expect(transition(:start, approved).state).to eq('building')
+  end
+
+  it 'does not reopen an unconfirmed legacy access after aborting the first build' do
+    existing_index
+    permit
+    started = start_build
+    credential.update_column(:access_token, wire.key('rotated'))
+    transition(:abort, started, reason: 'access')
+    expect { query }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+    expect { Lalabase::Llm::Factory.for_feature(:semantic_search, org, space: :configured) }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+    expect(wire.calls).to be_empty
+  end
+
+  it 'accepts a rotation after an abort only for the confirmed account and shows both routes' do
+    existing_index
+    permit
+    started = start_build
+    account = revocation.fetch(:account_id)
+    credential.update_column(:access_token, wire.key('rotated'))
+    transition(:abort, started, reason: 'access')
+    expect { query }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+    fresh = run_action(:inspect_access, credential_id: credential.id)
+    run_action(:confirm, **fresh, account_id: account, same_account: true)
+    query
+    expect(wire.calls.pluck(3, 4)).to eq([%w[first rotated]])
+    view = Embeddings::Installation.review(org).overview(organisation: org)
+    expect(view.gap).to be(true)
+    expect(view.search.reason).to be_nil
+    expect(view.indexing.stamp.model).to eq('first')
+  end
+
+  context 'with an existing Vertex search' do
+    include_context 'native access', 'google'
+
+    it 'checks for revocation before requesting an OAuth token' do
+      existing_index
+      permit
+      start_build
+      client = Lalabase::Llm::Factory.for_feature(:semantic_search, org, space: :active)
+      run_action(:revoke, credential_id: credential.id, **revocation)
+      expect { Lalabase::QueryEmbedding.embed('closed', org, provider: client) }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+      expect(wire.calls).to be_empty
+    end
+  end
+
+  it 'retains a revocation through abort and a new declaration for a different account' do
+    existing_index
+    permit
+    started = start_build
+    run_action(:revoke, credential_id: credential.id, **revocation)
+    transition(:abort, started, reason: 'access')
+    expect { query }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+    attest
+    expect { query }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+    expect(wire.calls).to be_empty
+  end
+
+  it 'keeps the original source after an abort when its access is still authorised' do
+    existing_index
+    permit
+    transition(:abort, start_build, reason: 'operator')
+    query
+    expect(wire.calls.pluck(3)).to eq(['first'])
+  end
+
+  it 'serialises the final dispatch check with revocation and releases the lock before HTTP' do
+    permit
+    create(:project_capability, project:, description: 'original')
+    order = start_build
+    args = identity.merge(credential_id: credential.id, **revocation)
+    checking = Queue.new
+    proceed = Queue.new
+    withdrawn = Queue.new
+    allow_any_instance_of(described_class::Authority::Verified).to receive(:dispatch!).and_wrap_original do |dispatch, *params|
+      checking << true
+      Timeout.timeout(10) { proceed.pop }
+      dispatch.call(*params)
+    end
+    wire.on_request = lambda do |_call|
+      expect(db.transaction_open?).to be(false)
+      Timeout.timeout(10) { withdrawn.pop }
+      nil
+    end
+    entry = take(described_class::OperationsJob).sole
+    worker, pid = in_thread(:building) { ActiveJob::Base.execute(entry) }
+    Timeout.timeout(10) { checking.pop }
+    revoker, other_pid = in_thread(:withdrawing) do
+      operations.call(action: :revoke, **args).tap { withdrawn << true }
+    end
+    waits = waiting_for_lock?(other_pid, within: 3)
+    values_of(revoker) unless waits
+    proceed << true
+    values_of(worker, revoker)
+    expect(waits).to be(true)
+    expect(wire.calls.size).to eq(1)
+    expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+  ensure
+    withdrawn&.push(true)
+    stop([worker, revoker], [pid, other_pid], proceed)
+  end
+
+  it 'refreshes local full text on the addressed job even while sending is closed' do
+    first_activation
+    ticket = create(:ticket, organisation: org, project:, creator: admin, content: 'read this locally')
+    clear_enqueued_jobs
+    ActionText::RichText.where(record: ticket).update_all(body: 'replaced locally')
+    allow(described_class::Release).to receive(:call).and_return(false)
+    ActiveJob::Base.execute(take(described_class::OperationsJob).sole)
+    expect(ticket.fragments.reload.pluck(:plain_text_content).join).to include('replaced locally')
+    expect(wire.calls).to be_empty
+  end
+
+  it 'keeps the local mirrors of posts and notes current on direct changes to Action Text' do
+    first_activation
+    ticket = create(:ticket, organisation: org, project:, creator: admin)
+    post = create(:post, organisation: org, ticket:, user: admin, content: 'first version')
+    notes = Array.new(2) do
+      next_operation
+      create(:note, organisation: org, project:, creator: admin, create_embeddings: true, content: 'first version')
+    end
+    next_operation
+    clear_enqueued_jobs
+    allow(described_class::Release).to receive(:call).and_return(false)
+    ActionText::RichText.where(record: notes).update_all(body: 'new local phrase')
+    next_operation
+    post.rich_text_content.update!(body: 'new local phrase')
+    jobs = take(described_class::OperationsJob)
+    expect(jobs.size).to eq(3)
+    jobs.each do |job|
+      next_operation
+      ActiveJob::Base.execute(job)
+    end
+    next_operation
+    owners = Note.where(id: notes).preload(:fragments).to_a << post.reload
+    owners.each do |owner|
+      expect(owner.plain_text_version).to eq('new local phrase')
+      expect(owner.plain_text_word_count).to eq(3)
+      expect(owner.fragments.pluck(:plain_text_content).join).to include('new local phrase')
+    end
+    expect(wire.calls).to be_empty
+  end
+
+  it 'withdraws stale mirror text on a direct replacement or removal, including unverified attachments' do
+    first_activation
+    note = create(:note, organisation: org, project:, creator: admin, create_embeddings: true, content: 'first version')
+    body = note.rich_text_content
+    next_operation
+    body.update_columns(body: '<p>new <action-text-attachment sgid="unknown"></action-text-attachment> phrase</p>')
+    expect(note.reload.plain_text_version.split).to eq(%w[new phrase])
+    expect(note.plain_text_word_count).to eq(2)
+    next_operation
+    body.delete
+    expect(note.reload.plain_text_version).to be_blank
+    expect(note.plain_text_word_count).to be_zero
+    expect(wire.calls).to be_empty
+  end
+
+  it 'keeps the addressed repository update when sending is closed' do
+    first_activation
+    repo = create(:project_repository, organisation: org, project:)
+    clear_enqueued_jobs
+    Embeddings::SourceChanges.pass_on(RepoReindexJob, repo, after_sha: 'a' * 40, trigger: 'push')
+    allow(described_class::Release).to receive(:call).and_return(false)
+    expect_any_instance_of(RepoReindexJob).to receive(:perform).with(repo, after_sha: 'a' * 40, trigger: 'push', triggered_by_user_id: nil) do
+      expect(Embeddings::SourceChanges.addressed?).to be(true)
+    end
+    ActiveJob::Base.execute(take(described_class::OperationsJob).sole)
+    expect(wire.calls).to be_empty
   end
 
   it 'allows only the authorised legacy reader during a first build' do

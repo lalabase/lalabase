@@ -352,8 +352,10 @@ Important:
      `Embeddings::Installation` routes application callers and checks the actual
      recipient for opt-in. The standard space contract still applies until the first
      start. During the first build `Factory.legacy_target` checks a retained reader
-     against the attested source. Old providers check their permission again before
-     sending. A generation refusal never opens a fallback provider.
+     against the attested source. An abort retains that binding. Old providers recheck
+     the credential and deployment under the lock after checking quota. The generation
+     dispatch decision runs under the same lock as the final source check.
+     A generation refusal never opens a fallback provider.
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
      against its reservation. UsageTracking records a search per request and

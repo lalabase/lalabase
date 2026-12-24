@@ -84,9 +84,9 @@ module EmbeddingReviewHelper
   def ai_recipients_with_review(organisation, overview)
     recipients = Lalabase::Llm::Factory.activation_recipients(organisation)
     regions = Lalabase::Llm::Factory.activation_regions(organisation)
-    # Before opt-in there is no permitted transfer. Disclose the verified
-    # access that would be used after activation even then.
-    return [recipients, regions] if Embeddings::Installation.managed?(organisation.id)
+    # The factory also knows the existing recipients while the first
+    # approval is waiting for its start, and the routes before opt-in.
+    return [recipients, regions] if Embeddings::Installation.tracked?(organisation.id)
 
     recipients = recipients.except(:search, :indexing)
     regions = regions.except(:search, :indexing)

@@ -5,10 +5,10 @@ require_relative '../../services/embeddings/lifecycle/operations_support'
 RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_guard: true, chat_wire: true, real_transactions: true do
   include_context 'verified operations'
 
-  before do
+  before do |example|
     allow(described_class::Release).to receive(:installed?).and_return(true)
     allow(described_class::Release).to receive(:call).and_return(true)
-    first_activation
+    first_activation unless example.metadata[:first_approval]
     sign_in admin
   end
 
@@ -55,6 +55,19 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
     get confirm_package_organisation_ai_settings_path(org, ai_package_id: selected.id)
     expect(page).to have_css('[data-model-reason="delivery"]')
     expect(page).to have_no_css('input[name="offer_token"]', visible: :all)
+    expect(wire.calls).to be_empty
+  end
+
+  it 'keeps the existing search and indexing recipients visible until the initial start', :first_approval do
+    space = Embeddings::EnsureSpace.call(organisation: org)
+    org.update_column(:active_embedding_space_id, space.id)
+    permit
+    approve_plan
+    get organisation_ai_settings_path(org)
+    %i[search indexing].each do |task|
+      label = I18n.t("views.organisations.ai_overview.activation.tasks.#{task}")
+      expect(page).to have_css('li', text: /#{Regexp.escape(label)}.*vectors\.example\.com/m)
+    end
     expect(wire.calls).to be_empty
   end
 

@@ -28,7 +28,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   Each organisation needs its own approval, start, stock check and activation.
   The first build through a system access needs an explicit operator budget.
   Customers see the estimate and limit in credits before approving a model
-  change. Confirmation alone starts no work.
+  change. Confirmation alone starts no work. Cancelling the first build keeps
+  the original account binding. Local full text remains available when sending
+  is suspended.
 
 - Internal services can track approvals, build attempts and activation history for
   search indexes, and can search, fill and inspect one such index at a time, through

@@ -59,7 +59,7 @@ module Embeddings
 
       def revise_owners(session, ids, previous)
         current = klass.unscoped.where(id: ids).pluck(:record_type, :record_id)
-        session.revise_parts(previous | current, renewed: klass <= ActionText::RichText)
+        session.revise_parts(previous | current, renewed: klass <= ActionText::RichText, refresh: true)
       end
     end
   end

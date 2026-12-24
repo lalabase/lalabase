@@ -522,7 +522,9 @@ inferred from the directory layout — this map groups them:
   names the standard reader until generation activation). ⚠️ A model something searchable is made from or hangs on
   includes `concerns/embedding_source.rb` (or `embedding_source_part.rb` for a text or file kept
   in a table of its own) and stands in `Embeddings::SourceChanges::Tree`. Once installed,
-  generation writers use those hooks for withdrawals and the tenant barrier. See `app/services`,
+  generation writers use those hooks for withdrawals and the tenant barrier. For a direct
+  Action Text change on a managed Post or Note, the same transaction updates the plain
+  text and word count without resolving unchecked attachments. See `app/services`,
   `price_list` + `price_tier` (ONE published price version + its seat tiers: the time window
   belongs to the list, tiering to the tiers), `account_discount` (percentage discount per account,
   granted exclusively in the admin area; exactly ONE active, and an active one can only be

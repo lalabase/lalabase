@@ -91,18 +91,18 @@ module Embeddings
         revise_parts([[type, id]], renewed:)
       end
 
-      def revise_parts(owners, renewed:)
-        owners.group_by(&:first).each do |type, group|
-          next unless Tree::OWNERS.include?(type)
-
-          rows = type.constantize.unscoped.where(id: group.map(&:last)).pluck(:organisation_id, :id)
-          rows.group_by(&:first).sort.each do |organisation_id, records|
-            join(organisation_id)
-            ids = records.map(&:last)
-            withdraw(organisation_id, Tree.parts(type, Tree.rows(type, organisation_id).where(id: ids), organisation_id))
-            deliver(organisation_id, type, ids) if renewed
-          end
+      def revise_parts(owners, renewed:, refresh: false)
+        each_carrier(owners) do |carriers, organisation_id, ids|
+          type = carriers.klass.name
+          withdraw(organisation_id, Tree.parts(type, carriers, organisation_id))
+          renew_mirrors(carriers, organisation_id) if refresh && renewed
+          deliver(organisation_id, type, ids) if renewed
         end
+      end
+
+      # A callback has already withdrawn these owners.
+      def refresh_mirrors(owners)
+        each_carrier(owners) { |carriers, organisation_id, _| renew_mirrors(carriers, organisation_id) }
       end
 
       def look_again(rows, organisation_id)
@@ -110,6 +110,31 @@ module Embeddings
       end
 
       private
+
+      def each_carrier(owners)
+        owners.group_by(&:first).each do |type, group|
+          next unless Tree::OWNERS.include?(type)
+
+          rows = type.constantize.unscoped.where(id: group.map(&:last)).pluck(:organisation_id, :id)
+          rows.group_by(&:first).sort.each do |organisation_id, records|
+            join(organisation_id)
+            ids = records.map(&:last)
+            yield Tree.rows(type, organisation_id).where(id: ids), organisation_id, ids
+          end
+        end
+      end
+
+      def renew_mirrors(carriers, organisation_id)
+        return unless carriers.klass < RichTextBody && Installation.managed?(organisation_id)
+
+        # The whole batch was withdrawn and will be delivered once. Do not
+        # recursively invalidate the fragments for each individual mirror.
+        carriers.lock.preload(:rich_text_content).find_in_batches do |batch|
+          batch.group_by(&:direct_plain_text_mirror).each do |values, owners|
+            BulkWrites::UPDATE.bind_call(carriers.where(id: owners.map(&:id)), values)
+          end
+        end
+      end
 
       # Kept until the last change of the outermost commit is counted, so what
       # is written several times is told once. A change that is rolled back, a

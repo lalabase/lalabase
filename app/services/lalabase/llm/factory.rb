@@ -866,8 +866,10 @@ module Lalabase
           # The session check may block. Do not retain a snapshot from
           # before it for either the recipient or the text being sent.
           session_check&.call
-          guard.call(&last_check)
-          lifecycle.dispatch!(route, Array(input).size)
+          guard.call do |current|
+            last_check&.call(current)
+            lifecycle.dispatch!(route, Array(input).size)
+          end
           dispatched&.call
           sent = true
         end
@@ -1115,7 +1117,7 @@ module Lalabase
           allowed = if space == :active && !rollback
                       ::Embeddings::Installation.legacy_reader?(org.id)
                     else
-                      !::Embeddings::Installation.managed?(org.id)
+                      ::Embeddings::Installation.legacy_writer?(org.id, rollback:)
                     end
           raise MissingCredentialError.new(reason: :access_changed) unless allowed
 
@@ -1149,6 +1151,12 @@ module Lalabase
         guard = lambda do
           current, latest = current_embedding_access(org, space, **options)
           raise MissingCredentialError.new(reason: :access_changed) unless original == [current.ai_package_id, current.active_embedding_space_id, latest.key]
+
+          allowed = ::Embeddings::Installation.legacy_dispatch?(org.id, reader: space == :active, rollback:) do |locked|
+            ensure_ai_enabled!(locked)
+            original == [locked.ai_package_id, locked.active_embedding_space_id, embedding_descriptor(locked, space).key]
+          end
+          raise MissingCredentialError.new(reason: :access_changed) unless allowed
         end
         build_provider(access, org, guard, rollback ? :rollback : space, model: access.triple.fetch(:embedding_model))
       end

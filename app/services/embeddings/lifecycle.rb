@@ -226,6 +226,16 @@ module Embeddings
       end
     end
 
+    # A provider built before the first activation still holds its own
+    # credentials. Check them under the same locks as the live grant.
+    def legacy_dispatch?(reader:, rollback:)
+      return false if rollback
+
+      snapshot(write: :exclusive) do |store|
+        yield(store.org) && store.legacy_access?(reader:)
+      end
+    end
+
     def dispatch!(route, count)
       @authority.dispatch!(route, count) if @authority.is_a?(Authority::Verified)
     end

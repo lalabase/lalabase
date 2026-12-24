@@ -24,6 +24,20 @@ module Embeddings
       !installed? || Lifecycle::Store.legacy_reader?(organisation_id)
     end
 
+    def legacy_writer?(organisation_id, rollback:)
+      !installed? || Lifecycle::Store.legacy_access?(organisation_id, reader: false, rollback:)
+    end
+
+    # Only an installation that has taken charge of the index has an
+    # order to check. Leave the ordinary, unstarted path untouched.
+    def legacy_dispatch?(organisation_id, reader:, rollback:, &)
+      return true unless installed? && Lifecycle::Store.started?(organisation_id)
+
+      Lifecycle.new(organisation_id:, authority: authority(organisation_id)).legacy_dispatch?(reader:, rollback:, &)
+    rescue Lifecycle::Refused
+      false
+    end
+
     def review(organisation)
       return unless organisation && tracked?(organisation.id)
 

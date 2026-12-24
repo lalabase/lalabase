@@ -122,7 +122,11 @@ module Embeddings
       # Choosing a package starts the jobs of the standard index when that one
       # moves. Beside generations nothing may start them.
       def at_rest?(organisation, package)
-        return true if @independent && @lifecycle.resolve.activation_id
+        if @independent
+          decision = @lifecycle.resolve
+          return true if decision.activation_id
+          return false if decision.order || decision.gap
+        end
 
         !Lalabase::Llm::Factory.embedding_switch?(organisation, package:)
       end
@@ -131,10 +135,10 @@ module Embeddings
         state = state(decision)
         search, indexing = %i[reader writer].map { |role| way(decision.outlook.fetch(role), decision.recipients.fetch(role)) }
         reason = held_up(state, decision)
-        if @independent && !decision.active && decision.order && Store.legacy_reader?(@organisation_id)
+        if @independent && !decision.active && (decision.order || decision.gap) && Store.legacy_reader?(@organisation_id)
           blocker = Lalabase::Llm::Factory.embedding_search_blocker(Organisation.find(@organisation_id))
-          search = search.with(reason: blocker && word(blocker), stamp: stamp(decision.approved))
-          indexing = search if state == :approved
+          search = search.with(reason: blocker && word(blocker), stamp: stamp(decision.approved || decision.proposal))
+          indexing = search if !decision.order || state == :approved
         end
         third = decision.proposal unless [decision.active, decision.approved].include?(decision.proposal)
         Overview.new(state:, reason:, ai_enabled: decision.ai_enabled, active: stamp(decision.active), proposed: stamp(decision.proposal),

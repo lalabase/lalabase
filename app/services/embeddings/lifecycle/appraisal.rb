@@ -85,6 +85,10 @@ module Embeddings
       end
 
       def ordinary_choice(package_id, destination)
+        # Before the first activation the package still owns the live
+        # reader. Only changes of tier can leave its access in place.
+        return if @store.verified? && !@store.active && (@store.pending || @decision.gap)
+
         package = @store.package(package_id)
         return if package && (!package.published? || package.selection_tier_unusable?)
 

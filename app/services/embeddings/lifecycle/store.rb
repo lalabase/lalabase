@@ -60,7 +60,7 @@ module Embeddings
       # Show a first approval before any writer has moved.
       def self.tracked?(organisation_id)
         ApplicationRecord.uncached do
-          Transition.unscoped.where(organisation_id:, state: [*RUNNING, 'completed']).exists?
+          Transition.unscoped.where(organisation_id:).where("state <> 'aborted' OR attempt > 0").exists?
         end
       end
 
@@ -70,22 +70,49 @@ module Embeddings
         end
       end
 
+      def self.started?(organisation_id)
+        ApplicationRecord.uncached { Transition.unscoped.where(organisation_id:).where('attempt > 0').exists? }
+      end
+
       def self.legacy_reader?(organisation_id)
+        legacy_access?(organisation_id, reader: true)
+      end
+
+      def self.legacy_access?(organisation_id, reader:, rollback: false)
         ApplicationRecord.uncached do
-          row = Transition.unscoped.where(organisation_id:, state: %w[building paused ready completed]).first
-          next true unless row
-          next false if row.state == 'completed' || row.from_activation_id || !row.approval['keep_source']
+          orders = Transition.unscoped.where(organisation_id:).where('attempt > 0')
+          next true unless orders.exists?
+          next false if rollback || orders.exists?(state: 'completed')
 
           org = Organisation.find_by(id: organisation_id)
           next false unless org
 
           ActsAsTenant.with_tenant(org) do
             store = new(org:, authority: Authority::Verified.new(organisation_id:), write: false)
-            !store.active && store.pending&.id == row.id && store.same_source?(store.generation(row))
+            store.legacy_access?(reader:)
           end
         end
       rescue Refused
         false
+      end
+
+      # A first build binds the existing index to its verified account.
+      # Aborting keeps that obligation, including across later attempts.
+      def legacy_access?(reader:)
+        return false if active
+
+        attempts = history.where('attempt > 0')
+        return true unless attempts.exists?
+        return false if pending && pending.state != 'approved' && !(reader && pending.approval['keep_source'])
+
+        expected = target(selected_package_id)
+        return false unless same_source?(expected)
+
+        original = Generation.where(organisation_id: org.id, id: attempts.select(:target_generation_id))
+        return false if original.where.not(expected.attributes).exists?
+
+        authority.ensure_released!
+        true
       end
 
       def same_source?(expected)

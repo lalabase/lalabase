@@ -7,11 +7,11 @@ module Embeddings
   class Lifecycle
     class OperationsJob < WorkJob
       def perform(payload)
-        return leave(:closed) unless release.call
-
         message = Message.parse(payload)
-        # Ordinary changes have their own address, never a build grant.
+        # Keep local processing alive. An ordinary writer must still pass
+        # its own release and access checks before any transmission.
         return super unless message.work == 'build'
+        return leave(:closed) unless release.call
 
         @place = message.place
         org = message.organisation_id
@@ -36,6 +36,10 @@ module Embeddings
 
         super
       rescue Refused => e
+        # WorkJob retries only the unsent part of an ordinary change.
+        # A build attempt needs an explicit resume.
+        raise if e.is_a?(Deferred) && message.work != 'build'
+
         leave(e.reason)
       end
 

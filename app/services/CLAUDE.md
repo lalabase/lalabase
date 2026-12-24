@@ -946,8 +946,9 @@ Directory overview (selection):
   away from the former index. The switch is installation-wide. Each approval, start and
   activation covers one organisation. No automatic start or return.
   Until the first start the standard index serves. The first build can retain its reader
-  only with the same attested access. A later approval keeps the active generation reading
-  and writing until start. A started order alone names the new writer. A withdrawal takes
+  only with the same attested access. The first approval pins the package serving that
+  index. After an abort the original account and deployment still have to match, even
+  after rotation. A later approval keeps the active generation reading and writing until start. A started order alone names the new writer. A withdrawal takes
   effect even during a pause. A return needs a fresh order and a full comparison.
   The journal distinguishes automatic worker actions from decisions by
   the approver and commands by the operator. If the last paid input
@@ -957,11 +958,11 @@ Directory overview (selection):
   * **The review in the AI settings**: `Lifecycle::Review` (built with an organisation and an
     authority) answers the access page and `confirm_package` in plain values and words. It gets
     there through one seam, `AiSettingsController#embedding_review`, a private method that
-    calls `Installation.review` for a managed organisation. Without a review both pages and
+    calls `Installation.review` from the first approval onwards. Without a review both pages and
     `select_package` follow the standard path. `#overview` counts nothing (the page has many cards),
     `#check` measures the one target that was asked about and never writes, `#decide` approves
     the offer that was shown and nothing else. nil from `#decide` hands the choice to
-    `Actors::SelectAiPackage`, only for a tier of the package in force or a package that moves
+    `Actors::SelectAiPackage`, only for a tier of the package in force or a package that
     leaves the active search in place. The actor skips the standard switch on that path. For a package change the actor checks
     the active generation, both packages' terms and the ordinary selection token again
     under the organisation lock. A tier change keeps the ordinary token. The offer travels encrypted for one person and
@@ -988,7 +989,9 @@ Directory overview (selection):
     themselves. A transaction that locks rows through a relation (`.lock`) calls
     `SourceChanges.join` in front of it (`BaseActor` and `Documents::NumberVersions` do).
     `PartWrites` covers relation changes to rich text and attachments. A reassignment
-    withdraws both owners. Raw SQL outside the barrier is incompatible with activation.
+    withdraws both owners. Ordinary jobs maintain local full text and honour addressed
+    repository work even when transmission is closed. Only unsent changes can retry.
+    Raw SQL outside the barrier is incompatible with activation.
     ⚠️ The final comparison relies on EVERY writing process taking part.
   * **Writing**: `Writer` (a change), `Build` (an order, one reservation per request), both
     through `Shipment`, which judges an input when it is read, in front of the request and at the

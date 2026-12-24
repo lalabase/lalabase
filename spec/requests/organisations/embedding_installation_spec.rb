@@ -95,6 +95,33 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
     expect(wire.calls).to be_empty
   end
 
+  it 'distinguishes an empty index from one that could not be counted in the summary' do
+    scope = 'views.organisations.ai_overview.model_change'
+    get organisation_ai_sync_status_path(org)
+    expect(page).to have_css('[data-model-role="active"] [data-search-brief]', text: I18n.t("#{scope}.summary.empty"))
+
+    ProjectLayer4Vision.insert_all!([{ organisation_id: org.id, project_id: project.id, content: '', created_at: Time.current, updated_at: Time.current }])
+    next_operation
+    get organisation_ai_sync_status_path(org)
+    expect(page).to have_text(I18n.t("#{scope}.unverified"))
+    expect(page).to have_no_text(I18n.t("#{scope}.summary.empty"))
+    expect(page).to have_no_text(I18n.t("#{scope}.summary.ready"))
+    expect(wire.calls).to be_empty
+  end
+
+  it 'counts the same texts separately for the current search and the build in progress' do
+    create(:project_capability, project:, description: 'example text')
+    note_text('another text', create_embeddings: true)
+    transition(:start, customer_order)
+    next_operation
+    get organisation_ai_sync_status_path(org)
+    { active: :partial, approved: :progress }.each do |role, key|
+      summary = I18n.t("views.organisations.ai_overview.model_change.summary.#{key}", matched: 0, expected: 2)
+      expect(page).to have_css("[data-model-role='#{role}'] [data-search-brief]", text: summary)
+    end
+    expect(wire.calls).to be_empty
+  end
+
   it 'requires a current activation for manual catch-up, with no transfer in the request' do
     note = note_text('word', create_embeddings: true).fragmentable
     note.update_column(:embeddings_creation_flag, false)

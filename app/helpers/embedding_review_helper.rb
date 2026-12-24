@@ -97,6 +97,32 @@ module EmbeddingReviewHelper
     [recipients.compact, regions]
   end
 
+  # Collapse only equal, known statements from this review. A change to
+  # either side, including the retention period, keeps both sides visible.
+  def embedding_review_shared_terms?(check)
+    return false if check.choice || !check.source_known? || !check.source || !check.destination&.effective_jurisdiction
+
+    fields = %i[effective_jurisdiction derived_training_usage derived_retention]
+    check.source.to_h.slice(*fields) == check.destination.to_h.slice(*fields)
+  end
+
+  # The same source can be in both indexes. Count it once per model.
+  # A partial inventory cannot support a claim that everything is current.
+  def embedding_review_coverage(report, role, matched, expected, state)
+    return embedding_review_text('summary.waiting') if role == :approved && state == :approved
+
+    if report.unresolved.any? || report.findings.any?
+      return if expected.zero?
+
+      return embedding_review_text('coverage', matched: number_with_delimiter(matched), expected: number_with_delimiter(expected))
+    end
+    return embedding_review_text('summary.empty') if expected.zero?
+    return embedding_review_text('summary.ready') if role == :active && matched == expected
+
+    key = role == :active ? 'partial' : 'progress'
+    embedding_review_text("summary.#{key}", matched: number_with_delimiter(matched), expected: number_with_delimiter(expected))
+  end
+
   # The grace buffer still permits requests despite an empty monthly budget.
   def embedding_review_quota(estimate)
     return estimate.quota if %i[grace exhausted unknown not_counted].include?(estimate.quota)

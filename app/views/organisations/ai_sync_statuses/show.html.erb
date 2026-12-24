@@ -16,7 +16,7 @@
 
       No top margin: the tab bar holds the distance to the content (its mb-3.5), the
       same on every tab of the section. %>
-  <div class="space-y-10">
+  <div class="space-y-10 search-overview">
 
   <%# The answer first, the raw numbers after (§3.5 of doc/ki_bereich_navigation_plan.md). %>
   <% if @model_overview %>
@@ -26,7 +26,7 @@
   <% end %>
 
   <% overview = @sync_statistics[:overview] %>
-  <section aria-labelledby="ai-sync-overview">
+  <section data-search-detail aria-labelledby="ai-sync-overview">
     <h2 id="ai-sync-overview" class="mb-3 text-sm font-semibold text-heading">
       <%= t('views.organisations.ai_sync_statuses.show.overview') %>
     </h2>
@@ -48,7 +48,7 @@
     </dl>
   </section>
 
-  <section aria-labelledby="ai-sync-projects" class="relative overflow-x-auto">
+  <section data-search-detail aria-labelledby="ai-sync-projects" class="relative overflow-x-auto">
     <h2 id="ai-sync-projects" class="mb-3 text-sm font-semibold text-heading">
       <%= t('views.organisations.ai_sync_statuses.show.projects') %>
     </h2>
@@ -150,7 +150,7 @@
     <% end %>
   </section>
 
-  <section aria-labelledby="ai-sync-fragments">
+  <section data-search-detail aria-labelledby="ai-sync-fragments">
     <h2 id="ai-sync-fragments" class="mb-3 text-sm font-semibold text-heading">
       <%= t('views.organisations.ai_sync_statuses.show.fragment_statistics') %>
     </h2>

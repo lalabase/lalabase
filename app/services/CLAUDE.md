@@ -974,6 +974,10 @@ Directory overview (selection):
     index. The hub and admin area show the active and approved models separately. The
     indexing page uses the actual stock and can retry pending work with a signed receipt
     for the same person and activation. It never advances an order.
+    The package list, model review and indexing page share the local
+    `_search_details` control. `EmbeddingReviewHelper` only combines matching terms
+    and summarises coverage per model. The same offer and actions serve both views.
+    An account change still names both recipients even when their hosts match.
   * **Reading**: `Lifecycle::SearchIndex` is a `search_index:` for one organisation. A query
     vector belongs to the index that issued it, by identity. Permission, parents, release and
     text are conditions of the statement in front of its limit (`Lifecycle::Readable`, built

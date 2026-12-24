@@ -30,7 +30,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   Customers see the estimate and limit in credits before approving a model
   change. Confirmation alone starts no work. Cancelling the first build keeps
   the original account binding. Local full text remains available when sending
-  is suspended.
+  is suspended. The package list, model review and index status start with
+  a summary. Customers can expand the technical details without changing
+  the offer or starting a build.
 
 - Internal services can track approvals, build attempts and activation history for
   search indexes, and can search, fill and inspect one such index at a time, through

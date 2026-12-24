@@ -39,6 +39,14 @@ RSpec.describe NeoFlashComponent, type: :component do
     expect(page).to have_css('[data-neo-flash-auto-hide-value="false"][data-turbo-temporary]')
   end
 
+  it 'uses a five-second default hide delay and keeps explicit overrides' do
+    render_inline(described_class.new(type: :notice, message: 'Saved'))
+    expect(page).to have_css('[data-neo-flash-hide-delay-value="5000"]')
+
+    render_inline(described_class.new(type: :notice, message: 'Saved', hide_delay: 3000))
+    expect(page).to have_css('[data-neo-flash-hide-delay-value="3000"]')
+  end
+
   it 'renders nothing without a message' do
     render_inline(described_class.new(type: :notice, message: nil))
 

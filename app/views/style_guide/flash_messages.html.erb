@@ -109,16 +109,15 @@
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <!-- Auto Hide -->
       <div class="border-2 border-black rounded-lg bg-gray-50 p-6">
-        <h3 class="font-bold mb-4">Auto Hide (3 Sekunden)</h3>
+        <h3 class="font-bold mb-4">Auto Hide (5 Sekunden)</h3>
         <button class="mb-4 px-4 py-2 bg-lime-200 border-2 border-black rounded hover:bg-lime-300"
                 onclick="showAutoHideDemo()">
           Demo anzeigen
         </button>
         <pre class="bg-gray-900 text-gray-100 p-4 rounded overflow-x-auto text-sm mt-4"><code>&lt;%= render NeoFlashComponent.new(
   type: :success,
-  message: "Auto-Hide nach 3 Sekunden",
-  auto_hide: true,
-  hide_delay: 3000
+  message: "Auto-Hide nach 5 Sekunden",
+  auto_hide: true
 ) %&gt;</code></pre>
       </div>
 
@@ -308,10 +307,10 @@ function showAutoHideDemo() {
          data-controller="neo-flash"
          data-neo-flash-auto-show-value="true"
          data-neo-flash-auto-hide-value="true"
-         data-neo-flash-hide-delay-value="3000">
+         data-neo-flash-hide-delay-value="5000">
       <div class="flex flex-row items-center gap-4 py-3 px-4">
         <i class="bi bi-check-circle-fill text-green-700"></i>
-        <p class="flex flex-grow text-sm tracking-[0.25px] font-medium">Diese Nachricht verschwindet automatisch nach 3 Sekunden!</p>
+        <p class="flex flex-grow text-sm tracking-[0.25px] font-medium">Diese Nachricht verschwindet automatisch nach 5 Sekunden!</p>
         <button data-action="click->neo-flash#dismiss"
                 class="flex items-center hover:bg-black/10 rounded p-1 transition-colors">
           <span class="bi bi-x-lg"></span>

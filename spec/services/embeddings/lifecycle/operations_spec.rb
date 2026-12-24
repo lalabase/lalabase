@@ -149,7 +149,7 @@ RSpec.describe Embeddings::Lifecycle, 'local maintenance', :ci_guard, :chat_wire
       edit.call
       expect(live.resolve.proposal.recipient['account_id']).to be_nil
       access = run_action(:inspect_access, credential_id: credential.id)
-      run_action(:confirm, **access, account_id: proof[:account_id], same_account: true)
+      run_action(:confirm, **access, account_id: proof[:account_id], same_account: true, tokens_per_input: 1000)
       expect(live.resolve.proposal.recipient['account_id']).to eq(proof[:account_id])
     end
     expect(wire.calls).to be_empty
@@ -448,6 +448,45 @@ RSpec.describe Embeddings::Lifecycle, 'local maintenance', :ci_guard, :chat_wire
     result = described_class::Overview.call { next_operation }
     expect(result[:organisations].sole).to include(payer: :operator, records: 0, incomplete: true, upper: nil)
     expect(result[:totals][:operator]).to include(unknown_bounds: 1, known_upper: nil, incomplete: 1)
+    expect(wire.calls).to be_empty
+  end
+
+  %i[unavailable_package invalid_tier].each do |blocker|
+    it "reports #{blocker} for the current choice without disabling an existing search" do
+      permit
+      if blocker == :unavailable_package
+        package.update_column(:active, false)
+      else
+        AiPackageTier.where(ai_package_id: package.id, key: 'fast').delete_all
+      end
+      next_operation
+      result = described_class::Overview.call { next_operation }
+      expect_refusal(blocker) { run_action(:plan, **target) }
+      expect(result[:organisations].sole).to include(payer: :operator, semantic: true, search_blocker: nil)
+      expect(result[:organisations].sole[:reasons]).to include(blocker)
+      expect(wire.calls).to be_empty
+    end
+  end
+
+  it 'requires a fresh billing bound when confirming the same account on a changed deployment' do
+    proof = attest
+    credential.update_column(:api_base, 'https://vectors.example.com/v2')
+    current = run_action(:inspect_access, credential_id: credential.id)
+    same = current.merge(account_id: proof[:account_id], same_account: true)
+    expect_refusal(:unbounded) { run_action(:confirm, **same) }
+    expect(live.resolve.proposal.recipient['account_id']).to be_nil
+    confirmed = run_action(:confirm, **same, tokens_per_input: 2000)
+    expect(confirmed[:account_id]).to eq(proof[:account_id])
+    expect(live.resolve.proposal.recipient['account_id']).to eq(proof[:account_id])
+    expect(wire.calls).to be_empty
+  end
+
+  it 'rejects a false billing bound even when the deployment is unchanged' do
+    proof = attest
+    credential.update_column(:access_token, wire.key('rotated'))
+    current = run_action(:inspect_access, credential_id: credential.id)
+    expect_refusal(:unbounded) { run_action(:confirm, **current, account_id: proof[:account_id], same_account: true, tokens_per_input: false) }
+    expect(live.resolve.proposal.recipient['account_id']).to be_nil
     expect(wire.calls).to be_empty
   end
 end

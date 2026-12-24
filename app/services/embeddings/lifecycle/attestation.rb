@@ -6,6 +6,8 @@
 module Embeddings
   class Lifecycle
     class Attestation
+      OMITTED = Object.new.freeze
+
       def initialize(organisation_id:, credential_id:)
         raise Refused, :own_access unless Lifecycle.uuid?(credential_id)
 
@@ -28,7 +30,7 @@ module Embeddings
       end
 
       # Called under the installation lock and the organisation lock.
-      def change(action:, actor_id:, account_id: nil, same_account: false, tokens_per_input: nil, **given)
+      def change(action:, actor_id:, account_id: nil, same_account: false, tokens_per_input: OMITTED, **given)
         raise Refused, :stale if (action != :declare) && !(saved && saved['account_id'] == account_id)
 
         raise Refused, :revoked if action == :confirm && saved['revoked']
@@ -45,7 +47,9 @@ module Embeddings
           raise Refused, :same_account_required if action == :confirm && same_account != true
 
           account_id = SecureRandom.uuid if action == :declare
-          tokens_per_input ||= saved['tokens_per_input'] if action == :confirm
+          # A rotated key can keep the guarantee of its deployment.
+          # The same account on a different deployment cannot.
+          tokens_per_input = saved.fetch('tokens_per_input') if action == :confirm && tokens_per_input.equal?(OMITTED) && saved['deployment'] == facts[:deployment]
           raise Refused, :unbounded unless tokens_per_input.is_a?(Integer) && tokens_per_input.between?(1, 2**31 - 1)
 
           proof = facts.stringify_keys.merge('account_id' => account_id, 'tokens_per_input' => tokens_per_input)

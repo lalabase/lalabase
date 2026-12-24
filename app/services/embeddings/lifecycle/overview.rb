@@ -54,6 +54,7 @@ module Embeddings
         result[:reasons] |= @destination.blockers
         result[:reasons] |= @destination.uncertainties.excluding(:account_unbound, :endpoint_unverified)
         result[:reasons] |= [@invalid] if @invalid
+        result[:reasons] |= [@planning] if @planning
         result[:reasons] << :unbound if credential && !proof
         result[:reasons] << :invalid_model if @destination.model && !@destination.report.dig(:configured, :model)
         result[:reasons] << :own_access if @destination.kind == 'own'
@@ -72,15 +73,24 @@ module Embeddings
       def check_target
         return unless @destination.kind
 
-        store = Store.new(org: @org, authority: Authority.new, write: false)
+        store = Store.new(org: @org, authority: Authority.new, write: false, package_id: @org.ai_package_id)
         id = store.selected_package_id
         target = store.target(id)
         @target = target.to_h.slice(:provider, :model, :dims, :profile)
         store.check_model!(id, target)
+        check_choice(store, id) if id
       rescue Refused => e
         @invalid = e.reason == :invalid_recipient ? :invalid_model : e.reason
       rescue ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
         @invalid = :invalid_access
+      end
+
+      # A withdrawn package can still serve an existing grant, but it
+      # cannot be the subject of a new plan.
+      def check_choice(store, id)
+        store.validate_tier!(id, store.selection_tier_key)
+      rescue Refused => e
+        @planning = e.reason
       end
 
       def payer

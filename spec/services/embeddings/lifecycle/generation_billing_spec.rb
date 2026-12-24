@@ -456,4 +456,19 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
     expect(hand_over(live.resolve.order).state).to eq('completed')
     expect(wire.calls.size).to eq(1)
   end
+
+  it 'pauses for budget if the last paid answer cannot cover a changed source' do
+    credential.update_column(:embedding_cost_per_1m_cents, 2)
+    permit
+    source = create(:project_capability, project:, description: 'old')
+    order = start_build(limit: 20)
+    observe_during_transfer do
+      participant = described_class::Participant.new(authority: verified)
+      Embeddings::SourceChanges.with(participant) { source.update!(description: 'new') }
+    end
+    expect(wire.calls.size).to eq(1)
+    expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+    expect(live.resolve.order).to have_attributes(state: 'paused', reason: 'budget', reserved_units: 20, inflight_batch: nil)
+    expect(live.resolve.action).to eq(:abort)
+  end
 end

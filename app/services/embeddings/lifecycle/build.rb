@@ -43,9 +43,15 @@ module Embeddings
           open_route
           missing.each { |type, ids| ids.each_slice(Shipment.room(@route.target)) { |slice| fill(type, slice) } }
         end
+        # A paid answer can be stale even for the final input. There
+        # may be no next request to discover the exhausted budget.
+        if verified? && spent? && !covered?
+          @lifecycle.interrupt(@place, :budget)
+          return @lifecycle.resolve.order
+        end
         @order
       rescue Refused => e
-        return @order if verified? && e.reason == :budget && @after && covered?
+        return @order if verified? && e.reason == :budget && @order && !@order.inflight_batch && covered?
 
         @lifecycle.interrupt(@place, e.reason) if verified?
         raise
@@ -55,8 +61,12 @@ module Embeddings
 
       def verified? = @authority.is_a?(Authority::Verified)
 
-      # The last request used the remaining budget. A later source
-      # in the original list may have disappeared or been indexed in
+      def spent?
+        @order.state == 'building' && @order.reserved_units.positive? && @order.reserved_units == @order.limit_units
+      end
+
+      # A reservation can consume the budget without a dispatch. An
+      # input on the original list may have disappeared or been indexed in
       # the meantime. Leave a covered target available for the explicit
       # stock check, which will independently verify it under the barrier.
       def covered?

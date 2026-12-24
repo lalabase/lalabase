@@ -45,6 +45,8 @@ module Embeddings
         end
         @order
       rescue Refused => e
+        return @order if verified? && e.reason == :budget && @after && covered?
+
         @lifecycle.interrupt(@place, e.reason) if verified?
         raise
       end
@@ -52,6 +54,17 @@ module Embeddings
       private
 
       def verified? = @authority.is_a?(Authority::Verified)
+
+      # The last request used the remaining budget. A later source
+      # in the original list may have disappeared or been indexed in
+      # the meantime. Leave a covered target available for the explicit
+      # stock check, which will independently verify it under the barrier.
+      def covered?
+        report = @lifecycle.status
+        return false unless report.order == @order && report.approved && report.unresolved.empty? && report.findings.empty?
+
+        report.approved.stock.values.all? { |stock| stock.held == stock.permitted && stock.missing.zero? }
+      end
 
       def open_route
         decision = @lifecycle.resolve

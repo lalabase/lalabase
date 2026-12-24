@@ -271,6 +271,11 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
     check = review.check(organisation: org, user: admin, package: other)
     expect(check.price.estimated_units).to eq(2)
     expect(check.estimate.credits).to eq(2)
+    next_operation
+    review.decide(organisation: org, user: admin, package: other, token: check.token)
+    next_operation
+    ordered = review.check(organisation: org, user: admin, package: other)
+    expect(ordered.estimate.credits).to eq(2)
     expect(wire.calls).to be_empty
   end
 
@@ -434,5 +439,21 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
       expect(requests.map(&:size)).to eq([74, 26, 1])
       expect(org.ai_usages.count).to eq(3)
     end
+  end
+
+  it 'allows a complete target to proceed when the final pending source disappeared during a paid request' do
+    credential.update_column(:embedding_cost_per_1m_cents, 2)
+    permit
+    source = ticket_text('pending').fragmentable
+    create(:project_capability, project:, description: 'sent input')
+    start_build(limit: 20)
+    observe_during_transfer do
+      participant = described_class::Participant.new(authority: verified)
+      Embeddings::SourceChanges.with(participant) { source.destroy! }
+    end
+    expect(wire.calls.size).to eq(1)
+    expect(live.resolve.order).to have_attributes(state: 'building', reason: nil, reserved_units: 20)
+    expect(hand_over(live.resolve.order).state).to eq('completed')
+    expect(wire.calls.size).to eq(1)
   end
 end

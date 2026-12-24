@@ -459,4 +459,106 @@ RSpec.describe Embeddings::Lifecycle, 'generation recovery', :ci_guard, :chat_wi
       stop([worker, revoker], [pid, other_pid], proceed)
     end
   end
+
+  context 'with a Vertex OAuth exchange' do
+    include_context 'native access', 'google'
+
+    it 'orders the access decision before concurrent revocation without holding locks during OAuth' do
+      proof = attest
+      run_action(:ceiling, limit: 500)
+      create(:project_capability, project:, description: 'private')
+      order = start_build
+      reading = Queue.new
+      proceed = Queue.new
+      withdrawn = Queue.new
+      allow_any_instance_of(Lalabase::Llm::GoogleVertexProvider).to receive(:fresh_access_token).and_wrap_original do |original|
+        Thread.current[:checking_oauth] = true
+        original.call
+      ensure
+        Thread.current[:checking_oauth] = false
+      end
+      stopped = false
+      allow_any_instance_of(described_class::Attestation).to receive(:current).and_wrap_original do |original|
+        if Thread.current[:checking_oauth] && !stopped
+          stopped = true
+          reading << true
+          Timeout.timeout(10) { proceed.pop }
+        end
+        original.call
+      end
+      wire.on_request = lambda do |call|
+        expect(db.transaction_open?).to be(false)
+        Timeout.timeout(10) { withdrawn.pop } if call.last == 'mint'
+        nil
+      end
+      job = described_class::OperationsJob.new
+      allow(job).to receive(:release).and_return(release)
+      message = messages_for_job.sole
+      worker, pid = in_thread(:building) { job.perform(message) }
+      Timeout.timeout(10) { reading.pop }
+      revoker, other_pid = in_thread(:withdrawing, tenant: org) do
+        operations.call(action: :revoke, **identity, release:, credential_id: credential.id, account_id: proof[:account_id], previous_id: proof[:id])
+        withdrawn << true
+      end
+      waits_for_decision = waiting_for_lock?(other_pid, within: 3)
+      values_of(revoker) unless waits_for_decision
+      proceed << true
+      values_of(worker, revoker)
+      expect(mints).to eq(waits_for_decision ? 1 : 0)
+      expect(waits_for_decision).to be(true)
+      expect(transfers).to be_empty
+      expect(stored(order.target_generation_id, type: 'ProjectCapability')).to be_empty
+      expect(live.resolve.order.inflight_batch).to be_nil
+      expect(org.ai_usages).to be_empty
+    ensure
+      withdrawn&.push(true)
+      stop([worker, revoker], [pid, other_pid], proceed)
+    end
+  end
+
+  it 'does not let a duplicate take the build lock before the accepted worker starts' do
+    permit
+    create(:project_capability, project:, description: 'private')
+    order = start_build
+    message = messages_for_job.sole
+    job, duplicate = Array.new(2) { described_class::OperationsJob.new.tap { |j| allow(j).to receive(:release).and_return(release) } }
+    accepted = Queue.new
+    resume = Queue.new
+    duplicate_status = Queue.new
+    finish_duplicate = Queue.new
+    allow(SystemSetting).to receive(:insert).and_wrap_original do |original, *args, **options|
+      original.call(*args, **options).tap do |result|
+        if result.rows.any? && args.first[:key].include?(':attempt:')
+          accepted << true
+          Timeout.timeout(10) { resume.pop }
+        end
+      end
+    end
+    allow(described_class::Claims).to receive(:alone).and_wrap_original do |original, **args, &work|
+      original.call(**args) do |claim|
+        if current_run == :duplicate
+          duplicate_status << :locked
+          Timeout.timeout(10) { finish_duplicate.pop }
+        end
+        work.call(claim)
+      end
+    end
+    worker, pid = in_thread(:worker) { job.perform(message) }
+    Timeout.timeout(10) { accepted.pop }
+    other, other_pid = in_thread(:duplicate) do
+      duplicate.perform(message)
+      duplicate_status << :done
+    end
+    Timeout.timeout(10) { duplicate_status.pop }
+    resume << true
+    values_of(worker)
+    finish_duplicate << true
+    values_of(other)
+    expect(live.resolve.order).to have_attributes(state: 'building', reason: nil)
+    expect(wire.calls.size).to eq(1)
+    expect(stored(order.target_generation_id, type: 'ProjectCapability').size).to eq(1)
+  ensure
+    resume&.push(true)
+    stop([worker, other], [pid, other_pid], finish_duplicate)
+  end
 end

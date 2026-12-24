@@ -824,7 +824,7 @@ module Lalabase
           # The session check may block. Do not retain a snapshot from
           # before it for either the recipient or the text being sent.
           session_check&.call
-          guard.call(final: true, &last_check)
+          guard.call(&last_check)
           lifecycle.dispatch!(route, Array(input).size)
           dispatched&.call
           sent = true
@@ -896,15 +896,15 @@ module Lalabase
         provider = nil
         lifecycle.with_transport_access(route) do |org, package|
           access = generation_descriptor(org, package, retained: route.target)
-          guard = lambda do |final: false, &question|
-            lifecycle.with_transport_access(route, final:) do |current, selection|
+          guard = lambda do |&question|
+            lifecycle.with_transport_access(route, final: true) do |current, selection|
               fresh = generation_descriptor(current, selection, retained: route.target)
               raise RotatedBeforeSend unless access.api_key == fresh.api_key
 
               question&.call(current)
             end
           end
-          dispatch = -> { last_check ? last_check.call(guard) : guard.call(final: true) }
+          dispatch = -> { last_check ? last_check.call(guard) : guard.call }
           # The guard also stands in front of the exchange of a token, which
           # carries no text. Only the dispatch says that one is about to leave.
           provider = build_provider(access, org, guard, :generation, model: route.target.model, embedding_profile: route.target.profile,

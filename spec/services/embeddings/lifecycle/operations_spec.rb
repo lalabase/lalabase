@@ -440,4 +440,14 @@ RSpec.describe Embeddings::Lifecycle, 'local maintenance', :ci_guard, :chat_wire
     expect(live.resolve.order).to eq(approved)
     expect(wire.calls).to be_empty
   end
+
+  it 'excludes unknown inventory from the installation upper bound even at a known price' do
+    credential.update_column(:embedding_cost_per_1m_cents, 2)
+    permit
+    create(:note, organisation: org, project:, creator: admin, content: 'unprocessed text', embeddings_creation_flag: true)
+    result = described_class::Overview.call { next_operation }
+    expect(result[:organisations].sole).to include(payer: :operator, records: 0, incomplete: true, upper: nil)
+    expect(result[:totals][:operator]).to include(unknown_bounds: 1, known_upper: nil, incomplete: 1)
+    expect(wire.calls).to be_empty
+  end
 end

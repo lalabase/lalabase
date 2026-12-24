@@ -22,10 +22,12 @@ module Embeddings
         @basis = Digest::SHA256.hexdigest(terms.to_json)[0, 32].unpack('A8A4A4A4A12').join('-')
       end
 
+      def self.credits(tokens) = REGISTRY.token_credits(tokens, **REGISTRY::ACTIONS.fetch(INDEXING))
+
       def units(tokens)
         raise Refused, :unpriced unless basis
 
-        return REGISTRY.token_credits(tokens, **credit_terms) if unit == 'credits'
+        return self.class.credits(tokens) if unit == 'credits'
 
         (tokens * @rate).ceildiv(100)
       end
@@ -52,10 +54,8 @@ module Embeddings
       # bound use a separate request per input, even when batches are possible.
       def measure(organisation:, target:, restore: nil)
         sources = Preflight::Sources.new(organisation:, target:, cuts: StreamingCuts.new)
-        @room = ADAPTERS.include?(target.provider) ? Shipment.room(target) : 1
-        @provider = target.provider
-        @records = @tokens = @estimate = 0
-        @group = []
+        @requests = Requests.new(target) { |tokens| units(tokens) } if basis
+        @records = @tokens = 0
         @incomplete = @oversize = false
         @gaps = Hash.new(0)
         existing = Vector.where(organisation_id: organisation.id, generation_id: restore).readonly if restore
@@ -66,12 +66,13 @@ module Embeddings
             entries.each { |input| count(input) unless input.status == :ready && held[input.id] == input.source_hash }
           end
         end
-        flush
+        estimate = @requests&.total
+        @oversize ||= @requests&.oversize
         reasons = sources.findings.keys & Census::UNRESOLVED_FINDINGS
         @incomplete ||= sources.owners.values.any? { |counts| counts.keys.intersect?(Census::UNRESOLVED) }
         reasons << :incomplete_sources if @incomplete
         reasons << :input_exceeds_bound if @oversize
-        { records: @records, gaps: @gaps, tokens: @tokens, estimate: basis && @estimate, unit:, upper: (@records * reservation(1) if basis && @bound && !@oversize),
+        { records: @records, gaps: @gaps, tokens: @tokens, estimate:, unit:, upper: (@records * reservation(1) if basis && @bound && reasons.empty?),
           incomplete: reasons.any?, reasons: }
       end
 
@@ -92,29 +93,54 @@ module Embeddings
         @incomplete ||= Census::UNRESOLVED.include?(input.status)
         return unless input.status == :ready
 
-        flush if @type != input.type || @group.size == @room
-        @type = input.type
         @oversize ||= @bound && input.bytes > @bound
         @gaps[input.type] += 1
         @records += 1
-        tokens = input.characters.ceildiv(SwitchEstimate::CHARS_PER_TOKEN)
-        @tokens += tokens
-        @group << [input.bytes, tokens]
+        @tokens += input.characters.ceildiv(SwitchEstimate::CHARS_PER_TOKEN)
+        @requests&.add(input)
       end
 
-      # Build first takes a fixed number of inputs. Shipment then splits
-      # each group by bytes. A byte split does not enlarge the original group.
-      def flush
-        return if @group.empty? || !basis || !@estimate || ADAPTERS.exclude?(@provider)
+      # The plan and the review both round at physical request boundaries,
+      # even when an existing order prevents issuing a new offer.
+      class Requests
+        attr_reader :oversize
 
-        RequestBatch.split(@group, provider: @provider, &:first).each do |request|
-          @estimate += units(request.sum(&:last))
+        def initialize(target, &price)
+          @provider = target.provider
+          @room = Shipment.room(target) if ADAPTERS.include?(@provider)
+          @price = price
+          @total = 0
+          @group = []
         end
-      rescue RequestBatch::InputTooLarge
-        @oversize = true
-        @estimate = nil
-      ensure
-        @group.clear
+
+        def add(input)
+          return unless @room && !@oversize
+
+          flush if @type != input.type || @group.size == @room
+          @type = input.type
+          @group << [input.bytes, input.characters.ceildiv(SwitchEstimate::CHARS_PER_TOKEN)]
+        end
+
+        def total
+          flush
+          @total if @room && !@oversize
+        end
+
+        private
+
+        # Build takes a fixed number of inputs. Shipment then splits each
+        # group by bytes. A byte split does not enlarge the original group.
+        def flush
+          return if @group.empty?
+
+          RequestBatch.split(@group, provider: @provider, &:first).each do |request|
+            @total += @price.call(request.sum(&:last))
+          end
+        rescue RequestBatch::InputTooLarge
+          @oversize = true
+        ensure
+          @group.clear
+        end
       end
     end
   end

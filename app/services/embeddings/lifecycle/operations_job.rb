@@ -21,6 +21,10 @@ module Embeddings
         receipt = [Register::PREFIX, 'attempt', org, @place.order_id, @place.attempt].join(':')
         accepted = SystemSetting.insert({ key: receipt, value: 'started' }, unique_by: :key, returning: %w[id])
         if accepted.rows.empty?
+          # The worker may still be between claiming its message and
+          # taking the lock. Never compete with it for an empty batch.
+          return leave(:duplicate) unless decision.order.inflight_batch
+
           # A live worker holds the session lock. Only a stranded batch
           # from a dead worker can be paused by a duplicate delivery.
           Claims.alone(name: ['build', org]) do

@@ -240,6 +240,14 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   repeated request gets the stored first answer now and a reused key is refused, as on every
   other write. API version 1.30.1.
 
+### Security
+
+- The text of an uploaded PDF is read by Poppler's `pdftotext` in a process of its own,
+  bounded in time, CPU and memory, and no longer by pdf-reader inside the job. A small PDF of
+  nested form XObjects made pdf-reader 2.17.0 compute without end (CVE-2026-159134), and no
+  release fixes it yet. Poppler is slowed down by such a file as well: the bounds end it, and
+  the file gets no text. A PDF with more than 10 MB of text keeps its first 10 MB (#545).
+
 ### Upgrade notes
 
 - The limits for the files of tickets, comments and documents are part of the code, there is
@@ -265,6 +273,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - A public demo (`LALABASE_DEMO=1`) with AI needs `LALABASE_DEMO_AI_PACKAGE_ID`, the id of a
   published package with a usable default tier and embedding access, in the environment of
   the setup task and of the process that runs the nightly reset. Without it the demo has no AI.
+- The text of a PDF needs `pdftotext` on every host that runs the jobs (the package
+  `poppler-utils`; check with `command -v pdftotext`). The Docker image carries it already.
+  Without it a PDF uploaded after the update gets no text, as a file that cannot be read, and
+  the log says `pdftotext is not installed`; installing the package later does not read those
+  files again.
 
 ## [2026.12.2] - 2026-12-12
 

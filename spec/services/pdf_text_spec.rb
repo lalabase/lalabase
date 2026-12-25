@@ -106,13 +106,32 @@ RSpec.describe PdfText, :ci_guard do
       expect(waiters.first.value.termsig).to eq(Signal.list.fetch('KILL'))
     end
 
-    it 'takes the text up to the limit and fails one byte over it' do
+    it 'takes the text up to the limit whole, and cuts one byte over it' do
       stub_const('PdfText::COMMAND', %w[cat])
       stub_const('PdfText::MAX_TEXT_BYTES', 300)
 
       expect(described_class.call(path: pdf_file('a' * 300).path)).to eq('a' * 300)
-      expect { described_class.call(path: pdf_file('a' * 301).path) }
-        .to raise_error(described_class::Failed, 'pdftotext wrote more than 300 bytes of text')
+      expect(described_class.call(path: pdf_file('a' * 301).path)).to eq('a' * 300)
+    end
+
+    it 'cuts a longer text at its last line break within the limit, never inside a character' do
+      stub_const('PdfText::COMMAND', %w[cat])
+      stub_const('PdfText::MAX_TEXT_BYTES', 300)
+      line = "x#{'ä' * 34}\n" # 70 bytes: the limit falls inside an ä of the fifth line
+
+      expect(described_class.call(path: pdf_file(line * 6).path)).to eq(line * 4)
+    end
+
+    it 'ends a run that goes on writing once it has written enough, and says so in the log' do
+      stub_const('PdfText::COMMAND', %w[yes])
+      stub_const('PdfText::MAX_TEXT_BYTES', 300)
+      waiters = watched_processes
+      allow(Rails.logger).to receive(:warn)
+
+      expect(described_class.call(path: file.path)).to eq("y\n" * 150)
+
+      expect(waiters.first).not_to be_alive
+      expect(Rails.logger).to have_received(:warn).with('[PdfText] text cut at 300 bytes')
     end
 
     it 'replaces a byte that is no UTF-8 instead of failing on it' do

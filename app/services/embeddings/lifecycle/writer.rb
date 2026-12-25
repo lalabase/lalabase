@@ -35,7 +35,9 @@ module Embeddings
 
       # @return [Array<String>] the inputs that have the vector of their current text
       def call
-        written = @ids.each_slice(OrganisationReindexer::BATCH_SIZE).flat_map { |ids| write(ids) }
+        written = @lifecycle.writing(@type) do
+          @ids.each_slice(OrganisationReindexer::BATCH_SIZE).flat_map { |ids| write(ids) }
+        end
         raise Deferred, :pending if @pending
 
         written

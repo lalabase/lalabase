@@ -20,6 +20,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Added
 
+- Operators can inspect search access, attest the provider account and deployment,
+  set an installation spending limit and estimate the first build with
+  `embeddings:operations:estimate`. The report lists unknown costs separately.
+  The installation still refuses to start or approve a generation change.
+
 - Internal services can track approvals, build attempts and activation history for
   search indexes, and can search, fill and inspect one such index at a time, through
   OpenAI, Google Vertex AI and compatible endpoints. The AI settings can show a changed

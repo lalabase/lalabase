@@ -914,7 +914,7 @@ Directory overview (selection):
     inspection. Only a fully evidenced preview could be ready. Current access settings
     have no durable provider account ID, so a matching model alone cannot establish this.
   **Internal generation lifecycle** — `Embeddings::Lifecycle.new(organisation_id:)` reads
-  one local snapshot with `resolve`. No application entry point uses it. Its authority
+  one local snapshot with `resolve`. The local operations console can inspect it. Its authority
   denies access by default. A provider account binding is independent of the current
   key, package, organisation account and price. Only an authenticated selection or
   operator command may approve an unchanged offer. Each command owns its transaction.
@@ -923,8 +923,23 @@ Directory overview (selection):
   `execute` takes the previous order receipt, including its attempt. Reconciliation
   clears just the matching marker. Readiness and completion each require a fresh
   attestation under a writer barrier and a two-way comparison against Preflight sources.
-  There is no live authority or billing here, and nothing in the application builds one of
-  the objects below: trusted code would have to, with an authority of its own.
+  **Local maintenance** — `embeddings:operations:estimate` reads each organisation in a
+  separate read-only snapshot. The other tasks take a JSON object on standard input.
+  `inspect_access` gives the deployment and row version that an operator must attest.
+  `Authority::Verified` needs a fresh confirmation after any write to the credential.
+  `Register` keeps declarations, request terms, liabilities and journal entries in
+  SystemSetting. Revocation ends the account binding. A new declaration gets a
+  fresh identifier. An installation liability survives deletion of a tenant.
+  The installation lock precedes the source barrier on operator approval. `Budget` counts
+  each full limit until cancellation, then the amount reserved. `Settlement` books the
+  actual usage, with the vectors when usable. PostgreSQL keeps reservations monotone.
+  Only explicit reconciliation can release an unanswered request. `Release` is closed.
+  Approval, queue delivery and activation are separate operations.
+  The journal distinguishes automatic worker actions from decisions by
+  the approver and commands by the operator. If the last paid input
+  exhausted both quota and the order, a new month does not restart the
+  work. An explicit resume allows a stock check without queuing a build.
+  A gap with no remaining order budget requires a new approval.
   * **The review in the AI settings**: `Lifecycle::Review` (built with an organisation and an
     authority) answers the access page and `confirm_package` in plain values and words. It gets
     there through one seam, `AiSettingsController#embedding_review`, a private method that

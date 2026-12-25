@@ -586,6 +586,19 @@ module Lalabase
         e.reason || :no_credential
       end
 
+      # The same opt-in, active access and quota as a live search,
+      # without obtaining a token or sending a query.
+      def embedding_search_blocker(organisation)
+        current_embedding_access(organisation, :active, row_id: nil, rollback: false)
+        nil
+      rescue AiDisabledError
+        :ai_disabled
+      rescue QuotaExceededError
+        :quota
+      rescue MissingCredentialError
+        :invalid_access
+      end
+
       def embedding_recipient_label(organisation, package:)
         target = configured_descriptor(organisation, package)
         activation_label(target.provider_name, target.credential, target.api_base)
@@ -818,10 +831,15 @@ module Lalabase
       #
       # `not_sent` is said only while nothing of the whole call has left. After
       # that, a failure is a transport error, whichever request it came from.
-      def embed_generation(lifecycle, route:, input:, &last_check)
+      def embed_generation(lifecycle, route:, input:, session_check: nil, dispatched: nil, &last_check)
         sent = false
-        question = lambda do |org|
-          last_check&.call(org)
+        question = lambda do |guard|
+          # The session check may block. Do not retain a snapshot from
+          # before it for either the recipient or the text being sent.
+          session_check&.call
+          guard.call(&last_check)
+          lifecycle.dispatch!(route, Array(input).size)
+          dispatched&.call
           sent = true
         end
         # A Vertex list takes one request per text. Stop at the first
@@ -854,25 +872,35 @@ module Lalabase
       private_class_method :generation_inputs
 
       def generation_answer(lifecycle, route, input, &)
-        generation_request(generation_client(lifecycle, route, &), route, input)
-      rescue RotatedBeforeSend
-        generation_request(generation_client(lifecycle, route, &), route, input)
+        provider = generation_client(lifecycle, route, &)
+        begin
+          answer = generation_request(provider, route, input)
+        rescue RotatedBeforeSend
+          provider = generation_client(lifecycle, route, &)
+          answer = generation_request(provider, route, input)
+        end
+        lifecycle.received(route, provider, answer.fetch(:total_tokens), Array(input).size)
+        answer
+      rescue Provider::EmbeddingResponseError => e
+        lifecycle.received(route, provider, e.total_tokens, Array(input).size) if e.total_tokens
+        raise
       end
       private_class_method :generation_answer
 
       def generation_request(provider, route, input)
-        if input.is_a?(Array)
-          # A repeated or missing position would file a vector under the wrong text.
-          return provider.embed_batch_with_usage(texts: input, model: route.target.model) do |positions|
-            raise ::Embeddings::Lifecycle::Refused, :invalid_answer unless Provider.embedding_positions_match?(positions, count: input.size)
-          end
-        end
+        # Some adapters report positions before returning usage. Keep
+        # the bill even for a response whose vectors must all be rejected.
+        positions = nil
+        batch = input.is_a?(Array)
+        result = if batch
+                   provider.embed_batch_with_usage(texts: input, model: route.target.model) { |reported| positions = reported }
+                 else
+                   provider.embed_with_usage(text: input, model: route.target.model) { |reported| positions = reported }
+                 end
+        valid = positions && Provider.embedding_positions_match?(positions, count: Array(input).size, allow_missing: !batch)
+        raise Provider::InvalidEmbeddingError.new('Invalid embedding positions', total_tokens: result[:total_tokens]) unless valid
 
-        # A single answer may leave its position out, and name no other one.
-        result = provider.embed_with_usage(text: input, model: route.target.model) do |positions|
-          raise ::Embeddings::Lifecycle::Refused, :invalid_answer unless Provider.embedding_positions_match?(positions, count: 1, allow_missing: true)
-        end
-        { embeddings: [result.fetch(:embedding)], total_tokens: result.fetch(:total_tokens) }
+        batch ? result : { embeddings: [result.fetch(:embedding)], total_tokens: result.fetch(:total_tokens) }
       end
       private_class_method :generation_request
 
@@ -883,17 +911,18 @@ module Lalabase
         lifecycle.with_transport_access(route) do |org, package|
           access = generation_descriptor(org, package, retained: route.target)
           guard = lambda do |&question|
-            lifecycle.with_transport_access(route) do |current, selection|
+            lifecycle.with_transport_access(route, final: true) do |current, selection|
               fresh = generation_descriptor(current, selection, retained: route.target)
               raise RotatedBeforeSend unless access.api_key == fresh.api_key
 
               question&.call(current)
             end
           end
+          dispatch = -> { last_check ? last_check.call(guard) : guard.call }
           # The guard also stands in front of the exchange of a token, which
           # carries no text. Only the dispatch says that one is about to leave.
           provider = build_provider(access, org, guard, :generation, model: route.target.model, embedding_profile: route.target.profile,
-                                                                     embedding_dispatch: -> { guard.call(&last_check) },
+                                                                     embedding_dispatch: dispatch,
                                                                      **token_options(lifecycle, access))
         end
         # An adapter normally builds what it sends with lazily, after its

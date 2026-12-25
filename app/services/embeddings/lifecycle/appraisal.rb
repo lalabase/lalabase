@@ -31,6 +31,7 @@ module Embeddings
         ordered = @decision.order && @candidate == @decision.approved && package_id == @store.pending.approval.fetch('package_id')
         # One pass over the texts covers both progress and the estimate.
         restoring = ordered && @decision.order_scope != 'full'
+        @requests = Tariff::Requests.new(@candidate) { |tokens| Tariff.credits(tokens) } if moves && @store.verified? && !offer
         measure(package_id, estimated: moves && !restoring) if @org.ai_enabled? && (moves || @decision.order)
         active = @store.active_disclosure
         current = { package_id: @store.active.approval.fetch('package_id'), known: active.recipient != :unknown, recipient: active.recipient } if active
@@ -42,7 +43,7 @@ module Embeddings
         source = active && !choice ? active : selected_terms
         Report.new(decision: @decision, candidate: @candidate, chosen:, ordered:, refusal: @refusal, offer:, today: current,
                    source:, destination:, choice:,
-                   estimate: @estimate&.report, progress: @progress, missing: @missing, unresolved: @unresolved,
+                   estimate: estimate_for(offer), progress: @progress, missing: @missing, unresolved: @unresolved,
                    source_kept: @store.pending&.approval&.fetch('keep_source'))
       end
 
@@ -114,13 +115,30 @@ module Embeddings
         nil
       end
 
+      # Preflight prices a single legacy run. A generation bills separate
+      # physical requests. Use the same rule for a review with no new
+      # offer, including its quota warning.
+      def estimate_for(offer)
+        report = @estimate&.report
+        return report unless report && @store.verified?
+
+        credits = offer ? offer.price.estimated_units : @requests.total
+        return report.merge(pricing: report.fetch(:pricing).merge(basis: :unknown, credits: nil, quota_credits: nil)) unless credits
+
+        counted = report.dig(:quota, :state) == :not_counted ? 0 : credits
+        report.merge(pricing: report.fetch(:pricing).merge(credits:, quota_credits: counted))
+      end
+
       def measure(package_id, estimated:)
         @estimate = Preflight::Estimate.new(organisation: @org, target: priced(package_id)) if estimated
         census = Census.new(org: @org, target: @candidate, generation_ids: [@store.active, @store.pending].compact.map(&:target_generation_id).uniq)
         counted = census.count do |_type, inputs|
           inputs.each do |input|
             @unresolved = true if Census::UNRESOLVED.include?(input.status)
-            @estimate&.add(input) if input.status == :ready
+            next unless input.status == :ready
+
+            @estimate&.add(input)
+            @requests&.add(input)
           end
         end
         @unresolved ||= census.unresolved?

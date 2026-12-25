@@ -59,11 +59,10 @@ module Lalabase
         budget + buffer
       end
 
-      # Credits consumed this calendar month by quota-counted calls (system
-      # credential with included_in_quota; BYOK naturally excluded via the scope's
-      # inner join). Memoised — the gate reads it once per resolution.
+      # Credits consumed this calendar month by quota-counted calls.
+      # The gate reads this once per resolution.
       def used
-        @used ||= @organisation.ai_usages.quota_counted.in_month(@now).sum(:credits_used)
+        @used ||= counted_usage.in_month(@now).sum(:credits_used)
       end
 
       def remaining
@@ -131,6 +130,18 @@ module Lalabase
 
       private
 
+      # A generation build reserved a specific counting rule. The access
+      # might be changed or deleted by the time its reply is reconciled.
+      # Everything without that reservation follows the existing live flag.
+      def counted_usage
+        @organisation.ai_usages.left_joins(:ai_credential).where(<<~SQL.squish, ActionRegistry::DOCUMENT_INDEXING)
+          CASE WHEN ai_usages.action = ? AND ai_usages.metadata->>'generation_counted' IN ('true', 'false')
+            THEN ai_usages.metadata->>'generation_counted' = 'true'
+            ELSE ai_credentials.included_in_quota IS TRUE
+          END
+        SQL
+      end
+
       # ONE grouped query (no per-month N+1, no second aggregate query):
       # { first-of-month Date => [{ action:, credits:, count: }, ...] } for every
       # month with usage since `since`, each month's entries sorted by credits desc
@@ -145,12 +156,11 @@ module Lalabase
       # pre-rollout rows group into an `action: nil` bucket. That bucket MUST be
       # kept: dropping it would make the detail rows fall short of the month total.
       def monthly_used_credits(since:)
-        rows = @organisation.ai_usages
-                            .quota_counted
-                            .where(used_at: since.beginning_of_month..@now.end_of_month)
-                            .group(Arel.sql("date_trunc('month', used_at)"), :action)
-                            .pluck(Arel.sql("date_trunc('month', used_at)"), :action,
-                                   Arel.sql('SUM(credits_used)'), Arel.sql('COUNT(*)'))
+        rows = counted_usage
+               .where(used_at: since.beginning_of_month..@now.end_of_month)
+               .group(Arel.sql("date_trunc('month', used_at)"), :action)
+               .pluck(Arel.sql("date_trunc('month', used_at)"), :action,
+                      Arel.sql('SUM(credits_used)'), Arel.sql('COUNT(*)'))
 
         rows.group_by { |timestamp, _action, _credits, _count| timestamp.to_date.beginning_of_month }
             .transform_values { |month_rows| sorted_action_entries(month_rows) }

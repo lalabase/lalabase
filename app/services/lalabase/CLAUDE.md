@@ -340,14 +340,27 @@ Important:
      `Factory.generation_target` without consulting legacy spaces. The v1 endpoint is
      the SHA-256 of a JSON array containing scheme, lower-case hostname, effective port
      and SDK path. Vertex uses the regional predict path with a literal `{model}` slot.
-     Only an explicitly authorized, cost-free transport can exercise
-     `Factory.embed_generation` through the lifecycle. It builds from current access,
+     Only an explicitly authorized transport can exercise
+     `Factory.embed_generation` through the lifecycle. A paid build also
+     requires a committed reservation. The final decision locks sources and
+     access together and releases the locks before HTTP. It builds from current access,
      applies the generation's model and dimensions profile and checks again immediately
      before sending. Only rotation detected before dispatch may rebuild the client.
      A caller may ask a last question of its own in that check (the block of
      `Lifecycle#embed`). An answer is stored through `Lifecycle#commit`, which resolves
      the route again, alone with the sources.
      Existing callers keep using the space contract below.
+   * For a generation the factory reports usage per physical response before
+     validating vectors, including paid failures. The lifecycle settles a build
+     against its reservation. UsageTracking records a search per request and
+     ordinary document edits per processing run. Project and symbol updates
+     have no separate usage row, as in the standard index.
+     An outstanding build request retains the rate, credit block size and
+     counting flag in force when reserved, even after an access is removed.
+     QuotaLedger counts those charges in the month that admitted the
+     request, even on a later reconciliation. A paid answer may use
+     the final credit. A new request must pass the quota check again.
+     The standard index retains its existing billing path.
    * **An embedding adapter has no model of its own.** It sends the one it was built with
      (`embedding_model:`) and refuses to send without one, before the token exchange and
      before the request. Who decides the model is the factory: for the standard way

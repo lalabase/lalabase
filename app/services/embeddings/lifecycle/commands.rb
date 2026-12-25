@@ -49,6 +49,7 @@ module Embeddings
         raise Refused, :consumed if @store.history.where.not(id: @store.pending&.id).exists?(id: offer.id)
 
         if @store.pending
+          raise Refused, :consumed if @store.verified? && subject.approver_kind == 'operator'
           # Two looks may name the same order. A replacement after an
           # intervening cancellation is a different confirmation.
           raise Refused, :stale if @store.history_size > offer.history_size + 1
@@ -74,11 +75,11 @@ module Embeddings
         verify!(permitted_row(action, actor:, order:), order, action)
       end
 
-      def execute(action, actor:, order:, reason: nil, units: nil, batch_id: nil)
+      def execute(action, actor:, order:, reason: nil, units: nil, batch_id: nil, largest: nil)
         row = permitted_row(action, actor:, order:, reason:, units:, batch_id:)
         case action
         when :start, :resume
-          raise Refused, :budget if row.reserved_units.positive? && row.reserved_units == row.limit_units
+          raise Refused, :budget if spent?(row) && !resume_for_check?(row)
 
           row.update!(state: 'building', attempt: row.attempt + 1, reason: nil)
         when :pause, :abort
@@ -86,15 +87,19 @@ module Embeddings
 
           row.update!(state: action == :pause ? 'paused' : 'aborted', reason:, finished_at: (Time.current if action == :abort))
         when :reserve
-          reserve!(row, units)
+          reserve!(row, units, largest)
         when :settle
           raise Refused, :wrong_batch unless batch_id && row.inflight_batch&.fetch('id') == batch_id
+
+          return Settlement.new(store: @store, row:).finish(tokens: units, actor_id: actor.id, manual: true) if @store.verified?
 
           row.update!(inflight_batch: nil)
         when *FINAL
           verify!(row, order, action)
           action == :ready ? row.update!(state: 'ready') : hand_over!(row)
         end
+        Budget.track(row.receipt) if @store.verified? && action == :abort && row.approver_kind == 'operator'
+        @store.audit(action, actor.id, order, row.receipt, reason: row.reason)
         row.receipt
       end
 
@@ -103,14 +108,19 @@ module Embeddings
       def next_action(row)
         action = if row.inflight_batch
                    :settle
-                 elsif row.state == 'paused' && row.reserved_units.positive? && row.reserved_units == row.limit_units
+                 elsif row.state == 'paused' && spent?(row) && !resume_for_check?(row)
                    :abort
                  else
                    { 'approved' => :start, 'building' => :ready, 'ready' => :complete, 'paused' => :resume }.fetch(row.state)
                  end
         reason = 'budget' if action == :abort
         command = Command.new(row.receipt, row.approver_kind, row.approved_by_id, reason, nil, row.inflight_batch&.fetch('id'))
-        authorize_command!(row, action, command)
+        if @store.verified?
+          @authority.check_outlook!(command, store: @store)
+          validate_order!(row, action:) unless %i[abort settle].include?(action)
+        else
+          authorize_command!(row, action, command)
+        end
         action
       rescue Refused
         :blocked
@@ -129,6 +139,15 @@ module Embeddings
       end
 
       private
+
+      def spent?(row) = row.reserved_units.positive? && row.reserved_units == row.limit_units
+
+      # The last paid answer may have used both the final credit and
+      # the entire reservation. Once quota returns, an explicit resume
+      # allows the stock check. The spent order still cannot send.
+      def resume_for_check?(row)
+        @store.verified? && row.state == 'paused' && row.reason == 'quota' && row.approver_kind == 'user'
+      end
 
       def permitted_row(action, actor:, order:, reason: nil, units: nil, batch_id: nil)
         raise Refused, :stale unless order.is_a?(Order) && order.organisation_id == @org.id
@@ -149,7 +168,7 @@ module Embeddings
       end
 
       def verify!(row, order, action)
-        expected = @authority.inventory(order, action:)
+        expected = @authority.inventory(order, action:, **authority_context)
         Completeness.new(org: @org, order:, target: @store.generation(row), cuts: @cuts).verify!(expected, action:)
       end
 
@@ -169,7 +188,7 @@ module Embeddings
 
       def authorize_command!(row, action, command)
         @store.authorize_actor!(command.actor_kind, command.actor_id)
-        @authority.authorize!(command, action:)
+        @authority.authorize!(command, action:, **authority_context)
         validate_order!(row, action:) unless %i[abort pause settle].include?(action)
       end
 
@@ -194,17 +213,21 @@ module Embeddings
 
       def validate!(subject, action:)
         @store.authorize_actor!(subject.approver_kind, subject.approved_by_id)
-        @store.check_access!(subject.package_id, subject.target)
+        @store.check_access!(subject.package_id, subject.target, operator: subject.approver_kind == 'operator')
         raise Refused, :stale unless @store.target(subject.package_id) == subject.target && @store.tariff(subject.package_id) == subject.tariff
 
         validate_kind!(subject)
-        @authority.authorize!(subject, action:)
-        price = @authority.price(subject, action:)
+        @authority.authorize!(subject, action:, **authority_context)
+        price = @authority.price(subject, action:, **authority_context)
         raise Refused, :unpriced unless price.is_a?(Authority::Price) && Lifecycle.uuid?(price.price_basis) &&
                                         %w[credits micro_eur].include?(price.unit) && amount?(price.estimated_units) &&
                                         amount?(price.limit_units) && price.estimated_units <= price.limit_units
 
         price
+      end
+
+      def authority_context
+        @store.verified? ? { store: @store } : {}
       end
 
       def validate_kind!(subject)
@@ -233,12 +256,14 @@ module Embeddings
         number.is_a?(Integer) && number.between?(0, 2**63 - 1)
       end
 
-      def reserve!(row, units)
+      def reserve!(row, units, largest)
         raise Refused, :invalid_reservation unless amount?(units) && row.approval.fetch('scope') != 'activate'
-        raise Refused, :budget unless units <= row.limit_units - row.reserved_units
-        raise Refused, :invalid_reservation if units.zero? && row.limit_units.positive?
 
-        marker = { 'id' => SecureRandom.uuid, 'attempt' => row.attempt, 'units' => units, 'reference' => SecureRandom.uuid }
+        units, reference = Settlement.new(store: @store, row:).reserve(units, largest:) if @store.verified?
+        raise Refused, :budget unless units <= row.limit_units - row.reserved_units
+        raise Refused, :invalid_reservation if !@store.verified? && units.zero? && row.limit_units.positive?
+
+        marker = { 'id' => SecureRandom.uuid, 'attempt' => row.attempt, 'units' => units, 'reference' => reference || SecureRandom.uuid }
         row.update!(reserved_units: row.reserved_units + units, inflight_batch: marker)
       end
     end

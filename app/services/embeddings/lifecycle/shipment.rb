@@ -47,6 +47,8 @@ module Embeddings
       # The inputs that still need a vector, once they were packed.
       def open = @inputs.map(&:id)
 
+      def largest = @inputs.map(&:bytes).max
+
       # The build can resume after this input once the request is settled.
       def last_input = @inputs.last
 
@@ -83,9 +85,10 @@ module Embeddings
         raise Refused.new(:invalid_input), cause: nil
       end
 
-      # The block is asked last, in the same look at the database.
-      def deliver(route, &)
-        answer = @lifecycle.embed(route:, input: @texts) { |org| still_open!(org, route, &) }
+      # Check the session before taking the final snapshot of both the
+      # recipient and the sources. Only an actual dispatch marks it sent.
+      def deliver(route, &session_check)
+        answer = @lifecycle.embed(route:, input: @texts, session_check:, dispatched: -> { @sent = true }) { |org| still_open!(org, route) }
         @vectors = answer.vectors
       end
 
@@ -117,9 +120,6 @@ module Embeddings
         now = judge(org, route)
         kept = existing(org, route)
         raise Refused, :drifted unless @inputs.all? { |input| now[input.id] == input && kept[input.id] != input.source_hash }
-
-        yield if block_given?
-        @sent = true
       end
 
       def judge(org, route, packing: false)

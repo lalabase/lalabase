@@ -306,6 +306,15 @@ RSpec.describe Lalabase::PluginApi, '.register', :ci_guard do
       expect(reports.size).to eq(1)
     end
 
+    # A class takes any text as its temporary name, and the reason names the class.
+    it 'keeps the reason of a mistake to one line without an absolute path, whatever its class is called' do
+      mistake = Class.new(IOError).set_temporary_name("Broken\n/srv/lalabase/current/check")
+      allow(Gem::Requirement).to receive(:new).and_raise(mistake, 'closed')
+      registration = register(**plugin_manifest)
+      expect(registration.rejection_reason).to eq('a check ended with an unexpected Broken .../check')
+      expect(reports).to contain_exactly(include(error: be_a(mistake), context: include(code: :unexpected_error)))
+    end
+
     it 'shows no absolute path, neither from the manifest nor from a mistake' do
       ['/srv/lalabase/current/base.css', '/srv/my lalabase/base.css', "/srv/#{'long/' * 50}base.css"].each do |file|
         separately { rejected(register(**plugin_manifest(assets: { stylesheets: [file] })), 'assets.stylesheets: ".../base.css" must begin') }

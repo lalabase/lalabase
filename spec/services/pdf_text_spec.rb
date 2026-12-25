@@ -22,10 +22,10 @@ RSpec.describe PdfText, :ci_guard do
     waiters
   end
 
-  def timed
+  def seconds_taken
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    result = yield
-    [result, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+    yield
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
   end
 
   describe 'with pdftotext' do
@@ -49,16 +49,16 @@ RSpec.describe PdfText, :ci_guard do
     end
 
     it 'ends a file of nested form XObjects within its time limit' do
-      stub_const('PdfText::TIMEOUT_SECONDS', 2)
+      stub_const('PdfText::TIMEOUT_SECONDS', 1)
       stub_const('PdfText::TERM_GRACE_SECONDS', 0.2)
       file = pdf_file(MinimalPdf.fan_out(levels: 30))
 
-      _, seconds = timed do
+      seconds = seconds_taken do
         expect { described_class.call(path: file.path) }
-          .to raise_error(described_class::Failed, 'pdftotext took longer than 2 s')
+          .to raise_error(described_class::Failed, 'pdftotext took longer than 1 s')
       end
 
-      expect(seconds).to be < 5
+      expect(seconds).to be < 4
     end
   end
 
@@ -70,7 +70,7 @@ RSpec.describe PdfText, :ci_guard do
       stub_const('PdfText::TIMEOUT_SECONDS', 0.5)
       waiters = watched_processes
 
-      _, seconds = timed do
+      seconds = seconds_taken do
         expect { described_class.call(path: file.path) }
           .to raise_error(described_class::Failed, 'pdftotext took longer than 0.5 s')
       end
@@ -85,7 +85,7 @@ RSpec.describe PdfText, :ci_guard do
       stub_const('PdfText::COMMAND', ['sh', '-c', 'exec >&-; exec sleep 30'])
       stub_const('PdfText::TIMEOUT_SECONDS', 0.5)
 
-      _, seconds = timed do
+      seconds = seconds_taken do
         expect { described_class.call(path: file.path) }
           .to raise_error(described_class::Failed, 'pdftotext took longer than 0.5 s')
       end

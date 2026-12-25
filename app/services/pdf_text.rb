@@ -13,9 +13,10 @@ require 'io/wait'
 # file name stands in the command. The process gets no environment but PATH: nothing
 # of the application's secrets reaches a reader of foreign files.
 #
-# ⚠️ The ending of a process that overruns (TERM, a grace period, KILL) is the one
-# Lalabase::Indexer::GitCloner#kill_process_tree! uses for git. Two copies on purpose
-# for now: that one drains stderr of a git run, this one reads stdout with a cap.
+# ⚠️ A process that overruns is ended with TERM, a grace period and KILL, as
+# Lalabase::Indexer::GitCloner#kill_process_tree! ends git. Not shared on purpose for
+# now: that one drains stderr of a git run and always sends KILL after a fixed sleep,
+# this one reads stdout with a cap and sends KILL only to a process still alive.
 class PdfText
   class Failed < StandardError; end
 
@@ -38,7 +39,6 @@ class PdfText
   # names no file.
   def call
     stdout, writer = IO.pipe
-    stdout.binmode
     waiter = start(writer)
     writer.close
     text = read_text(stdout, waiter)
@@ -47,22 +47,22 @@ class PdfText
 
     text.force_encoding(Encoding::UTF_8).scrub.tr("\f", "\n")
   ensure
-    writer.close unless writer.nil? || writer.closed?
+    writer&.close
     stop(waiter) if waiter&.alive?
     stdout&.close
   end
 
   private
 
+  # A missing PDF raises from File.open as it is; only a missing program is Failed.
   def start(writer)
-    ::File.open(@path, 'rb') do |pdf|
-      pid = Process.spawn({ 'PATH' => ENV.fetch('PATH', '/usr/bin:/bin') }, *COMMAND,
-                          in: pdf, out: writer, err: ::File::NULL, unsetenv_others: true, **limits)
-      Process.detach(pid)
-    end
-  rescue Errno::ENOENT => e
-    raise unless ::File.exist?(@path)
+    ::File.open(@path, 'rb') { |pdf| Process.detach(spawn_reader(pdf, writer)) }
+  end
 
+  def spawn_reader(pdf, writer)
+    Process.spawn({ 'PATH' => ENV.fetch('PATH', '/usr/bin:/bin') }, *COMMAND,
+                  in: pdf, out: writer, err: ::File::NULL, unsetenv_others: true, **limits)
+  rescue Errno::ENOENT => e
     raise Failed, "pdftotext is not installed (the package poppler-utils): #{e.class}"
   end
 
@@ -79,7 +79,7 @@ class PdfText
     text = String.new(encoding: Encoding::BINARY)
     loop do
       left = deadline - clock
-      overrun!(waiter, "took longer than #{TIMEOUT_SECONDS} s") unless left.positive?
+      timed_out! unless left.positive?
       next unless stdout.wait_readable(left)
 
       chunk = stdout.read_nonblock(READ_CHUNK_BYTES, exception: false)
@@ -87,15 +87,15 @@ class PdfText
       next if chunk == :wait_readable
 
       text << chunk
-      overrun!(waiter, "wrote more than #{MAX_TEXT_BYTES} bytes of text") if text.bytesize > MAX_TEXT_BYTES
+      raise Failed, "pdftotext wrote more than #{MAX_TEXT_BYTES} bytes of text" if text.bytesize > MAX_TEXT_BYTES
     end
-    overrun!(waiter, "took longer than #{TIMEOUT_SECONDS} s") unless waiter.join([deadline - clock, 0].max)
+    timed_out! unless waiter.join([deadline - clock, 0].max)
     text
   end
 
-  def overrun!(waiter, reason)
-    stop(waiter)
-    raise Failed, "pdftotext #{reason}"
+  # The process is ended by #call's ensure, before the error reaches the caller.
+  def timed_out!
+    raise Failed, "pdftotext took longer than #{TIMEOUT_SECONDS} s"
   end
 
   def stop(waiter)

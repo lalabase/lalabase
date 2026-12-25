@@ -4,20 +4,22 @@
 # no binary file with the metadata of somebody's machine is checked in. Text is set
 # in Helvetica with WinAnsiEncoding, which holds the German letters and the euro sign.
 module MinimalPdf
+  CATALOG = '<< /Type /Catalog /Pages 2 0 R >>'
+  FONT = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
+
   module_function
 
   # One page per string.
   def pages(*texts)
     font = 3 + (2 * texts.size)
-    objects = { 1 => '<< /Type /Catalog /Pages 2 0 R >>' }
-    kids = texts.each_index.map { |index| "#{3 + (2 * index)} 0 R" }
-    objects[2] = "<< /Type /Pages /Kids [#{kids.join(' ')}] /Count #{texts.size} >>"
-    texts.each_with_index do |text, index|
+    objects = { 1 => CATALOG, font => FONT }
+    kids = texts.each_with_index.map do |text, index|
       page = 3 + (2 * index)
       objects[page] = page_object(content: page + 1, resources: "/Font << /F1 #{font} 0 R >>")
-      objects[page + 1] = stream("BT /F1 12 Tf 72 720 Td (#{literal(text)}) Tj ET")
+      objects[page + 1] = stream(show(text))
+      "#{page} 0 R"
     end
-    objects[font] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
+    objects[2] = "<< /Type /Pages /Kids [#{kids.join(' ')}] /Count #{texts.size} >>"
     document(objects)
   end
 
@@ -26,16 +28,16 @@ module MinimalPdf
   def fan_out(levels:)
     first_form = 6
     objects = {
-      1 => '<< /Type /Catalog /Pages 2 0 R >>',
+      1 => CATALOG,
       2 => '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
       3 => page_object(content: 4, resources: "/XObject << /N #{first_form} 0 R >> /Font << /F1 5 0 R >>"),
       4 => stream('/N Do'),
-      5 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
+      5 => FONT
     }
     levels.times do |level|
       number = first_form + level
       last = level == levels - 1
-      body = last ? 'BT /F1 12 Tf 72 720 Td (x) Tj ET' : '/N Do /N Do'
+      body = last ? show('x') : '/N Do /N Do'
       resources = last ? '/Font << /F1 5 0 R >>' : "/XObject << /N #{number + 1} 0 R >>"
       objects[number] = stream(body, "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << #{resources} >>")
     end
@@ -44,6 +46,11 @@ module MinimalPdf
 
   def page_object(content:, resources:)
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << #{resources} >> /Contents #{content} 0 R >>"
+  end
+
+  # Draws one line of text in font F1.
+  def show(text)
+    "BT /F1 12 Tf 72 720 Td (#{literal(text)}) Tj ET"
   end
 
   def stream(body, dictionary = '')

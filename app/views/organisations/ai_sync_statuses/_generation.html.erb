@@ -9,7 +9,7 @@
   </div>
   <p><%= embedding_review_search(overview) %></p>
   <dl class="divide-y divide-cream-200 rounded-lg border border-cream-300 bg-surface-raised">
-    <% { active: report.current, approved: report.approved }.compact.each do |role, model| %>
+    <% { active: report.current || overview.active, approved: report.approved }.compact.each do |role, model| %>
       <div class="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)]" data-model-role="<%= role %>">
         <dt class="text-muted"><%= embedding_review_text("models.#{role}") %></dt>
         <dd class="min-w-0 break-words">
@@ -17,12 +17,14 @@
             <span data-search-brief><%= model.model %></span>
             <span data-search-detail><%= embedding_model_line(model) %></span>
           </p>
-          <% matched = model.stock.values.sum(&:permitted) %>
-          <% expected = model.stock.values.sum(&:expected) %>
-          <p class="tabular-nums" data-search-brief><%= embedding_review_coverage(report, role, matched, expected, overview.state) %></p>
-          <p class="tabular-nums" data-search-detail>
-            <%= embedding_review_text('coverage', matched: number_with_delimiter(matched), expected: number_with_delimiter(expected)) %>
-          </p>
+          <% if role == :approved || report.current %>
+            <% matched = model.stock.values.sum(&:permitted) %>
+            <% expected = model.stock.values.sum(&:expected) %>
+            <p class="tabular-nums" data-search-brief><%= embedding_review_coverage(report, role, matched, expected, overview.state) %></p>
+            <p class="tabular-nums" data-search-detail>
+              <%= embedding_review_text('coverage', matched: number_with_delimiter(matched), expected: number_with_delimiter(expected)) %>
+            </p>
+          <% end %>
         </dd>
       </div>
     <% end %>

@@ -32,6 +32,8 @@ module Embeddings
       end
 
       def secured?
+        return false unless ActiveStorage::Blob < EmbeddingSourceBlob && protected_relations?(ActiveStorage::Blob, EmbeddingSourceBlob::Writes)
+
         [ActionText::RichText, ActiveStorage::Attachment].all? do |part|
           part < EmbeddingSourcePart && protected_relations?(part, SourceChanges::PartWrites)
         end && SourceChanges::Tree::NODES.each_key.all? do |name|

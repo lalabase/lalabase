@@ -72,6 +72,15 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
     end
   end
 
+  it 'requires the blob relation hooks even with a uniform deployment' do
+    tagged do
+      expect(gate.call).to be(true)
+      allow(gate).to receive(:protected_relations?).and_call_original
+      allow(gate).to receive(:protected_relations?).with(ActiveStorage::Blob, EmbeddingSourceBlob::Writes).and_return(false)
+      expect(gate.call).to be(false)
+    end
+  end
+
   it 'blocks a previously provisioned demo and recognises an installed index after a restart without configuration', :restart do
     gate.remember!
     rebooted = gate.dup

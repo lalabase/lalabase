@@ -216,6 +216,29 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
     end
   end
 
+  context 'with the standard index still serving search' do
+    include_context 'native access', 'openai'
+
+    %i[approved building aborted].each do |phase|
+      it "shows the effective model without generation counts during #{phase}", :first_approval do
+        space = Embeddings::EnsureSpace.call(organisation: org)
+        org.update_column(:active_embedding_space_id, space.id)
+        permit
+        order = approve_plan
+        order = transition(:start, order) unless phase == :approved
+        transition(:abort, order, reason: 'operator') if phase == :aborted
+        next_operation
+        get organisation_ai_sync_status_path(org)
+        row = page.find('[data-model-role="active"]')
+        expect(row).to have_css('[data-search-brief]', text: space.embedding_model)
+        expect(row).to have_css('[data-search-detail]', text: space.embedding_model)
+        expect(row).to have_no_css('p.tabular-nums')
+        expect(page).to have_css('[data-model-role="approved"]', text: package.embedding_model) unless phase == :aborted
+        expect(wire.calls).to be_empty
+      end
+    end
+  end
+
   it 'keeps the existing search and indexing recipients visible until the initial start', :first_approval do
     space = Embeddings::EnsureSpace.call(organisation: org)
     org.update_column(:active_embedding_space_id, space.id)

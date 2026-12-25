@@ -3,6 +3,7 @@
 # See EmbeddingSourcePart. to_prepare: both classes and the concern are reloaded.
 Rails.application.config.to_prepare do
   [ActionText::RichText, ActiveStorage::Attachment].each { |part| part.include(EmbeddingSourcePart) }
+  ActiveStorage::Blob.include(EmbeddingSourceBlob)
 end
 
 # Prime once for the lifetime of the process. Schema creation and asset

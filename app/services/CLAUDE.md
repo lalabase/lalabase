@@ -990,6 +990,9 @@ Directory overview (selection):
     index. The hub and admin area show the active and approved models separately. The
     indexing page uses the actual stock and can retry pending work with a signed receipt
     for the same person and activation. It never advances an order.
+    Before activation the page names the original reader without inventing
+    a generation count. A withdrawn standard access after cancellation
+    also blocks availability, recipient disclosure and catch-up jobs.
     The package list, model review and indexing page share the local
     `_search_details` control. `EmbeddingReviewHelper` only combines matching terms
     and summarises coverage per model. The same offer and actions serve both views.
@@ -1014,6 +1017,8 @@ Directory overview (selection):
     Repository counters and run history, including documentation sync
     counts, share the same barrier even for callback-free updates. Both
     final comparisons require the full scan for verified operations.
+    `EmbeddingSourceBlob` withdraws affected extractions on changes to
+    MIME type or checksum. The file owner's word count joins the barrier too.
     Raw SQL outside the barrier is incompatible with activation.
     ⚠️ The final comparison relies on EVERY writing process taking part.
   * **Writing**: `Writer` (a change), `Build` (an order, one reservation per request), both
@@ -1021,7 +1026,11 @@ Directory overview (selection):
     commit. A shipment is ONE request: one text for Vertex, a batch for everybody else, so a
     reservation, a mark and an outcome always stand for one request. No transaction and no
     tenant lock during HTTP. `Claims` are session advisory locks,
-    so they need a pooler that keeps the session. What came of a request without an answer
+    so they need a pooler that keeps the session. A verified writer
+    can store its already dispatched answer while the build reserves another
+    input. Only the exact response can take this path. Its claim remains
+    held through the last source and destination checks.
+    What came of a request without an answer
     is unknown: it is never repeated by itself. It leaves a gap, or a reservation to settle. The
     next run of a repository asks again for every gap of its symbols and of the vision and the
     capabilities of its project, also when it finds no difference (`SymbolPersistence.swap`).

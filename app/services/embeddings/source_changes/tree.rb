@@ -39,13 +39,13 @@ module Embeddings
         'ProjectLayer4Vision' => Node.new(above: { 'project_id' => 'Project' }, content: %w[content]),
         'Note' => Node.new(above: { 'project_id' => 'Project' }, content: TEXT, release: OPT_IN),
         'Ticket' => Node.new(above: { 'project_id' => 'Project', 'parent_id' => 'Ticket' }, content: %w[title]),
-        'TicketDocument' => Node.new(above: { 'ticket_id' => 'Ticket' }, content: TEXT, release: OPT_IN),
+        'TicketDocument' => Node.new(above: { 'ticket_id' => 'Ticket' }, content: TEXT, release: OPT_IN, state: %w[plain_text_word_count]),
         # A private comment stays searchable for its recipient. Its files do not.
         'Post' => Node.new(above: { 'ticket_id' => 'Ticket' }, content: TEXT, release: OPT_IN, gate: { 'is_private' => false }),
-        'PostDocument' => Node.new(above: { 'post_id' => 'Post' }, content: TEXT, release: OPT_IN),
+        'PostDocument' => Node.new(above: { 'post_id' => 'Post' }, content: TEXT, release: OPT_IN, state: %w[plain_text_word_count]),
         # Only the version in front is embedded.
         'Document' => Node.new(above: { 'project_id' => 'Project' }, pointer: %w[current_version_id]),
-        'DocumentVersion' => Node.new(above: { 'document_id' => 'Document' }, content: TEXT, release: OPT_IN),
+        'DocumentVersion' => Node.new(above: { 'document_id' => 'Document' }, content: TEXT, release: OPT_IN, state: %w[plain_text_word_count]),
         'DocumentationSet' => Node.new(above: { 'project_id' => 'Project', 'project_repository_id' => 'ProjectRepository' },
                                        state: %w[last_synced_commit]),
         'DocumentationSyncRun' => Node.new(above: { 'documentation_set_id' => 'DocumentationSet' },

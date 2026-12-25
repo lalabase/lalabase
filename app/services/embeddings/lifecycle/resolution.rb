@@ -38,14 +38,15 @@ module Embeddings
         Place.new(activation_id: @active&.id, generation_id: row.target_generation_id, order_id: nil, attempt: nil).with(**order.to_h)
       end
 
-      # An outstanding reservation closes the ordinary way. It opens only to
-      # the transfer that names this very batch, in the attempt that took it.
-      # outlook: see Decision.
-      def route(role, batch: nil, outlook: false)
+      # During a reservation only the matching build request may leave.
+      # An already dispatched writer keeps its claim on its own inputs.
+      # An unrelated build reservation closes new sends only. The answer
+      # must still pass the same attempt, consent, target and access checks.
+      def route(role, batch: nil, outlook: false, answered: false)
         route = Route.new(organisation_id: @org.id, role:, activation_id: @active&.id, generation_id: nil, target: nil,
                           package_id: nil, order_id: @pending&.id, attempt: @pending&.attempt, state: @pending&.state,
                           history_size: @store.history_size, batch_id: batch, reason: nil)
-        row, target = destination(role, batch, outlook:)
+        row, target = destination(role, batch, outlook:, answered:)
         package_id = row.approval.fetch('package_id')
         @store.check_access!(package_id, target, operator: role == :build && row.approver_kind == 'operator')
         permitted = route.with(generation_id: row.target_generation_id, target:, package_id:)
@@ -74,7 +75,7 @@ module Embeddings
         :review
       end
 
-      def destination(role, batch, outlook:)
+      def destination(role, batch, outlook:, answered:)
         raise Refused, :wrong_batch if batch && !reserved?(role, batch)
 
         if role == :reader
@@ -82,11 +83,11 @@ module Embeddings
           raise Refused, :source_withdrawn if started? && !@pending.approval.fetch('keep_source')
         elsif started?
           raise Refused, :paused if @pending.state == 'paused'
-          raise Refused, :unsettled if @pending.inflight_batch && batch.nil? && !outlook
+          raise Refused, :unsettled if @pending.inflight_batch && batch.nil? && !outlook && !answered
 
           @commands.validate_order!(@pending, action: role)
           raise Refused, :activation_only if @pending.approval.fetch('scope') == 'activate'
-          raise Refused, :budget if batch.nil? && @pending.reserved_units.positive? && @pending.reserved_units >= @pending.limit_units
+          raise Refused, :budget if !answered && batch.nil? && @pending.reserved_units.positive? && @pending.reserved_units >= @pending.limit_units
 
           return [@pending, @target]
         else

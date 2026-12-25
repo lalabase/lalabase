@@ -342,6 +342,41 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
   context 'metering a multi-fragment document' do
     include_context 'native access', 'google'
 
+    it 'does not buy the same document again when its paid answer overlaps an unrelated build request' do
+      arrived = Queue.new
+      proceed = Queue.new
+      first_activation
+      fragments = [ticket_text('one'), ticket_text('two')].sort_by(&:fragmentable_id)
+      order = transition(:start, customer_order(publish('vectors-second')))
+      scan_batches_apart
+      bodies = sent_bodies
+      writer = result = nil
+      on_transfer do
+        if current_run == :writer
+          arrived << true
+          Timeout.timeout(10) { proceed.pop }
+        elsif result.nil?
+          proceed << true
+          result = values_of(writer).sole
+        end
+        native_answer(0)
+      end
+      writer, pid = in_thread(:writer, answering: described_class::Refused) do
+        described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [fragments.last.id])
+      end
+      Timeout.timeout(10) { arrived.pop }
+      perform_build
+      next_operation
+      expect(bodies.flat_map { |body| texts_of(body) }).to match_array(%w[one two])
+      expect(transfers).to eq([native.request(marker, name: 'vectors-second')] * 2)
+      expect(org.ai_usages.pluck(:credits_used)).to eq([1, 1])
+      expect(org.ai_quota_ledger.used).to eq(2)
+      expect(result).to eq([fragments.last.id])
+      expect(filed(order.target_generation_id).size).to eq(2)
+    ensure
+      stop([writer], [pid], proceed)
+    end
+
     it 'keeps one usage row for all physical requests in an ordinary document change' do
       first_activation
       org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)

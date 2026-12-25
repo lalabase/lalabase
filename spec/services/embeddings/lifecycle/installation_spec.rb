@@ -10,10 +10,35 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     allow(described_class::Release).to receive(:installed?).and_return(true)
   end
 
+  def during_activation(&change)
+    hold_inside = Queue.new
+    proceed = Queue.new
+    transition(:start, approve_plan)
+    perform_build
+    ready = transition(:ready, live.resolve.order)
+    allow(described_class::Register).to receive(:record).and_wrap_original do |original, **args|
+      original.call(**args).tap do
+        if current_run == :first && args[:action] == :complete && args[:result] == :ok
+          hold_inside << true
+          Timeout.timeout(10) { proceed.pop }
+        end
+      end
+    end
+    first, pid = in_thread(:first) { operations.call(action: :complete, **identity, order: ready, release:) }
+    Timeout.timeout(10) { hold_inside.pop }
+    second, pid2 = in_thread(:second, tenant: org, &change)
+    waiting = waiting_for_lock?(pid2, within: 3)
+    proceed << true
+    reply = values_of(first, second)
+    expect(reply.first.fetch(:order).state).to eq('completed')
+    expect(reply.last).to be_truthy
+    expect(waiting).to be(true)
+  ensure
+    stop([first, second], [pid, pid2], proceed)
+  end
+
   %i[progress time run pages control].each do |label|
     it "holds the inventory lock through activation for #{label} updates" do
-      hold_inside = Queue.new
-      proceed = Queue.new
       permit
       repo = create(:project_repository, project:)
       indexed_symbol(repo:)
@@ -24,20 +49,7 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
         set = create(:documentation_set, project:, project_repository: repo)
         sync = create(:documentation_sync_run, documentation_set: set)
       end
-      transition(:start, approve_plan)
-      perform_build
-      ready = transition(:ready, live.resolve.order)
-      allow(described_class::Register).to receive(:record).and_wrap_original do |original, **args|
-        original.call(**args).tap do
-          if current_run == :first && args[:action] == :complete && args[:result] == :ok
-            hold_inside << true
-            Timeout.timeout(10) { proceed.pop }
-          end
-        end
-      end
-      first, pid = in_thread(:first) { operations.call(action: :complete, **identity, order: ready, release:) }
-      Timeout.timeout(10) { hold_inside.pop }
-      second, pid2 = in_thread(:second, tenant: org) do
+      during_activation do
         case label
         when :time then ProjectIndex.where(id: index.id).update_all(last_indexed_at: Time.current)
         when :progress then index.update_column(:layer_1_files_done, 0)
@@ -46,14 +58,26 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
         when :control then ProjectIndex.where(id: index.id).update_all(last_indexed_commit: 'b' * 40)
         end
       end
-      waiting = waiting_for_lock?(pid2, within: 3)
-      proceed << true
-      reply = values_of(first, second)
-      expect(reply.first.fetch(:order).state).to eq('completed')
-      expect(reply.last).to be_truthy
-      expect(waiting).to be(true)
-    ensure
-      stop([first, second], [pid, pid2], proceed)
+    end
+  end
+
+  %i[content_type checksum words].each do |field|
+    it "holds the inventory lock through activation for changes to a file's #{field}" do
+      permit
+      document = create(:document, organisation: org, project:)
+      file = { io: StringIO.new('%PDF-1.4 synthetic'), filename: 'example.pdf', content_type: 'application/pdf', identify: false }
+      version = create(:document_version, organisation: org, document:, document_version_file: file,
+                                          plain_text_version: '', plain_text_word_count: 0)
+      document.update!(current_version: version)
+      blob = version.document_version_file.blob
+      ticket_text('in the approved index')
+      during_activation do
+        case field
+        when :content_type then ActiveStorage::Blob.where(id: blob.id).update_all(content_type: 'text/plain')
+        when :checksum then blob.update_column(:checksum, 'changed')
+        when :words then version.update_column(:plain_text_word_count, 1)
+        end
+      end
     end
   end
 
@@ -352,6 +376,41 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
       client = Lalabase::Llm::Factory.for_feature(:semantic_search, org, space: :active)
       run_action(:revoke, credential_id: credential.id, **revocation)
       expect { Lalabase::QueryEmbedding.embed('closed', org, provider: client) }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+      expect(wire.calls).to be_empty
+    end
+  end
+
+  %i[revoked unconfirmed confirmed].each do |change|
+    it "checks the original account for availability and catch-up after an abort with #{change} access" do
+      existing_index
+      permit
+      started = start_build
+      proof = revocation
+      if change == :revoked
+        run_action(:revoke, credential_id: credential.id, **proof)
+      else
+        credential.update_column(:access_token, wire.key('rotated'))
+      end
+      transition(:abort, started, reason: 'access')
+      if change == :confirmed
+        fresh = run_action(:inspect_access, credential_id: credential.id)
+        run_action(:confirm, **fresh, account_id: proof.fetch(:account_id), same_account: true)
+      end
+      create(:note, organisation: org, project:, creator: admin, create_embeddings: true, content: 'waiting')
+      clear_enqueued_jobs
+      allowed = change == :confirmed
+      %i[semantic_search content_indexing].each do |feature|
+        next_operation
+        expect(org.reload.ai_available_for?(feature).available?).to eq(allowed)
+      end
+      next_operation
+      recipients = Lalabase::Llm::Factory.activation_recipients(org).slice(:search, :indexing)
+      expect(recipients.keys).to match_array(allowed ? %i[search indexing] : [])
+      next_operation
+      expect(EmbeddingReprocessingService.pause_reason(org)).to eq(allowed ? nil : :access)
+      next_operation
+      expect(EmbeddingReprocessingService.new(org).call).to include(success: allowed, total_jobs: allowed ? 1 : 0)
+      expect(queued(EmbeddingProcessingJob).size).to eq(allowed ? 1 : 0)
       expect(wire.calls).to be_empty
     end
   end

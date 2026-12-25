@@ -347,6 +347,8 @@ module Lalabase
           return [:invalid_embedding_access, nil]
         end
 
+        return [:invalid_embedding_access, nil] if ::Embeddings::Installation.withdrawn_standard?(organisation.id)
+
         reason = Factory.embedding_failure(organisation, space: space)
         [reason, Factory.embedding_provider_name(organisation)] if reason
       end

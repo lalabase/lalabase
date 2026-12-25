@@ -276,7 +276,12 @@ module Embeddings
         record_usage(provider, route.target.model, Tariff::REGISTRY::SEMANTIC_SEARCH, tokens, count)
         # Only the query that paid the last credit can use that answer.
         @paid[route] = true
-      elsif @document
+      elsif route.role == :writer
+        # The exact route object acknowledges only this response. A concurrent
+        # build can reserve other inputs between dispatch and storage.
+        @paid[route] = true
+        return unless @document
+
         @provider ||= provider
         @model ||= route.target.model
         @inputs += count
@@ -352,7 +357,8 @@ module Embeddings
       raise Refused, :stale unless route.is_a?(Route) && !route.reason && ROLES.include?(route.role)
 
       resolution = Resolution.new(store:)
-      live = resolution.route(route.role, batch: route.batch_id)
+      answered = !before_send && route.role == :writer && @paid.key?(route)
+      live = resolution.route(route.role, batch: route.batch_id, answered:)
       return live if route == live
       raise Refused, live.reason if route.role == :build && @authority.is_a?(Authority::Verified) && %i[quota budget].include?(live.reason)
 

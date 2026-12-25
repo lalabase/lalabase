@@ -85,6 +85,16 @@ module Embeddings
         deliver(organisation_id, type, ids) if type != 'Fragment' && [*Tree::INPUTS, *Tree::OWNERS].include?(type)
       end
 
+      # Never infer the owner of a shared upload from the current tenant.
+      # Only the file used by Preflight::Files is extraction evidence.
+      def revise_blobs(ids)
+        links = ActiveStorage::Attachment.where(blob_id: ids, record_type: %w[DocumentVersion TicketDocument PostDocument])
+        owners = links.pluck(:record_type, :record_id, :name).filter_map do |type, id, name|
+          [type, id] if name == "#{type.underscore}_file"
+        end
+        revise_parts(owners, renewed: false)
+      end
+
       # The formatted text or the file of an owner, kept in a table of its own.
       # A new file is read by a job of its own, which then tells of the text.
       def revise_part(type, id, renewed:)

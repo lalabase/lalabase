@@ -49,6 +49,10 @@ module Embeddings
       installed? && Lifecycle::Store.started?(organisation_id)
     end
 
+    def withdrawn_standard?(organisation_id)
+      bound_standard?(organisation_id) && !legacy_reader?(organisation_id)
+    end
+
     def legacy_dispatch?(organisation_id, reader:, rollback:, &)
       return true unless bound_standard?(organisation_id)
 
@@ -103,7 +107,9 @@ module Embeddings
       return unless installed? && organisation
 
       id = organisation.id
-      return unless managed?(id)
+      # An empty set prevents a configuration fallback from advertising
+      # the withdrawn account of a cancelled first attempt.
+      return withdrawn_standard?(id) ? {} : nil unless managed?(id)
 
       Lifecycle.new(organisation_id: id, authority: authority(id)).recipients
     rescue Lifecycle::Refused

@@ -36,6 +36,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   After cancellation, each transfer and write rechecks source permissions.
   Activation requires a full symbol count for the current repository revision.
   Changes to the count and run history wait for activation to finish.
+  File type, checksum and extracted word count share this protection.
+  Index status names the original search model until activation. If that
+  access is withdrawn, a cancelled build cannot queue catch-up jobs.
+  A concurrent build reuses an ordinary edit's valid answer for the
+  same target instead of buying the same text twice.
   When AI is off, the review leaves unmeasured totals unknown.
   Local full text remains available when sending is suspended. The package
   list, model review and index status start with a summary. Customers can expand the technical details without changing

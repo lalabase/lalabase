@@ -991,6 +991,72 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     end
   end
 
+  def run_indexer(mode, job, repo, **arguments)
+    if mode == :addressed
+      Embeddings::SourceChanges.pass_on(job, repo, **arguments)
+      ActiveJob::Base.execute(take(described_class::OperationsJob).sole)
+    else
+      job.new.perform(repo, **arguments)
+    end
+  end
+
+  %i[standard addressed].product(%i[push manual]).each do |mode, trigger|
+    [true, false].each do |superseded|
+      it "reports the #{mode} #{trigger} failure only for the current index (superseded: #{superseded})" do
+        first_activation if mode == :addressed
+        permit if mode == :standard
+        repo = create(:project_repository, project:)
+        create(:project_layer4_vision, project:, content: 'local')
+        index = create(:project_index, project_repository: repo, status: 'ready', layer_1_status: 'ready', last_indexed_commit: 'a' * 40)
+        clear_enqueued_jobs
+        next_operation
+        allow(Notifications::IndexOutcomeNotifier).to receive(:call)
+        github = instance_double(Lalabase::Github::Client, changed_files: [{ filename: 'app/demo.rb', status: 'removed' }])
+        allow(Lalabase::Github::Client).to receive(:new).and_return(github)
+        # A manual lookup can also lose to a rescan of the same revision.
+        revision = (trigger == :manual ? 'a' : 'b') * 40
+        newer = lambda do
+          next unless superseded
+
+          Dir.mktmpdir do |dir|
+            cloner = instance_double(Lalabase::Indexer::GitCloner, cloned_commit: revision)
+            allow(cloner).to receive(:call).and_yield(Pathname(dir))
+            allow(Lalabase::Indexer::GitCloner).to receive(:new).and_return(cloner)
+            next_operation
+            run_indexer(mode, ProjectIndexerJob, repo, trigger: 'manual')
+            expect(index.reload).to have_attributes(status: 'ready', last_indexed_commit: revision)
+            next_operation
+          end
+        end
+        if trigger == :manual
+          allow(github).to receive(:latest_commit_sha) do
+            newer.call
+            raise Lalabase::Github::Client::NotFoundError
+          end
+          run_indexer(mode, RepoReindexJob, repo, trigger: 'manual')
+        else
+          older = instance_double(Lalabase::Indexer::GitCloner)
+          allow(older).to receive(:call) do
+            newer.call
+            raise IOError, 'older push failed'
+          end
+          allow(Lalabase::Indexer::GitCloner).to receive(:new).and_return(older)
+          expect { run_indexer(mode, RepoReindexJob, repo, after_sha: 'f' * 40) }.to raise_error(IOError, /older push failed/)
+        end
+        next_operation
+        expect(repo.project_index_runs.recent.first).to have_attributes(status: 'failed', incremental: true)
+        if superseded
+          expect(index.reload).to have_attributes(status: 'ready', last_indexed_commit: revision)
+          expect(Notifications::IndexOutcomeNotifier).not_to have_received(:call).with(repository: repo, outcome: :failed)
+        else
+          expect(index.reload.status).to eq('failed')
+          expect(Notifications::IndexOutcomeNotifier).to have_received(:call).with(repository: repo, outcome: :failed).once
+        end
+        expect(wire.calls).to be_empty
+      end
+    end
+  end
+
   %i[standard addressed].product(%i[before_read before_publish before_failure]).each do |mode, overlap|
     it "keeps the file count of the winning #{mode} scan after an overlapping checkout (#{overlap})" do
       first_activation if mode == :addressed
@@ -1000,14 +1066,7 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
       index = create(:project_index, project_repository: repo, status: 'ready', layer_1_status: 'ready', last_indexed_commit: 'a' * 40)
       clear_enqueued_jobs
       next_operation
-      perform = lambda do
-        if mode == :addressed
-          Embeddings::SourceChanges.pass_on(ProjectIndexerJob, repo, trigger: 'manual')
-          ActiveJob::Base.execute(take(described_class::OperationsJob).sole)
-        else
-          ProjectIndexerJob.new.perform(repo, trigger: 'manual')
-        end
-      end
+      perform = -> { run_indexer(mode, ProjectIndexerJob, repo, trigger: 'manual') }
       # Even a rescan of the same revision can supersede an earlier checkout.
       revision = (overlap == :before_read ? 'b' : 'a') * 40
       Dir.mktmpdir do |dir|

@@ -46,9 +46,11 @@ class RepoReindexJob < ApplicationJob
     return unless code_indexing?(project_repository) # per-org operator gate (webhooks bypass Pundit)
     return unless ai_enabled_or_settle_index!(project_repository) # GDPR opt-in: settles index as failed instead of deadlocking pending
 
+    @observed_index = nil
     with_repository(project_repository) do
       repo  = ProjectRepository.find(project_repository.id)
       index = repo.project_index
+      @observed_index = index_state(index) if index && (vectors_elsewhere? || Embeddings::Installation.installed?)
       check_access = embedding_access_check(repo, index, trigger:, incremental: true, triggered_by_user_id:)
       return unless check_access.call
 
@@ -90,6 +92,33 @@ class RepoReindexJob < ApplicationJob
   end
 
   private
+
+  def index_state(index)
+    [index.last_indexed_commit, index.index_version, index.status]
+  end
+
+  # A newer scan owns the badge and notification even if it indexed the
+  # same revision. Keep a late failure in the original run's history.
+  def mark_index_failed(index, message)
+    return super unless @observed_index
+
+    index.with_lock { index_state(index) == @observed_index && super }
+  end
+
+  def begin_difference(index, base)
+    state = { status: 'stale', layer_1_status: 'indexing', error_message: nil }
+    return index.update!(state) unless @observed_index
+
+    # A comparison may have waited on the host. Do not mark the new
+    # revision stale when the comparison already needs a full read.
+    index.with_lock do
+      next false unless index.last_indexed_commit == base
+
+      index.update!(state)
+      @observed_index = index_state(index)
+      true
+    end
+  end
 
   def valid_commit_sha?(sha)
     sha.to_s.match?(COMMIT_SHA_PATTERN)
@@ -154,10 +183,10 @@ class RepoReindexJob < ApplicationJob
   # sees why and can act (update the token / retry), and the job does not retry-loop
   # on a persistent auth error.
   def record_manual_failure(repo, index, error, triggered_by_user_id)
-    index&.update!(status: 'failed', error_message: index_error_message(error, repo))
+    active = !index || mark_index_failed(index, index_error_message(error, repo))
     record_index_run(repo: repo, trigger: 'manual', status: 'failed', started_at: Time.current,
                      incremental: true, error: error, triggered_by_user_id: triggered_by_user_id)
-    Notifications::IndexOutcomeNotifier.call(repository: repo, outcome: :failed)
+    Notifications::IndexOutcomeNotifier.call(repository: repo, outcome: :failed) if active
   end
 
   # History row for a manual reindex that found nothing to do (base == head): 0
@@ -190,7 +219,7 @@ class RepoReindexJob < ApplicationJob
     started_at = Time.current
     base = index.last_indexed_commit
     state = { status: 'ready', layer_1_status: 'ready', last_indexed_commit: after_sha }
-    index.update!(status: 'stale', layer_1_status: 'indexing', error_message: nil)
+    return full_reindex(repo, trigger) unless begin_difference(index, base)
 
     # `removed` files are cleared but not re-inserted (balanced-swap note below);
     # count them separately so the run history shows the real delta.

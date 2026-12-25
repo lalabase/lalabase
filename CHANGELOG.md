@@ -45,6 +45,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   installation. A full scan records its own totals with the new revision.
   Older scans cannot overwrite its progress. A push that advances the
   revision without changing files leaves a manual retry available.
+  A late push or comparison error stays in the history of that run
+  without marking a newer successful scan as failed.
   Pausing or checking a build preserves paid searches through the
   same authorised source during that attempt.
   Index status names the original search model until activation. If that

@@ -1042,6 +1042,9 @@ Directory overview (selection):
     Enabled full scans use the existing `ProjectIndex.index_version`
     to guard progress, failure and publication against another scan.
     An empty push to a new revision leaves the manual retry available.
+    A late push or manual comparison failure remains in its run history.
+    The index and notification are updated only for the observed revision,
+    scan version and status.
     Changing a source's organisation joins both barriers. Bulk changes
     with a computed destination must join it before commit. For upserts
     that reassign existing sources, identify each record by its primary key.

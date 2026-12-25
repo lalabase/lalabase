@@ -358,6 +358,12 @@ Important:
      A generation refusal never opens a fallback provider. Before the initial
      migration `selection_destination` includes the access and deployment on
      enabled installations, even when both packages use the same host and model.
+     A native reader keeps the model that produced the standard vectors.
+     Only the approved target uses the new model. After a cancelled first
+     build, `Indexer::SymbolPersistence.replace_standard` stages the new
+     vectors in an anonymous file before the local transaction. It checks
+     code indexing before each batch and under the organisation lock before
+     replacing symbols. A changed revision or permission leaves the old rows intact.
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
      against its reservation. If the deployment changes in flight, the worker

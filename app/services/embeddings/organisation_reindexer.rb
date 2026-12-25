@@ -420,11 +420,11 @@ module Embeddings
       #
       # Lock only for the final comparison and write. An edit or purge
       # during any request must not be undone by this older batch.
-      ContentEmbedding.transaction do
+      Installation.store_standard(@organisation, provider) do |verify|
         current = source_hashes(records, lock: true)
         sidecar_rows.select! { |row| current[row[:embeddable_id]] == row[:source_hash] }
         if sidecar_rows.any?
-          provider.verify_embedding_access!
+          verify.call
           ContentEmbedding.upsert_all(sidecar_rows, unique_by: :idx_content_embeddings_unique_space)
         end
       end

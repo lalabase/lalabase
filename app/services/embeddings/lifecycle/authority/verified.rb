@@ -90,7 +90,7 @@ module Embeddings
         def inventory(order, action:, store:)
           raise Refused, :unverified unless Commands::FINAL.include?(action) && order == store.pending.receipt && order.organisation_id == @organisation_id
 
-          sources = Preflight::Sources.new(organisation: store.org, target: store.generation(store.pending))
+          sources = Preflight::Sources.new(organisation: store.org, target: store.generation(store.pending), require_full_scan: true)
           digest = Digest::SHA256.new
           sources.each_batch do |batch|
             batch.each do |input|

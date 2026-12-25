@@ -237,6 +237,17 @@ module Embeddings
       end
     end
 
+    # Local persistence only. The caller has already checked the provider
+    # that sent the request. Recheck the original binding under the lock
+    # protecting the source and the organisation, immediately before saving.
+    def store_standard
+      snapshot(write: :exclusive) do |store|
+        yield lambda {
+          raise Refused, :closed unless store.verified? && store.org.ai_enabled? && store.legacy_access?(reader: false)
+        }
+      end
+    end
+
     def dispatch!(route, count)
       @authority.dispatch!(route, count) if @authority.is_a?(Authority::Verified)
     end

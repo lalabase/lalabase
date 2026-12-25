@@ -115,7 +115,7 @@ module Embeddings
       # An order that is under way takes no second one beside it, and the first
       # index of an organisation is not set up from here.
       def offer(**choice)
-        if @store.verified?
+        if @store.verified? && @org.ai_enabled?
           @estimate = Preflight::Estimate.new(organisation: @org, target: priced(choice.fetch(:package_id)))
           @missing = 0
         end
@@ -158,7 +158,8 @@ module Embeddings
 
       def measure(package_id, estimated:)
         @estimate = Preflight::Estimate.new(organisation: @org, target: priced(package_id)) if estimated
-        census = Census.new(org: @org, target: @candidate, cuts: Tariff::StreamingCuts.new, generation_ids: [@store.active, @store.pending].compact.map(&:target_generation_id).uniq)
+        ids = [@store.active, @store.pending].compact.map(&:target_generation_id).uniq
+        census = Census.new(org: @org, target: @candidate, cuts: Tariff::StreamingCuts.new, generation_ids: ids, require_full_scan: @store.verified?)
         counted = census.count do |_type, inputs|
           inputs.each do |input|
             @unresolved = true if Census::UNRESOLVED.include?(input.status)

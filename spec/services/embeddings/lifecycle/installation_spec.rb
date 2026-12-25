@@ -329,6 +329,117 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     expect(wire.calls.pluck(3)).to eq(['first'])
   end
 
+  context 'after cancelling the first build' do
+    before do
+      credential.update_columns(embedding_cost_per_1m_cents: 2, included_in_quota: true)
+      existing_index
+      permit
+      transition(:abort, start_build, reason: 'operator')
+      clear_enqueued_jobs
+    end
+
+    it 'keeps one paid vector for the same note across deliveries' do
+      note = create(:note, organisation: org, project:, creator: admin, content: 'first')
+      2.times do
+        next_operation
+        EmbeddingProcessingJob.new.perform(record_class: Note, record_id: note.id)
+      end
+      expect(ContentEmbedding.where(embeddable: note.fragments.sole).count).to eq(1)
+      expect(wire.calls.pluck(3)).to eq(['first'])
+      expect(org.ai_usages.pluck(:tokens_used, :credits_used)).to eq([[3, 1]])
+    end
+
+    it 'retains a paid standard catch-up and skips the next one' do
+      item = create(:project_capability, project:, description: 'ordinary text')
+      2.times do
+        next_operation
+        Embeddings::OrganisationReindexer.call(organisation: org, metered: true)
+      end
+      expect(ContentEmbedding.where(embeddable: item).count).to eq(1)
+      expect(wire.calls.pluck(3)).to eq(['first'])
+      expect(org.ai_usages.pluck(:tokens_used, :credits_used)).to eq([[3, 1]])
+    end
+
+    [[:access, 2], [:indexing, 1], [:indexing, 2]].each do |reason, batch|
+      it "keeps the previous symbols when #{reason} is revoked during batch #{batch}" do
+        repo = create(:project_repository, project:)
+        old = indexed_symbol(repo:)
+        index = ProjectIndex.find_by!(project_repository: repo)
+        attributes = old.attributes.symbolize_keys.slice(*Lalabase::Indexer::SymbolPersistence::EXTRACTED)
+        incoming = Array.new(ProjectIndexerJob::LAYER_1_BATCH_SIZE + 1) { |i| attributes.merge(signature: "def item_#{i}", name: "item_#{i}") }
+        provider = Lalabase::Llm::Factory.for_embeddings(org, space: :configured)
+        wire.on_request = lambda do |_|
+          expect(db.transaction_open?).to be(false)
+          if wire.calls.size == batch
+            if reason == :access
+              run_action(:revoke, credential_id: credential.id, **revocation)
+            else
+              Organisation.find(org.id).update!(code_indexing_enabled: false)
+            end
+          end
+          nil
+        end
+        expect do
+          Lalabase::Indexer::SymbolPersistence.replace_standard(index:, symbols: incoming, provider:, base: index.last_indexed_commit) do
+            { last_indexed_commit: 'b' * 40 }
+          end
+        end.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+        expect(wire.calls.size).to eq(batch)
+        expect(index.reload.last_indexed_commit).to eq('a' * 40)
+        expect(repo.code_symbols.pluck(:id)).to eq([old.id])
+        expect(ContentEmbedding.count).to eq(0)
+      end
+    end
+
+    it 'does not store a late note after the operator withdraws permission' do
+      note = create(:note, organisation: org, project:, creator: admin, content: 'first')
+      wire.on_request = lambda do |_|
+        expect(db.transaction_open?).to be(false)
+        run_action(:revoke, credential_id: credential.id, **revocation)
+        nil
+      end
+      2.times do
+        next_operation
+        EmbeddingProcessingJob.new.perform(record_class: Note, record_id: note.id)
+      end
+      expect(ContentEmbedding.count).to eq(0)
+      expect(wire.calls.pluck(3)).to eq(['first'])
+      expect(org.ai_usages.pluck(:tokens_used, :credits_used)).to eq([[3, 1]])
+    end
+
+    [ProjectIndexerJob, RepoReindexJob].each do |job|
+      it "keeps ordinary signatures and their vectors through #{job}" do
+        repo = create(:project_repository, project:)
+        create(:project_layer4_vision, project:, content: 'local')
+        index = create(:project_index, project_repository: repo, status: 'ready', layer_1_status: 'ready', last_indexed_commit: 'a' * 40)
+        clear_enqueued_jobs
+        next_operation
+        github = instance_double(Lalabase::Github::Client, changed_files: [{ filename: 'app/demo.rb', status: 'added' }])
+        allow(Lalabase::Github::Client).to receive(:new).and_return(github)
+        wire.on_request = lambda do |_|
+          expect(db.transaction_open?).to be(false)
+          nil
+        end
+        Dir.mktmpdir do |dir|
+          path = Pathname(dir)
+          path.join('app').mkpath
+          path.join('app/demo.rb').write("def demo\nend\n")
+          cloner = instance_double(Lalabase::Indexer::GitCloner, cloned_commit: 'b' * 40)
+          allow(cloner).to receive(:call).and_yield(path)
+          allow(Lalabase::Indexer::GitCloner).to receive(:new).and_return(cloner)
+          allow(job).to receive(:perform_later).and_call_original
+          Embeddings::SourceChanges.pass_on(job, repo, **(job == RepoReindexJob ? { after_sha: 'b' * 40 } : {}))
+          ActiveJob::Base.execute(take(job).sole)
+        end
+        expect(index.reload).to have_attributes(status: 'ready', last_indexed_commit: 'b' * 40)
+        expect(repo.code_symbols.pluck(:name)).to eq(['demo'])
+        expect(ContentEmbedding.where(embeddable: repo.code_symbols.sole).count).to eq(1)
+        expect(wire.calls.pluck(3)).to eq(['first'])
+        expect(org.ai_usages).to be_empty
+      end
+    end
+  end
+
   it 'serialises the final dispatch check with revocation and releases the lock before HTTP' do
     permit
     create(:project_capability, project:, description: 'original')
@@ -493,6 +604,17 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
   %w[openai google openai_compatible].each do |vendor|
     context "serving an upgraded #{vendor} installation" do
       include_context 'native access', vendor unless vendor == 'openai_compatible'
+
+      it 'keeps the original reader model and sends only the build to the selected model' do
+        existing_index
+        create(:project_capability, project:, description: 'old')
+        permit
+        start_build
+        query
+        perform_build
+        models = wire.calls.reject { |call| call.last == 'mint' }.pluck(3)
+        expect(models).to eq([org.reload.active_embedding_space.embedding_model, package.embedding_model])
+      end
 
       it 'keeps old vectors, routes ordinary searches and rejects the previous issuer on a return' do
         credential.update_columns(embedding_cost_per_1m_cents: 2, included_in_quota: true)

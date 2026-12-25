@@ -117,6 +117,28 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
       end
     end
 
+    it 'cannot use package removal to reinterpret stock from an account without a stored space' do
+      org.update_column(:embedding_access_token, nil)
+      input = ticket_text('available after upgrade')
+      key = Lalabase::Llm::Factory.embedding_space_for(org, space: :configured)
+      old = create(:content_embedding, organisation: org, embeddable: input, **key)
+      saved = old.attributes
+      expect(org.active_embedding_space_id).to be_nil
+      expect(EmbeddingSpace.count).to be_zero
+      other = create(:ai_credential, :openai_compatible, :eu_company, region: 'eu', access_token: wire.key('other'), api_base: credential.api_base)
+      destination = publish('first', access: other, binding: SecureRandom.uuid)
+      confirm(nil, **Actors::SelectAiPackage.selection_params(org.reload, package: nil))
+      expect(org.reload.ai_package_id).to be_nil
+      expect(org.active_embedding_space.ai_credential_id).to eq(credential.id)
+      confirm(destination, **Actors::SelectAiPackage.selection_params(org.reload, package: destination))
+      expect(org.reload.ai_package_id).not_to eq(destination.id)
+      confirm(package, **standard_fields(package))
+      expect(org.reload.ai_package_id).to eq(package.id)
+      expect(old.reload.attributes).to eq(saved)
+      expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+      expect(wire.calls).to be_empty
+    end
+
     it 'allows restoring the exact active access without starting another build' do
       space = Embeddings::EnsureSpace.call(organisation: org)
       org.update_columns(active_embedding_space_id: space.id, ai_package_id: nil, ai_package_tier_key: nil, embedding_access_token: nil)
@@ -125,6 +147,18 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
       expect(org.reload.ai_package_id).to eq(package.id)
       expect(org.active_embedding_space_id).to eq(space.id)
       expect(queued(Embeddings::ReindexOrganisationJob)).to be_empty
+      expect(wire.calls).to be_empty
+    end
+
+    it 'does not assume a missing pointer or disabled access means there are no old vectors' do
+      input = ticket_text('from an earlier configuration')
+      key = Lalabase::Llm::Factory.embedding_space_for(org, space: :configured)
+      create(:content_embedding, organisation: org, embeddable: input, **key)
+      org.update_columns(ai_package_id: nil, ai_package_tier_key: nil, embedding_access_token: nil)
+      other = publish('another')
+      expect(open_choice(other)).to have_css('[data-model-check="cutover"]')
+      confirm(other, **Actors::SelectAiPackage.selection_params(org.reload, package: other))
+      expect(org.reload.ai_package_id).to be_nil
       expect(wire.calls).to be_empty
     end
 
@@ -152,6 +186,16 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
       label = I18n.t("views.organisations.ai_overview.activation.tasks.#{task}")
       expect(page).to have_css('li', text: /#{Regexp.escape(label)}.*vectors\.example\.com/m)
     end
+    expect(wire.calls).to be_empty
+  end
+
+  it 'does not present a skipped count as empty when AI is off' do
+    create(:project_capability, project:, description: 'example text')
+    destination = publish('another')
+    org.update_column(:ai_enabled, false)
+    get confirm_package_organisation_ai_settings_path(org, ai_package_id: destination.id)
+    expect(page).to have_no_css('#model_check_scope')
+    expect(page).to have_no_css('input[name="offer_token"]', visible: :all)
     expect(wire.calls).to be_empty
   end
 

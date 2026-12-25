@@ -53,7 +53,7 @@ module Embeddings
       # A full pass, without credit for any previous vector. For an upper
       # bound use a separate request per input, even when batches are possible.
       def measure(organisation:, target:, restore: nil)
-        sources = Preflight::Sources.new(organisation:, target:, cuts: StreamingCuts.new)
+        sources = Preflight::Sources.new(organisation:, target:, cuts: StreamingCuts.new, require_full_scan: true)
         @requests = Requests.new(target) { |tokens| units(tokens) } if basis
         @records = @tokens = 0
         @incomplete = @oversize = false

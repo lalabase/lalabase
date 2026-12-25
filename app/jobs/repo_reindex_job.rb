@@ -181,6 +181,7 @@ class RepoReindexJob < ApplicationJob
     # count them separately so the run history shows the real delta.
     removed_count = changed.count { |c| c[:status] == 'removed' }
     added_count = 0
+    swapped = false
 
     # ref: after_sha — index the exact pushed commit, not just default-branch
     # HEAD (which can have moved on under rapid pushes). See GitCloner ref: docs.
@@ -214,6 +215,16 @@ class RepoReindexJob < ApplicationJob
         next
       end
 
+      if Embeddings::Installation.bound_standard?(repo.organisation_id)
+        provider = embedding_provider(repo.organisation)
+        swapped = Lalabase::Indexer::SymbolPersistence.replace_standard(index:, symbols: new_symbols, provider:, file_paths: clear_paths, base:) do
+          { **state, last_indexed_at: Time.current }
+        end
+        return full_reindex(repo, trigger) unless swapped
+
+        next
+      end
+
       # Atomic per-repo swap: purge the touched paths' old symbols and insert the
       # freshly extracted ones together, so a mid-flight embed failure rolls back
       # to the previous symbol set instead of leaving a half-updated index.
@@ -229,7 +240,7 @@ class RepoReindexJob < ApplicationJob
       end
     end
 
-    index.update!(**state, last_indexed_at: Time.current) unless vectors_elsewhere?
+    index.update!(**state, last_indexed_at: Time.current) unless swapped
 
     record_index_run(repo: repo, trigger: trigger, status: 'ready', started_at: started_at,
                      incremental: true, commit_sha: after_sha, files_count: changed.size,

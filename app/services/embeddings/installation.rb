@@ -30,12 +30,28 @@ module Embeddings
 
     # Only an installation that has taken charge of the index has an
     # order to check. Leave the ordinary, unstarted path untouched.
+    def bound_standard?(organisation_id)
+      installed? && Lifecycle::Store.started?(organisation_id)
+    end
+
     def legacy_dispatch?(organisation_id, reader:, rollback:, &)
-      return true unless installed? && Lifecycle::Store.started?(organisation_id)
+      return true unless bound_standard?(organisation_id)
 
       Lifecycle.new(organisation_id:, authority: authority(organisation_id)).legacy_dispatch?(reader:, rollback:, &)
     rescue Lifecycle::Refused
       false
+    end
+
+    # An aborted first build still binds the standard writer. Recheck the
+    # provider outside SQL, then hold the source and access locks through the
+    # local write. A delivery check must never nest inside that transaction.
+    def store_standard(organisation, provider, &write)
+      return ContentEmbedding.transaction { yield -> { provider.verify_embedding_access! } } unless bound_standard?(organisation.id)
+
+      provider.verify_indexing_access!(organisation)
+      Lifecycle.new(organisation_id: organisation.id, authority: authority(organisation.id)).store_standard(&write)
+    rescue Lifecycle::Refused
+      raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed), cause: nil
     end
 
     def review(organisation)

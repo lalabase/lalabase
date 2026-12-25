@@ -29,8 +29,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   The first build through a system access needs an explicit operator budget.
   Customers see the estimate and limit in credits before approving a model
   change. Confirmation alone starts no work. Cancelling the first build keeps
-  the original account binding. Local full text remains available when sending
-  is suspended. The package list, model review and index status start with
+  the original account binding and allows ordinary edits through that access.
+  Clearing a package cannot transfer the index to a different account.
+  Activation requires a full symbol count for the current repository revision.
+  When AI is off, the review leaves unmeasured totals unknown.
+  Local full text remains available when sending is suspended. The package list, model review and index status start with
   a summary. Customers can expand the technical details without changing
   the offer or starting a build. Once enabled, package selection cannot
   start a standard rebuild before the first migration. Changes to the

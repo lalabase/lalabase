@@ -948,7 +948,12 @@ Directory overview (selection):
   Until the first start the standard index serves. The first build can retain its reader
   only with the same attested access. The first approval pins the package serving that
   index. After an abort the original account and deployment still have to match, even
-  after rotation. A later approval keeps the active generation reading and writing until start. A started order alone names the new writer. A withdrawal takes
+  after rotation. Ordinary edits use `Installation.store_standard` to check
+  the provider before the local transaction and recheck the binding inside
+  the source lock. Deselecting a package preserves the active space. Existing
+  vectors without a known space prevent a new initial selection.
+  A later approval keeps the active generation reading and writing until start.
+  A started order alone names the new writer. A withdrawal takes
   effect even during a pause. A return needs a fresh order and a full comparison.
   The journal distinguishes automatic worker actions from decisions by
   the approver and commands by the operator. If the last paid input
@@ -1017,7 +1022,10 @@ Directory overview (selection):
     while the build passes stay a gap that stops the handover until the build is run again.
   * ⚠️ **A repository last read as a difference cannot prove its number of symbols**
     (`symbol_count_unverified`, a rule of Preflight), so `ready` and `complete` refuse until it
-    is read in full. Short of connecting it again nothing lets anybody ask for that yet.
+    is read in full. Verified operations require a full count for the exact revision,
+    recorded at or after the last index update. A missing run or an advance to
+    another revision with no changed files can also require a new full scan.
+    No scan starts automatically to repair a missing count.
   * ⚠️ **Time under the exclusive lock**: every change of the organisation waits for the second
     look of `ready` and `complete`, which grows with the stock (about a second for 10,000
     fragments), and for each commit of a build. Both cut only texts that are new to them

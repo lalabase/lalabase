@@ -509,10 +509,10 @@ class EmbeddingProcessingService
 
         # A privacy change during the request may have removed the fragment.
         # Meter the completed call, discard its result and stop the batch.
-        written = ContentEmbedding.transaction do
+        written = Embeddings::Installation.store_standard(record.organisation, embed_provider) do |verify|
           next false unless transfer_allowed?(fragment, lock: true)
 
-          embed_provider.verify_embedding_access!
+          verify.call
           attach_embedding(fragment, embedding)
           true
         end

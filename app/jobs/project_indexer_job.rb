@@ -85,7 +85,15 @@ class ProjectIndexerJob < ApplicationJob
     state = { status: 'ready', layer_4_status: 'ready', layer_3_status: 'ready',
               layer_1_status: 'ready', last_indexed_at: Time.current,
               last_indexed_commit: cloner.cloned_commit }
-    vectors_elsewhere? ? Lalabase::Indexer::SymbolPersistence.swap(index:, symbols: @symbols, standing:) { state } : index.update!(state)
+    if @standard_writer
+      saved = Lalabase::Indexer::SymbolPersistence.replace_standard(index:, symbols: @symbols, provider: @standard_writer,
+                                                                    base: index.last_indexed_commit) { state }
+      return false unless saved
+    elsif vectors_elsewhere?
+      Lalabase::Indexer::SymbolPersistence.swap(index:, symbols: @symbols, standing:) { state }
+    else
+      index.update!(state)
+    end
     # Make it visible if the HEAD commit could NOT be captured (rev-parse
     # failed → nil): the index is 'ready', but the next push degrades again to a
     # full reindex for lack of a baseline. Silently this would be hard to
@@ -226,7 +234,13 @@ class ProjectIndexerJob < ApplicationJob
     return false unless check_access.call
 
     index.update!(layer_1_files_total: total, layer_1_files_done: 0)
+    @standard_writer = nil
     return read_layer_1(index, walker) if vectors_elsewhere?
+
+    if Embeddings::Installation.bound_standard?(repo.organisation_id)
+      @standard_writer = embedding_provider(repo.organisation)
+      return read_layer_1(index, walker)
+    end
 
     embed_provider = embedding_provider(repo.organisation)
 

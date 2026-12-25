@@ -76,10 +76,16 @@ module Actors
       return unless ::Embeddings::Installation.installed?
       return :cutover if Factory.embedding_destination_key(organisation, package: :current)
       return :cutover if organisation.active_embedding_space_id && !Factory.restores_active_access?(organisation, package:)
+      return :cutover if !organisation.active_embedding_space_id && legacy_vectors?(organisation)
       return :cutover unless Factory.embedding_destination_key(organisation, package:)
 
       :initial
     end
+
+    def self.legacy_vectors?(organisation)
+      ActsAsTenant.with_tenant(organisation) { ContentEmbedding.exists?(organisation_id: organisation.id) }
+    end
+    private_class_method :legacy_vectors?
 
     # Older vectors may exist without a corresponding space. Their triple
     # cannot distinguish two deployments of the same model.
@@ -180,7 +186,7 @@ module Actors
       return if mode == :initial
 
       destination = Factory.embedding_destination_key(@organisation, package:)
-      return unless destination
+      return retain_search_access if destination.nil?
 
       if moving
         reject!(:conflicting_deployment) if self.class.conflicting_deployment?(@organisation, package:)
@@ -193,6 +199,16 @@ module Actors
         @transition = Factory.embedding_transition_parameters(@organisation, package:)
         @transition['embedding_switch_continued'] = true
       end
+    end
+
+    # Deselecting a package can leave no configured destination. Keep the
+    # last active space so its vectors cannot be claimed by another account
+    # through a subsequent first selection. This does not start a build.
+    def retain_search_access
+      return unless ::Embeddings::Installation.installed? && @organisation.ai_enabled? && !@organisation.active_embedding_space_id
+      return unless Factory.embedding_destination_key(@organisation, package: :current)
+
+      @organisation.active_embedding_space = ::Embeddings::EnsureSpace.call(organisation: @organisation)
     end
 
     def confirm_selection!(package, tier_key)

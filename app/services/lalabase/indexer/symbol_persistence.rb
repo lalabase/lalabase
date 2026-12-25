@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'tempfile'
+
 module Lalabase
   module Indexer
     # Embeds a batch of extracted symbol hashes and inserts them as CodeSymbol
@@ -30,6 +32,11 @@ module Lalabase
       def persist(repo:, embed_provider:, symbols:)
         return 0 if symbols.empty?
 
+        embeddings = embed(repo, embed_provider, symbols)
+        insert(repo, embed_provider, symbols, embeddings)
+      end
+
+      def embed(repo, embed_provider, symbols)
         embed_provider.verify_indexing_access!(repo.organisation)
         embeddings = embed_provider.embed_batch(texts: symbols.map { |s| s[:signature] })
         # One embedding per symbol is the contract. If the provider returns fewer
@@ -38,6 +45,11 @@ module Lalabase
         # the job's rescue marks the index `failed` (and can retry) instead.
         raise EmbeddingCountMismatch, "#{symbols.size} symbols, #{embeddings.size} embeddings" if embeddings.size != symbols.size
 
+        embeddings
+      end
+      private_class_method :embed
+
+      def insert(repo, embed_provider, symbols, embeddings)
         # Provenance stamped once for the whole batch: the full triple on the sidecar
         # rows (embedding v2 PR 2). The CodeSymbol rows carry no provenance since
         # PR 7 — the sidecar row IS the vector-space statement.
@@ -76,6 +88,58 @@ module Lalabase
           end
         end
         rows.size
+      end
+      private_class_method :insert
+
+      def verify_code_indexing!(repo)
+        owner = Organisation.uncached { Organisation.find_by(id: repo.organisation_id) }
+        return if owner&.code_indexing?
+
+        raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed)
+      end
+      private_class_method :verify_code_indexing!
+
+      # A cancelled first build still protects the original writer. Its final
+      # permission check must commit before HTTP. Keep the previous index until
+      # every batch is back, with only one batch of vectors in memory. The
+      # anonymous file holds numbers alone and closes on any exit.
+      def replace_standard(index:, symbols:, provider:, base:, file_paths: nil)
+        repo = index.project_repository
+        size = ProjectIndexerJob::LAYER_1_BATCH_SIZE
+        dims = provider.expected_embedding_dims
+        Tempfile.create(anonymous: true) do |buffer|
+          buffer.binmode
+          symbols.each_slice(size) do |batch|
+            verify_code_indexing!(repo)
+            embed(repo, provider, batch).each do |vector|
+              raise EmbeddingCountMismatch unless vector.size == dims
+
+              buffer.write(vector.pack('G*'))
+            end
+          end
+          buffer.rewind
+          Embeddings::Installation.store_standard(repo.organisation, provider) do |verify|
+            index.lock!
+            next false unless index.last_indexed_commit == base
+
+            verify.call
+            verify_code_indexing!(repo)
+            scope = CodeSymbol.where(project_repository_id: repo.id)
+            scope = scope.where(file_path: file_paths) if file_paths
+            ContentEmbedding.purge_for(embeddable_type: 'CodeSymbol', embeddable_ids: scope.select(:id))
+            scope.delete_all
+            symbols.each_slice(size) do |batch|
+              embeddings = batch.map do
+                vector = buffer.read(dims * 8)&.unpack('G*')
+                raise EmbeddingCountMismatch unless vector&.size == dims
+
+                vector
+              end
+              insert(repo, provider, batch, embeddings)
+            end
+            index.update!(yield)
+          end
+        end
       end
 
       # The rows alone, in one transaction with the state of the index that vouches

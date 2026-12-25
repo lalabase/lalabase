@@ -267,6 +267,53 @@ RSpec.describe Embeddings::Lifecycle, 'local maintenance', :ci_guard, :chat_wire
     expect(events.to_json).not_to include(credential.access_token, 'price_basis')
   end
 
+  context 'with a repository inventory' do
+    let(:repo) { create(:project_repository, project:) }
+    let(:index) { ProjectIndex.find_by!(project_repository: repo) }
+
+    def scan(commit)
+      create(:project_index_run, project_repository: repo, status: 'ready', incremental: false, commit_sha: commit, files_count: 1, symbols_added: 1)
+    end
+
+    before do
+      permit
+      indexed_symbol(repo:)
+      index.update!(layer_1_files_total: 1, layer_1_files_done: 1, last_indexed_at: Time.current)
+      scan('a' * 40)
+    end
+
+    it 'does not approve a repository without a current full scan, even at the same commit' do
+      index.update!(last_indexed_at: Time.current)
+      expect_refusal(:unverified) { approve_plan }
+      ProjectIndexRun.where(project_repository: repo).delete_all
+      expect_refusal(:unverified) { approve_plan }
+      expect(live.resolve.order).to be_nil
+      expect(wire.calls).to be_empty
+    end
+
+    %i[ready complete].each do |action|
+      it "requires a matching full scan at #{action} even if the last delta was never logged" do
+        transition(:start, approve_plan)
+        perform_build
+        order = live.resolve.order
+        order = transition(:ready, order) if action == :complete
+        next_operation
+        Lalabase::Indexer::SymbolPersistence.swap(index:, file_paths: ['README.md'], base: 'a' * 40) do
+          { status: 'ready', layer_1_status: 'ready', last_indexed_commit: 'b' * 40, last_indexed_at: Time.current }
+        end
+        expect(index.reload.last_indexed_commit).to eq('b' * 40)
+        expect_refusal(:unverified) { transition(action, order) }
+        expect(live.resolve.order).to eq(order)
+        create(:project_index_run, project_repository: repo, status: 'ready', trigger: 'push', incremental: true,
+                                   commit_sha: 'b' * 40, files_count: 1, symbols_added: 0)
+        expect_refusal(:unverified) { transition(action, order) }
+        scan('b' * 40)
+        expect(transition(action, order).state).to eq(action == :ready ? 'ready' : 'completed')
+        expect(wire.calls.size).to eq(1)
+      end
+    end
+  end
+
   def console_task(name, data, expected, *args)
     next_operation
     task = Rake::Task["embeddings:operations:#{name}"]

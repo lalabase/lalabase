@@ -155,6 +155,12 @@ module Lalabase
         chat_name = chat_provider_name(organisation)
         reader = search_access(organisation)
         label = chat_recipient(reader.provider_name, reader.credential, reader.api_base).label if reader
+        if (routes = ::Embeddings::Installation.recipients(organisation)) && !::Embeddings::Installation.legacy_reader?(organisation.id)
+          search = routes[:search]
+          return Disclosure.new(chat_provider_name: chat_name, embedding_provider_name: search&.dig(:provider),
+                                chat_provider_label: chat_recipient_label(organisation), embedding_provider_label: search&.dig(:label),
+                                package:, search_on_package_lane: package && search&.dig(:package_id) == package.id)
+        end
         Disclosure.new(
           chat_provider_name: chat_name, embedding_provider_name: reader&.provider_name,
           chat_provider_label: chat_recipient_label(organisation), embedding_provider_label: label,
@@ -361,11 +367,12 @@ module Lalabase
       # Name the routes before opt-in without sending anything. Helper tasks may
       # have a separate tier. During a switch the live index still serves search.
       def activation_recipients(organisation)
+        routes = ::Embeddings::Installation.recipients(organisation)
         {
           chat: activation_chat_label(organisation, utility: false),
           utility: activation_chat_label(organisation, utility: true),
-          search: activation_embedding_label(organisation, :active),
-          indexing: activation_embedding_label(organisation, :configured),
+          search: activation_embedding_label(organisation, :active, routes),
+          indexing: activation_embedding_label(organisation, :configured, routes),
           dictation: activation_speech_label(organisation)
         }.compact
       end
@@ -376,7 +383,8 @@ module Lalabase
         return true if chat_provider_name(organisation) || chat_provider_name(organisation, utility: true)
         return true if activation_speech_label(organisation)
 
-        activation_embedding_label(organisation, :configured).present?
+        routes = ::Embeddings::Installation.recipients(organisation)
+        activation_embedding_label(organisation, :configured, routes).present? || routes&.dig(:search, :label).present?
       end
 
       # Return only locations known for the actual recipients. Do not infer
@@ -390,7 +398,12 @@ module Lalabase
         keys[:dictation] = speech_access(organisation).credential
         keys[:search] = search_access(organisation)&.credential
         regions = keys.transform_values { |credential| processing_region(credential) }
-        regions.merge(indexing: embedding_region(organisation, package: :current)).compact
+        regions[:indexing] = embedding_region(organisation, package: :current)
+        if (routes = ::Embeddings::Installation.recipients(organisation))
+          regions[:search] = routes.dig(:search, :region) unless ::Embeddings::Installation.legacy_reader?(organisation.id)
+          regions[:indexing] = routes.dig(:indexing, :region)
+        end
+        regions.compact
       end
 
       def embedding_region(organisation, package:)
@@ -418,7 +431,12 @@ module Lalabase
       end
       private_class_method :activation_chat_label
 
-      def activation_embedding_label(organisation, space)
+      def activation_embedding_label(organisation, space, routes)
+        if routes
+          return routes.dig(:indexing, :label) if space == :configured
+          return routes.dig(:search, :label) unless ::Embeddings::Installation.legacy_reader?(organisation.id)
+        end
+
         access = embedding_descriptor(organisation, space)
         activation_label(access.provider_name, access.credential, access.api_base)
       rescue MissingCredentialError, ActiveRecord::Encryption::Errors::Decryption
@@ -530,6 +548,8 @@ module Lalabase
       def search_space_for(organisation, vector:)
         ::Organisation.uncached do
           org = current_embedding_organisation(organisation)
+          raise MissingCredentialError.new(reason: :access_changed) unless ::Embeddings::Installation.legacy_reader?(org.id)
+
           access = embedding_descriptor(org, :active)
           raise MissingCredentialError.new(reason: :access_changed) if vector.is_a?(::Lalabase::QueryEmbedding::Vector) && vector.source_key != embedding_source_key(org, access)
 
@@ -550,13 +570,29 @@ module Lalabase
       def embedding_switch?(organisation, package:)
         return false unless organisation
 
-        destination = embedding_identity_for(organisation, package: package)
+        destination = selection_destination(organisation, package)
         previous = begin
-          current_embedding_identity(organisation)
+          selection_destination(organisation, :current)
         rescue MissingCredentialError
           nil
         end
         destination != previous
+      rescue MissingCredentialError => e
+        e.reason == :conflict && ::Embeddings::Installation.installed?
+      end
+
+      # Before the first order, two accounts on the same host may still
+      # have the same legacy triple. The package must not silently swap them.
+      def selection_destination(organisation, package)
+        return embedding_identity_for(organisation, package:) unless ::Embeddings::Installation.installed?
+
+        configured_descriptor(organisation, package).destination
+      end
+      private_class_method :selection_destination
+
+      def restores_active_access?(organisation, package:)
+        row = active_space_row(organisation)
+        row && !row.retired_at && descriptor_from_space(row).destination == configured_descriptor(organisation, package).destination
       rescue MissingCredentialError
         false
       end
@@ -782,6 +818,28 @@ module Lalabase
 
       # Internal generation selection deliberately ignores the legacy pointer,
       # held triples and adapter defaults. Never return the live descriptor.
+      # A cutover can retain the legacy reader only while the same
+      # deployment and account still serve the agreed package.
+      def legacy_target(organisation, package:, authority:)
+        access = embedding_descriptor(organisation, :active)
+        ::Embeddings::Lifecycle::Target.from_access(organisation, package, access, authority)
+      rescue MissingCredentialError
+        nil
+      end
+
+      # The native standard reader can use a different model from the
+      # package. Report what is actually stamped on its vectors. Keep the
+      # public description separate from the grant checked by legacy_target.
+      def standard_reader_description(organisation, authority:)
+        access = embedding_descriptor(organisation, :active).dup
+        access.model = access.triple.fetch(:embedding_model)
+        reader = ::Embeddings::Lifecycle::Target.from_access(organisation, organisation.ai_package, access, authority)
+        recipient = [activation_label(access.provider_name, access.credential, access.api_base), processing_region(access.credential)]
+        [reader, recipient]
+      rescue MissingCredentialError
+        nil
+      end
+
       def generation_target(organisation, package:, authority:, retained: nil)
         access = generation_descriptor(organisation, package, retained:)
         ::Embeddings::Lifecycle::Target.from_access(organisation, package, access, authority)
@@ -837,8 +895,10 @@ module Lalabase
           # The session check may block. Do not retain a snapshot from
           # before it for either the recipient or the text being sent.
           session_check&.call
-          guard.call(&last_check)
-          lifecycle.dispatch!(route, Array(input).size)
+          guard.call do |current|
+            last_check&.call(current)
+            lifecycle.dispatch!(route, Array(input).size)
+          end
           dispatched&.call
           sent = true
         end
@@ -1030,6 +1090,8 @@ module Lalabase
                                       api_key: row.access_token, api_base: row.api_base, organization_id: row.organization_id)
         else
           credential = space_credential(row)
+          raise MissingCredentialError.new(reason: :conflict) unless ::Embeddings::Installation.retained_access?(row)
+
           if (row.api_base.present? && row.api_base != credential.effective_api_base) ||
              (row.organization_id.present? && row.organization_id != credential.organization_id)
             raise MissingCredentialError.new(reason: :conflict)
@@ -1083,6 +1145,13 @@ module Lalabase
       def current_embedding_access(organisation, space, row_id:, rollback:)
         ::Organisation.uncached do
           org = current_embedding_organisation(organisation)
+          allowed = if space == :active && !rollback
+                      ::Embeddings::Installation.legacy_reader?(org.id)
+                    else
+                      ::Embeddings::Installation.legacy_writer?(org.id, rollback:)
+                    end
+          raise MissingCredentialError.new(reason: :access_changed) unless allowed
+
           if rollback
             configured_descriptor(org)
             descriptor = descriptor_from_space(held_space(org, row_id))
@@ -1110,9 +1179,16 @@ module Lalabase
         options = { row_id: row_id, rollback: rollback }
         org, access = current_embedding_access(organisation, space, **options)
         original = [org.ai_package_id, org.active_embedding_space_id, access.key]
-        guard = lambda do
+        guard = lambda do |&source|
           current, latest = current_embedding_access(org, space, **options)
           raise MissingCredentialError.new(reason: :access_changed) unless original == [current.ai_package_id, current.active_embedding_space_id, latest.key]
+
+          allowed = ::Embeddings::Installation.legacy_dispatch?(org.id, reader: space == :active, rollback:) do |locked|
+            ensure_ai_enabled!(locked)
+            original == [locked.ai_package_id, locked.active_embedding_space_id, embedding_descriptor(locked, space).key] &&
+              (!source || source.call(locked))
+          end
+          raise MissingCredentialError.new(reason: :access_changed) unless allowed
         end
         build_provider(access, org, guard, rollback ? :rollback : space, model: access.triple.fetch(:embedding_model))
       end

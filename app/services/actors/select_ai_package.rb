@@ -47,7 +47,9 @@ module Actors
         facts << organisation.ai_package&.cache_key_with_version
         facts << Factory.embedding_source_key(organisation)
         facts << Factory.embedding_destination_key(organisation, package:)
-        facts << Factory.embedding_switch?(organisation, package:)
+        moving = Factory.embedding_switch?(organisation, package:)
+        facts << moving
+        facts << :initial if moving && !review_context && before_cutover(organisation, package:) == :initial
         facts << [package&.embedding_credential_id, package&.embedding_model, package&.embedding_dims]
       end
 
@@ -65,6 +67,25 @@ module Actors
       end
     end
     private_class_method :selection_terms
+
+    # Before the first order a package still supplies the live index.
+    # A configured installation must never start a second, standard build.
+    # An organisation with no previous search can still choose its first
+    # package. Filling its index is a separate operator decision.
+    def self.before_cutover(organisation, package:)
+      return unless ::Embeddings::Installation.installed?
+      return :cutover if Factory.embedding_destination_key(organisation, package: :current)
+      return :cutover if organisation.active_embedding_space_id && !Factory.restores_active_access?(organisation, package:)
+      return :cutover if !organisation.active_embedding_space_id && legacy_vectors?(organisation)
+      return :cutover unless Factory.embedding_destination_key(organisation, package:)
+
+      :initial
+    end
+
+    def self.legacy_vectors?(organisation)
+      ActsAsTenant.with_tenant(organisation) { ContentEmbedding.exists?(organisation_id: organisation.id) }
+    end
+    private_class_method :legacy_vectors?
 
     # Older vectors may exist without a corresponding space. Their triple
     # cannot distinguish two deployments of the same model.
@@ -108,12 +129,13 @@ module Actors
       # A stale tab can describe a mere tier change while another administrator
       # has since selected an entirely different package. Check after reloading.
       @organisation.lock!
+      @review ||= ::Embeddings::Installation.review(@organisation)
       previous_package, package = selection_packages
       tier_key = resolve_tier_key(package)
       @organisation.association(:ai_package).target = previous_package
       previous_tier_key = @organisation.ai_package_tier_key
       confirm_selection!(package, tier_key)
-      plan_search_change(previous_package, package)
+      plan_search_change(previous_package, package) unless @review
       # The protocol is stamped for a rung change too: same columns, same
       # responsibility trail. Who moved this org onto the expensive rung is as
       # much an operating fact as who chose the jurisdiction (§7).
@@ -158,10 +180,15 @@ module Actors
     def plan_search_change(previous, package)
       return if previous&.id == package&.id
 
-      destination = Factory.embedding_destination_key(@organisation, package:)
-      return unless destination
+      moving = Factory.embedding_switch?(@organisation, package:)
+      mode = self.class.before_cutover(@organisation, package:) if moving
+      reject!(:stale_selection) if mode == :cutover
+      return if mode == :initial
 
-      if Factory.embedding_switch?(@organisation, package:)
+      destination = Factory.embedding_destination_key(@organisation, package:)
+      return retain_search_access if destination.nil?
+
+      if moving
         reject!(:conflicting_deployment) if self.class.conflicting_deployment?(@organisation, package:)
 
         @destination_key = destination
@@ -172,6 +199,20 @@ module Actors
         @transition = Factory.embedding_transition_parameters(@organisation, package:)
         @transition['embedding_switch_continued'] = true
       end
+    end
+
+    # Deselecting a package can leave no configured destination. Keep the
+    # last active space so its vectors cannot be claimed by another account
+    # through a subsequent first selection. This does not start a build.
+    def retain_search_access
+      return unless ::Embeddings::Installation.installed?
+
+      unless @organisation.active_embedding_space_id
+        return unless @organisation.ai_enabled? && Factory.embedding_destination_key(@organisation, package: :current)
+
+        @organisation.active_embedding_space = ::Embeddings::EnsureSpace.call(organisation: @organisation)
+      end
+      ::Embeddings::Installation.retain_standard(@organisation.active_embedding_space)
     end
 
     def confirm_selection!(package, tier_key)
@@ -308,6 +349,12 @@ module Actors
       reject!(:package_not_found) if requested.present? && target.nil?
 
       catalogue = AiPackage.where(id: [current, target].compact)
+      if !@review && current != target && ::Embeddings::Installation.installed?
+        # Keep the reviewed credential version stable through the audit
+        # and the binding of the former space, including on re-selection.
+        ids = catalogue.order(:id).lock('FOR SHARE').pluck(:embedding_credential_id)
+        AiCredential.where(id: ids.compact).order(:id).lock('FOR SHARE').load
+      end
       catalogue = if @review || current == target
                     catalogue.includes(:embedding_credential, tiers: :chat_credential)
                   else

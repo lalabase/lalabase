@@ -519,10 +519,14 @@ inferred from the directory layout — this map groups them:
   token that no longer passes its own validation still authenticates; `track_logout` accepts `logout_type:`),
   `content_embedding` (sidecar vector per record per space), `embedding_space` (a vector space
   HELD by the org: triplet + encrypted credential snapshot; `organisations.active_embedding_space_id`
-  determines which one serves search). ⚠️ A model something searchable is made from or hangs on
-  includes `concerns/embedding_source.rb` (or `embedding_source_part.rb` for a text or file kept
-  in a table of its own) and stands in `Embeddings::SourceChanges::Tree`; both do nothing unless
-  trusted code takes part, see the map of `app/services`,
+  names the standard reader until generation activation). ⚠️ A model something searchable is made from or hangs on
+  includes `concerns/embedding_source.rb` and stands in `Embeddings::SourceChanges::Tree`.
+  For a text or file kept in a table of its own, `embedding_source_part.rb` covers the
+  rich text or link, `embedding_source_blob.rb` the extraction evidence shared by all
+  owners of an upload. Once installed,
+  generation writers use those hooks for withdrawals and the tenant barrier. For a direct
+  Action Text change on a managed Post or Note, the same transaction updates the plain
+  text and word count without resolving unchecked attachments. See `app/services`,
   `price_list` + `price_tier` (ONE published price version + its seat tiers: the time window
   belongs to the list, tiering to the tiers), `account_discount` (percentage discount per account,
   granted exclusively in the admin area; exactly ONE active, and an active one can only be

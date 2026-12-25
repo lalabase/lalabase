@@ -879,8 +879,9 @@ Directory overview (selection):
   the metric per record type, the required INNER JOIN (M1) and the 4a index predicates — NEVER build new
   vector searches alongside it. The rest: GC/reindex operations helpers.
   Every reader takes a `search_index:` (`embed`, `nearest`, `vectors`, `covers?`), by default
-  `Embeddings::StandardIndex`, which is this seam. No row, parameter, setting or environment
-  variable selects another one, and a reader that calls the seam itself cannot be handed one.
+  `Embeddings::StandardIndex`. It asks `Embeddings::Installation` for the authorised reader.
+  A generation query stays with its issuer for every later lookup. A copy, a foreign query
+  or a stale activation cannot reach another index.
   **Local inventory** — `LOCALE=en bin/rails "embeddings:preflight[11111111-1111-4111-8111-111111111111]"`
   takes one organisation UUID. The example uses a synthetic ID. Exit 0 means the JSON report
   completed, 64 means an invalid invocation or missing organisation, 1 means the check failed.
@@ -933,8 +934,32 @@ Directory overview (selection):
   The installation lock precedes the source barrier on operator approval. `Budget` counts
   each full limit until cancellation, then the amount reserved. `Settlement` books the
   actual usage, with the vectors when usable. PostgreSQL keeps reservations monotone.
-  Only explicit reconciliation can release an unanswered request. `Release` is closed.
-  Approval, queue delivery and activation are separate operations.
+  Only explicit reconciliation can release an unanswered request.
+  **Installation** — `Lifecycle::Release` defaults to closed. A release must have a
+  full lower-case commit in `REVISION`, a matching `LALABASE_EMBEDDING_RELEASE` and
+  `LALABASE_EMBEDDING_WRITERS=session:<commit>`. The latter confirms session affinity,
+  every writer and the retirement of older processes, including disconnected workers.
+  A new connection announces the pinned release via `application_name`. A visible version
+  mismatch, an unmarked connection, missing source hooks or demo mode blocks the operation.
+  This check cannot see offline processes. Never deploy an older writer after approval.
+  The installation marker survives configuration loss and keeps activated organisations
+  away from the former index. The switch is installation-wide. Each approval, start and
+  activation covers one organisation. No automatic start or return.
+  Until the first start the standard index serves. The first build can retain its reader
+  only with the same attested access. The first approval pins the package serving that
+  index. After an abort the original account and deployment still have to match, even
+  after rotation. Ordinary edits use `Installation.store_standard` to check
+  the provider before the local transaction and recheck the binding inside
+  the source lock. Deselecting a package preserves the active space.
+  `Attestation.retain` remembers the system credential version. Attest
+  that version before rotation. Reuse requires the same account and
+  deployment even if the credential id has stayed the same.
+  Existing vectors without a known space prevent a new initial selection.
+  The first review names the effective standard reader separately from
+  the approved generation, including when a native model differs.
+  A later approval keeps the active generation reading and writing until start.
+  A started order alone names the new writer. A withdrawal takes
+  effect even during a pause. A return needs a fresh order and a full comparison.
   The journal distinguishes automatic worker actions from decisions by
   the approver and commands by the operator. If the last paid input
   exhausted both quota and the order, a new month does not restart the
@@ -943,44 +968,98 @@ Directory overview (selection):
   * **The review in the AI settings**: `Lifecycle::Review` (built with an organisation and an
     authority) answers the access page and `confirm_package` in plain values and words. It gets
     there through one seam, `AiSettingsController#embedding_review`, a private method that
-    answers nil: no parameter, setting or row opens it, and without a review both pages and
-    `select_package` are the standard way. `#overview` counts nothing (the page has many cards),
+    calls `Installation.review` from the first approval onwards. Before approval
+    `Actors::SelectAiPackage.before_cutover` protects the working index on an enabled
+    installation. It permits a first access or restoring the same active destination
+    without scheduling a rebuild. The standard path remains unchanged on installations
+    that never opted in. `#overview` counts nothing (the page has many cards),
     `#check` measures the one target that was asked about and never writes, `#decide` approves
     the offer that was shown and nothing else. nil from `#decide` hands the choice to
-    `Actors::SelectAiPackage`, only for a tier of the package in force or a package that moves
-    the search neither here nor in the standard index. For a package change the actor checks
+    `Actors::SelectAiPackage`, only for a tier of the package in force or a package that
+    leaves the active search in place. The actor skips the standard switch on that path. For a package change the actor checks
     the active generation, both packages' terms and the ordinary selection token again
     under the organisation lock. A tier change keeps the ordinary token. The offer travels encrypted for one person and
-    organisation, because its seal can be read and names an account. Texts:
+    organisation, because its seal can be read and names an account.
+    `Store#check_consent!` compares the approved disclosure of both packages with the
+    current one at start, before sending and through activation. Only the comparison
+    digest is saved alongside a customer order. Texts:
     `views.organisations.ai_overview.model_change`, one line per word of the review
     (`spec/locales/embedding_model_review_keys_spec.rb`). ⚠️ An estimate is no price: without
     `Authority::Price` there is nothing to confirm. Who gets the texts is read from the access
     they go through (`Factory.generation_recipient`), never from the lookups of the standard
-    index: those refuse a model that `embedding_spaces` holds through another access. The hub
-    (`AiOverviewsController`) does not know the review.
+    index. The hub and admin area show the active and approved models separately. The
+    indexing page uses the actual stock and can retry pending work with a signed receipt
+    for the same person and activation. It never advances an order.
+    Before activation the page names the original reader without inventing
+    a generation count. A withdrawn standard access after cancellation
+    also blocks availability, recipient disclosure and catch-up jobs.
+    With a valid standard access, the manual backlog action remains available
+    before the first start and after cancellation. For an active generation
+    the receipt also names any order awaiting its separate start.
+    The package list, model review and indexing page share the local
+    `_search_details` control. `EmbeddingReviewHelper` only combines matching terms
+    and summarises coverage per model. The same offer and actions serve both views.
+    An account change still names both recipients even when their hosts match.
   * **Reading**: `Lifecycle::SearchIndex` is a `search_index:` for one organisation. A query
     vector belongs to the index that issued it, by identity. Permission, parents, release and
     text are conditions of the statement in front of its limit (`Lifecycle::Readable`, built
     from `ContentTypes`). A second transaction confirms each hit's ID and source hash.
     A later vector lookup must match the text version that produced the hit. No reader falls
     back to the vectors of the standard index, only to the words.
-  * **Changing a source**: `Embeddings::SourceChanges.with(participant)` is the one seam. Inside
-    of it `EmbeddingSource` and `EmbeddingSourcePart` (concerns of the source models, bulk
-    statements included) take the tenant lock in front of every row lock, withdraw the vectors
+  * **Changing a source**: `Embeddings::SourceChanges.current` provides a session per executor.
+    An addressed job uses `SourceChanges.with(participant)`. `EmbeddingSource` and
+    `EmbeddingSourcePart` take the tenant barrier, withdraw vectors
     of all generations in the transaction of the change and tell the participant once after
     the outermost commit. Without a participant they do nothing. `source_changes/tree.rb` says
     what hangs on what. `lock!` and `with_lock` of a source take the tenant lock first by
     themselves. A transaction that locks rows through a relation (`.lock`) calls
-    `SourceChanges.join` in front of it (`BaseActor` does). ⚠️ Not covered: raw SQL
-    (`Demo::Reset`, `Documents::NumberVersions`) and bulk statements on the tables of Action
-    Text and Active Storage, which are answered for one row at a time.
+    `SourceChanges.join` in front of it (`BaseActor` and `Documents::NumberVersions` do).
+    `PartWrites` covers relation changes to rich text and attachments. A reassignment
+    withdraws both owners. Ordinary jobs maintain local full text and honour addressed
+    repository work even when transmission is closed. Only unsent changes can retry.
+    Repository counters and run history, including documentation sync
+    counts, share the same barrier even for callback-free updates. Both
+    final comparisons require the full scan for verified operations.
+    On an enabled installation the full scan commits its own file
+    and symbol counts with the new revision. Both the standard and
+    the generation writer discard a scan overtaken by a push.
+    `EmbeddingSourceBlob` withdraws affected extractions on changes to
+    MIME type, checksum, storage service or key. The file owner's word
+    count joins the barrier too. With the release installed, the local
+    extractor commits a signed digest in the private SystemSetting
+    namespace of `Embeddings::Extraction` when the bytes alone cannot
+    verify the text. The digest covers the tenant, owner, blob, location
+    and result, including a successful empty extraction. A failed
+    extraction has no result. Preflight reads the evidence with the file
+    links. Existing transformed text without evidence needs a separate,
+    authorised local extraction. Estimates and plans require evidence
+    for an empty result even before installation.
+    `Installation.repository_run` keeps a standard repository job on its
+    original path through a concurrent start. A stale initial job only
+    settles a pending index. To request a full scan for a single authorised
+    repository, use `SourceChanges.pass_on(ProjectIndexerJob, repo, trigger: 'manual')`.
+    A delta or an empty comparison cannot supply that evidence.
+    Enabled full scans use the existing `ProjectIndex.index_version`
+    to guard progress, failure and publication against another scan.
+    An empty push to a new revision leaves the manual retry available.
+    Changing a source's organisation joins both barriers. Bulk changes
+    with a computed destination must join it before commit. For upserts
+    that reassign existing sources, identify each record by its primary key.
+    Raw SQL outside the barrier is incompatible with activation.
     ⚠️ The final comparison relies on EVERY writing process taking part.
   * **Writing**: `Writer` (a change), `Build` (an order, one reservation per request), both
     through `Shipment`, which judges an input when it is read, in front of the request and at the
     commit. A shipment is ONE request: one text for Vertex, a batch for everybody else, so a
     reservation, a mark and an outcome always stand for one request. No transaction and no
     tenant lock during HTTP. `Claims` are session advisory locks,
-    so they need a pooler that keeps the session. What came of a request without an answer
+    so they need a pooler that keeps the session. A verified writer
+    can store its already dispatched answer while the build reserves another
+    input. Only the exact response can take this path. Its claim remains
+    held through the last source and destination checks.
+    A paid search or edit on the active generation survives an approval
+    or a cancellation before start. The count of started orders also
+    catches a start and cancellation within a single request.
+    What came of a request without an answer
     is unknown: it is never repeated by itself. It leaves a gap, or a reservation to settle. The
     next run of a repository asks again for every gap of its symbols and of the vision and the
     capabilities of its project, also when it finds no difference (`SymbolPersistence.swap`).
@@ -989,7 +1068,10 @@ Directory overview (selection):
     while the build passes stay a gap that stops the handover until the build is run again.
   * ⚠️ **A repository last read as a difference cannot prove its number of symbols**
     (`symbol_count_unverified`, a rule of Preflight), so `ready` and `complete` refuse until it
-    is read in full. Short of connecting it again nothing lets anybody ask for that yet.
+    is read in full. Verified operations require a full count for the exact revision,
+    recorded at or after the last index update. A missing run or an advance to
+    another revision with no changed files can also require a new full scan.
+    No scan starts automatically to repair a missing count.
   * ⚠️ **Time under the exclusive lock**: every change of the organisation waits for the second
     look of `ready` and `complete`, which grows with the stock (about a second for 10,000
     fragments), and for each commit of a build. Both cut only texts that are new to them
@@ -1001,7 +1083,7 @@ Directory overview (selection):
     standard index, a watcher, a backfill or a task never writes a generation.
   * **Looking and clearing**: `#status` counts the current generation and the approved target
     each by itself. `#discard(generation_id:)` removes the vectors of a cancelled target and
-    refuses whatever serves, was approved or could be returned to. Nothing calls either.
+    refuses whatever serves, was approved or could be returned to. No automatic discard.
   `Census` is the one comparison of sources and vectors: missing inputs, completeness and
   status all count there. Guards: `spec/services/embeddings/lifecycle/` and
   `legacy_generation_isolation_spec.rb`, which keeps the names of this module out of the rest.

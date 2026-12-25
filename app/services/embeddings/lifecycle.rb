@@ -29,7 +29,20 @@ module Embeddings
       end
     end
     Route = Data.define(:organisation_id, :role, :activation_id, :generation_id, :target, :package_id,
-                        :order_id, :attempt, :state, :history_size, :batch_id, :reason)
+                        :order_id, :attempt, :state, :history_size, :started_orders, :batch_id, :reason) do
+      # An approval alone does not change either end of a paid transfer.
+      # Keep the number of started orders in the comparison so even a start
+      # and cancellation entirely within one request invalidate the answer.
+      def same_active_service?(other)
+        # An already paid reader follows the same authorised source when
+        # its separate build pauses or finishes checking the same attempt.
+        return true if role == :reader && with(state: other.state) == other
+
+        return false unless [nil, 'approved'].include?(state) && [nil, 'approved'].include?(other.state)
+
+        with(order_id: other.order_id, attempt: other.attempt, state: other.state, history_size: other.history_size) == other
+      end
+    end
     # What a piece of work was meant for. A return to an earlier generation is
     # another activation, a start over is another attempt.
     Place = Data.define(:activation_id, :generation_id, :order_id, :attempt) do
@@ -108,6 +121,18 @@ module Embeddings
     # What stands and what would answer. Looking changes nothing.
     def status
       snapshot { |store| Status.new(store:).report }
+    end
+
+    # Local disclosure before AI opt-in. Unlike resolve this grants no
+    # access. It only names recipients whose bindings can be proved now.
+    def recipients
+      snapshot do |store|
+        pending = store.pending unless store.pending&.state == 'approved'
+        reader = store.active unless pending && !pending.approval.fetch('keep_source')
+        writer = pending || store.active
+        writer = nil if pending && (pending.state == 'paused' || pending.approval.fetch('scope') == 'activate')
+        { search: reader, indexing: writer }.transform_values { |row| destination(store, row) if row }.compact
+      end
     end
 
     # The receipt, outstanding requests and liabilities must agree even
@@ -210,7 +235,30 @@ module Embeddings
         live = confirm!(store, route, before_send: true)
         store.check_delivery!(live)
         yield store.org, store.package(live.package_id) if block_given?
+        store.check_consent!(store.pending, refresh: true) if final && live.role != :reader && live.generation_id == store.pending&.target_generation_id
         nil
+      end
+    end
+
+    # A provider built before the first activation still holds its own
+    # credentials. Check them under the same locks as the live grant.
+    def legacy_dispatch?(reader:, rollback:)
+      return false if rollback
+
+      snapshot(write: :exclusive) do |store|
+        yield(store.org) && store.legacy_access?(reader:)
+      end
+    end
+
+    # Local persistence only. The caller has already checked the provider
+    # that sent the request. Recheck the original binding under the lock
+    # protecting the source and the organisation, immediately before saving.
+    def store_standard(provider)
+      snapshot(write: :exclusive) do |store|
+        yield lambda {
+          raise Refused, :closed unless store.verified? && store.org.ai_enabled? && store.legacy_access?(reader: false)
+          raise Refused, :source_withdrawn unless provider.embedding_source_allowed?(store.org)
+        }
       end
     end
 
@@ -220,13 +268,14 @@ module Embeddings
 
     # The standard document processor meters a whole run, including any
     # paid prefix on failure. Project indexing has no separate usage row.
-    def writing(type)
+    def writing(type, ids:)
       @document = type == 'Fragment'
+      @subject = owner_of(ids) if @document && @authority.is_a?(Authority::Verified)
       @inputs = @tokens = 0
       yield
     ensure
       record_usage(@provider, @model, Tariff::INDEXING, @tokens, @inputs) if @document && @inputs.positive?
-      @provider = @model = @document = nil
+      @provider = @model = @document = @subject = nil
     end
 
     # Called once per physical response, including paid invalid answers.
@@ -240,7 +289,12 @@ module Embeddings
         record_usage(provider, route.target.model, Tariff::REGISTRY::SEMANTIC_SEARCH, tokens, count)
         # Only the query that paid the last credit can use that answer.
         @paid[route] = true
-      elsif @document
+      elsif route.role == :writer
+        # The exact route object acknowledges only this response. A concurrent
+        # build can reserve other inputs between dispatch and storage.
+        @paid[route] = true
+        return unless @document
+
         @provider ||= provider
         @model ||= route.target.model
         @inputs += count
@@ -253,7 +307,7 @@ module Embeddings
     def finish_request(order, tokens: @authority.tokens)
       snapshot(write: :shared) do |store|
         row = store.settleable(order.id)
-        raise Refused, :wrong_batch unless store.verified? && @authority.worker?(Place.for(order))
+        raise Refused, :wrong_batch unless store.verified? && @authority.owns_reservation?(order)
         raise Refused, :wrong_batch unless row&.inflight_batch && row.inflight_batch == order.inflight_batch
 
         Settlement.new(store:, row:).finish(tokens:, actor_id: row.approved_by_id)
@@ -283,11 +337,31 @@ module Embeddings
 
     private
 
+    def destination(store, row)
+      target = store.generation(row)
+      id = row.approval.fetch('package_id')
+      return unless target == store.target(id, retained: target)
+
+      store.check_model!(id, target)
+      label, region = store.recipient(id, target)
+      { label:, region:, provider: target.provider, package_id: id }
+    rescue Refused
+      nil
+    end
+
+    def owner_of(ids)
+      owners = Fragment.unscoped.where(organisation_id: @organisation_id, id: ids).distinct.limit(2).pluck(:fragmentable_type, :fragmentable_id)
+      return unless owners.one?
+
+      type, id = owners.sole
+      type.constantize.unscoped.find_by(organisation_id: @organisation_id, id:) if SourceChanges::Tree::OWNERS.include?(type)
+    end
+
     def record_usage(provider, model, action, tokens, count)
       org = Organisation.find(@organisation_id)
       ActsAsTenant.with_tenant(org) do
-        usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model:,
-                                                              action:, fragment_count: count)
+        metadata = action == Tariff::INDEXING ? { subject: @subject, fragment_count: count } : { call_type: 'semantic_search' }
+        usage = Lalabase::Llm::UsageTracking.record_embedding(organisation: org, provider:, total_tokens: tokens, model:, action:, **metadata)
         raise Refused, :booking_failed unless usage&.persisted?
       end
     end
@@ -296,8 +370,11 @@ module Embeddings
       raise Refused, :stale unless route.is_a?(Route) && !route.reason && ROLES.include?(route.role)
 
       resolution = Resolution.new(store:)
-      live = resolution.route(route.role, batch: route.batch_id)
+      answered = !before_send && route.role == :writer && @paid.key?(route)
+      live = resolution.route(route.role, batch: route.batch_id, answered:)
       return live if route == live
+      return live if !before_send && @paid.key?(route) && route.same_active_service?(live)
+
       raise Refused, live.reason if route.role == :build && @authority.is_a?(Authority::Verified) && %i[quota budget].include?(live.reason)
 
       if before_send && route.role == :writer

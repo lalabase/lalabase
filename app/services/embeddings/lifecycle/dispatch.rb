@@ -21,16 +21,17 @@ module Embeddings
       def self.call(**) = new(**).call
 
       # sources: type => ids that changed. again: those that only may have a gap.
-      def initialize(organisation_id:, authority:, jobs:, sources:, again: {})
+      def initialize(organisation_id:, authority:, jobs:, sources:, again: {}, place: nil)
         @organisation_id = organisation_id
         @lifecycle = Lifecycle.new(organisation_id:, authority:)
         @jobs = jobs
         @sources = sources
         @again = again
+        @place = place
       end
 
       def call
-        @place = @lifecycle.place
+        @place ||= @lifecycle.place
         @sources = @sources.merge(@again) { |_, changed, same| changed | same } unless @place&.order_id
         ActsAsTenant.with_tenant(Organisation.find(@organisation_id)) do
           @sources.sort.each do |type, ids|

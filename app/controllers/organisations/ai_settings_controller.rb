@@ -279,7 +279,8 @@ module Organisations
       # An absent destination has no migration cost, but does change what
       # search can do. A saved confirmation link must still explain that.
       @target_search_failure = ::Lalabase::Llm::Factory.embedding_failure(@organisation, package: @target_package)
-      unless @target_search_failure || switch_moves_lane?
+      moving = switch_moves_lane?
+      unless @target_search_failure || moving
         return redirect_to(organisation_ai_settings_path(@organisation),
                            notice: t('views.organisations.ai_settings.packages.switch.same_lane'))
       end
@@ -289,6 +290,7 @@ module Organisations
                            alert: t("#{Actors::SelectAiPackage::ERROR_SCOPE}.conflicting_deployment"))
       end
 
+      @before_cutover = Actors::SelectAiPackage.before_cutover(@organisation, package: @target_package) if moving
       load_switch_consequences
     end
 
@@ -303,15 +305,8 @@ module Organisations
 
     private
 
-    # Who reviews and approves a change of the embedding model apart from the
-    # package choice (Embeddings::Lifecycle::Review). Nobody: a package choice is a
-    # choice of the search as well, its page says what follows from it, and
-    # Actors::SelectAiPackage starts it.
-    #
-    # Only trusted code that brings approvals of its own hands one in, by
-    # overriding this method. No parameter, setting or row of the database does.
     def embedding_review
-      nil
+      @embedding_review ||= Embeddings::Installation.review(@organisation)
     end
 
     # GET confirm_package with a review: the page checks the one target that was
@@ -412,6 +407,8 @@ module Organisations
     #
     # A missing search lane must never block activation of a configured chat or dictation access.
     def activation_flash(backfill)
+      return { notice: helpers.embedding_review_text('enabled') } if backfill.is_a?(Hash) && backfill[:managed]
+
       return { alert: t('flash.ai_settings.activated_without_embedding_access') } unless embedding_access_usable?
 
       # `false`, not falsy: a backfill the rescue above swallowed leaves nil here, and
@@ -569,7 +566,7 @@ module Organisations
         @current_package = package if package&.curated?
       end
       compare_claims
-      return if @target_search_failure || !@organisation.ai_enabled?
+      return if @before_cutover || @target_search_failure || !@organisation.ai_enabled?
 
       @estimate = ::Embeddings::SwitchEstimate.call(organisation: @organisation)
       load_quota_consequences

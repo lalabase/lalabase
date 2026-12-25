@@ -1,6 +1,5 @@
-<%# overview: what a review says about the search (AiSettingsController#embedding_review).
-    The access page alone may have one. Without it the search and the indexing are
-    the ones of the standard index, as on every other page. %>
+<%# The access page may supply a review. Before activation the
+    disclosure still names the intended recipients and their regions. %>
 <% overview = local_assigns[:overview] %>
 <% recipients, regions = overview ? ai_recipients_with_review(organisation, overview) : [Lalabase::Llm::Factory.activation_recipients(organisation)] %>
 <% if recipients.any? %>

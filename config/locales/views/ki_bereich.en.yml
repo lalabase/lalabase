@@ -252,6 +252,30 @@ en:
         # the notice below the "Current" line of the access page, and the page that
         # checks one choice. Each word of the review has its line once.
         model_change:
+          summary:
+            recipient: "Both models use %{recipient}."
+            choice: "Choice “%{target}”"
+            as_estimated: "(as estimated)"
+            backlog: "Pending %{pending} · Failed %{failed}"
+            details: "Show all details"
+            terms_unknown: "There is no contractual assurance on training or retention."
+            waiting: "Waiting to start"
+            remaining: "You have %{remaining} left this month."
+            limit_note: "The build stops at the limit. A new price needs a new confirmation."
+            same_terms: "Shared privacy terms"
+            ready: "All checked text is up to date."
+            empty: "There is no text to index yet."
+            partial: "%{matched} of %{expected} ready for search"
+            progress: "%{matched} of %{expected} ready"
+            tiers:
+              one: "One service tier"
+              other: "%{count} service tiers"
+            text_search: "Use full-text search to find missing results."
+          refresh: "This page is out of date. Check the search index again."
+          coverage: "%{matched} of %{expected} text segments in the index match the current content."
+          unverified: "The full inventory cannot be verified yet."
+          catch_up: "Catch up on pending content in the active search index only. This uses the monthly quota and does not start a model change."
+          enabled: "AI features are enabled. This does not start an index build or resume a paused order."
           states:
             setup:
               title: "No confirmed search model is active"
@@ -358,11 +382,13 @@ en:
           check_link: "Check change"
           details_link: "View status"
           card_link: "Check choice"
-          card_notice: "Before you choose, you see whether this changes the search model and what that means for your search."
+          card_notice: "Check what will change for search first."
           check:
             page: "Check search model"
             title: "Check search model"
             intro: "This checks the search model of “%{target}”. The page changes nothing and sends nothing to a provider."
+            before_cutover: "Your current search index stays in place. The operator must finish the initial migration before you can change the search model. Your selection has not changed."
+            first_package: "Choosing this package does not start a search index rebuild or use credits for one."
             compare_heading: "Model used by search"
             today: "Active today"
             candidate: "Checked"
@@ -422,14 +448,14 @@ en:
                 other: "%{number} credits"
             gap_after: "With this choice, new content is no longer prepared for semantic search as long as content may be missing there."
             search_heading: "What this means for search"
-            search_kept: "Search keeps using the current model until activation."
+            search_kept: "Search uses the current model until activation."
             search_given_up: "Semantic search stops when the switch starts. Only full-text search is available until activation."
-            search_during: "From the start of the switch until activation, new content is prepared only for the confirmed index. Full-text search can find it even if semantic search misses it during that time."
+            search_during: "During the build, new content goes only to the confirmed destination. Use full-text search to find it until activation."
             search_after: "After activation, search queries and new content go to %{recipient}."
             ai_disabled: "While the AI features are switched off, no text is sent to a provider, no search index is built and nothing is charged. You can confirm a change once they are switched on. This page does not switch them on."
             decision_heading: "Your decision"
             verdicts:
-              approvable: "With your confirmation you approve the build for exactly this model and this cost limit. It does not start anything yet. Package, service tier and access stay as they are."
+              approvable: "You approve only this search model and its cost limit. The operator starts the build separately. Your package, tier and access stay the same."
               refused: "This change cannot be confirmed at the moment."
               unavailable: "This choice names no usable search model. There is nothing to confirm."
               setup: "This page only confirms changes to a search model that is already in service. The operator takes care of the first setup."

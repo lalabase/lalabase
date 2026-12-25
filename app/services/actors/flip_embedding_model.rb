@@ -105,6 +105,7 @@ module Actors
     end
 
     def authorize_target!(locked)
+      reject!(:unauthorized_target) if ::Embeddings::Installation.managed?(locked.id)
       reject!(:unauthorized_target) unless locked.ai_enabled?
       target = EmbeddingSpace.find_by(id: @target_space.id, organisation_id: locked.id)
       reject!(:unauthorized_target) unless target && target.triple == @target_space.triple &&

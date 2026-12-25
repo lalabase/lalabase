@@ -166,7 +166,7 @@ RSpec.describe 'Existing search entry points', :ci_guard, :chat_wire, :real_tran
 end
 
 RSpec.describe 'Embedding lifecycle integration boundary', :ci_guard do
-  it 'admits only the local operations console outside the lifecycle and its adapter hooks' do
+  it 'admits only the installation boundary and local console beside the adapter hooks' do
     files = Dir.glob('{app,lib,config}/**/*.{rb,rake,erb,yml}', base: Rails.root)
     expect(files).to include('app/jobs/embeddings/switch_watcher_job.rb', 'lib/tasks/embeddings.rake', 'config/routes.rb')
     references = /\bEmbeddings\s*::\s*Lifecycle\b|\bLifecycle\s*(?:\.|::)|\b(?:generation_target|embed_generation)\b/
@@ -176,9 +176,13 @@ RSpec.describe 'Embedding lifecycle integration boundary', :ci_guard do
 
       Rails.root.join(file).each_line.any? { |line| !line.lstrip.start_with?('#') && line.match?(references) }
     end
-    # The local console is the one new caller. It cannot supply a release.
-    expect(callers).to contain_exactly('lib/tasks/embedding_operations.rake')
-    calls = Rails.root.join(callers.sole).read.lines.grep(references)
+    console = 'lib/tasks/embedding_operations.rake'
+    boundary = 'app/services/embeddings/installation.rb'
+    expect(callers).to contain_exactly(console, boundary)
+    installation = Rails.root.join(boundary).read
+    expect(installation).to include('Lifecycle::Authority::Verified.new(organisation_id:)', 'Lifecycle::Release.installed?')
+    expect(installation).not_to match(/\brelease:|\.approve\(|\.execute\(|\.discard\(/)
+    calls = Rails.root.join(console).read.lines.grep(references)
     expect(calls.size).to eq(1)
     expect(calls.sole).to include('Embeddings::Lifecycle::Console.call(')
     expect(calls.sole).not_to include('release:')

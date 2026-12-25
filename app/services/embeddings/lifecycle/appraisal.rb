@@ -32,7 +32,7 @@ module Embeddings
         # One pass over the texts covers both progress and the estimate.
         restoring = ordered && @decision.order_scope != 'full'
         @requests = Tariff::Requests.new(@candidate) { |tokens| Tariff.credits(tokens) } if moves && @store.verified? && !offer
-        measure(package_id, estimated: moves && !restoring) if @org.ai_enabled? && (moves || @decision.order)
+        measure(package_id, estimated: moves && !restoring) if @org.ai_enabled? && (moves || @decision.order) && !(@store.verified? && offer)
         active = @store.active_disclosure
         current = { package_id: @store.active.approval.fetch('package_id'), known: active.recipient != :unknown, recipient: active.recipient } if active
         destination = @store.disclosure(package_id, @candidate)
@@ -85,9 +85,15 @@ module Embeddings
       end
 
       def ordinary_choice(package_id, destination)
+        # Before the first activation the package still owns the live
+        # reader. Only changes of tier can leave its access in place.
+        return if @store.verified? && !@store.active && (@store.pending || @decision.gap)
+
         package = @store.package(package_id)
         return if package && (!package.published? || package.selection_tier_unusable?)
-        return if Lalabase::Llm::Factory.embedding_switch?(@org, package:)
+
+        independent = @store.verified? && @store.active
+        return if !independent && Lalabase::Llm::Factory.embedding_switch?(@org, package:)
 
         # The controller may have loaded a different chat tier before this
         # transaction. Bind the public hint to the choice it describes.
@@ -109,10 +115,31 @@ module Embeddings
       # An order that is under way takes no second one beside it, and the first
       # index of an organisation is not set up from here.
       def offer(**choice)
-        Commands.new(store: @store).preview(**choice, kind: 'selection', scope: 'full', keep_source: true)
+        if @store.verified? && @org.ai_enabled?
+          @estimate = Preflight::Estimate.new(organisation: @org, target: priced(choice.fetch(:package_id)))
+          @missing = 0
+        end
+        Commands.new(store: @store).preview(**choice, kind: 'selection', scope: 'full', keep_source: true) do |batch|
+          compare_active(batch)
+        end
       rescue Refused => e
         @refusal = e.reason
         nil
+      end
+
+      # An approved quote has already visited every input. Count the
+      # matching active vectors in those very batches, without another
+      # pass over the texts. A refused quote uses the full census below.
+      def compare_active(batch)
+        vectors = Vector.of(organisation_id: @org.id, generation_id: @store.active.target_generation_id)
+        batch.group_by(&:type).each do |type, inputs|
+          ready = inputs.select { |input| input.status == :ready }
+          hashes = vectors.where(embeddable_type: type, embeddable_id: ready.map(&:id)).pluck(:embeddable_id, :source_hash).to_h
+          ready.each do |input|
+            @estimate.add(input)
+            @missing += 1 unless hashes[input.id] == input.source_hash
+          end
+        end
       end
 
       # Preflight prices a single legacy run. A generation bills separate
@@ -131,7 +158,8 @@ module Embeddings
 
       def measure(package_id, estimated:)
         @estimate = Preflight::Estimate.new(organisation: @org, target: priced(package_id)) if estimated
-        census = Census.new(org: @org, target: @candidate, generation_ids: [@store.active, @store.pending].compact.map(&:target_generation_id).uniq)
+        ids = [@store.active, @store.pending].compact.map(&:target_generation_id).uniq
+        census = Census.new(org: @org, target: @candidate, cuts: Tariff::StreamingCuts.new, generation_ids: ids, require_full_scan: @store.verified?)
         counted = census.count do |_type, inputs|
           inputs.each do |input|
             @unresolved = true if Census::UNRESOLVED.include?(input.status)

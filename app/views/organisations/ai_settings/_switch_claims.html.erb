@@ -16,9 +16,9 @@
     <% [[t('views.organisations.ai_settings.packages.switch.side_today'), today_name,
          @current_jurisdiction, @current_training, @current_retention, today_unknown],
         [target_label, @target_package_name, @target_jurisdiction, @target_training, @target_retention]].each do |label, name, jurisdiction, training_usage, retention, unknown| %>
-      <div>
+      <div class="min-w-0">
         <p class="text-xs font-bold text-cream-700 uppercase tracking-wide"><%= label %></p>
-        <p class="mt-1 text-sm font-bold text-cream-900">
+        <p class="mt-1 break-words text-sm font-bold text-cream-900">
           <%= name || t('views.organisations.ai_settings.packages.custom.title') %>
         </p>
         <%# Since T7 the same two badges as on the card, in the same order:

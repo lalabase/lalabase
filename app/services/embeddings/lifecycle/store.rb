@@ -52,6 +52,76 @@ module Embeddings
         @restored = {}
       end
 
+      # Never use the thread tenant for routing a change to its owner.
+      def self.managed_ids
+        Transition.unscoped.where(state: %w[building paused ready completed]).select(:organisation_id)
+      end
+
+      # Show a first approval before any writer has moved.
+      def self.tracked?(organisation_id)
+        ApplicationRecord.uncached do
+          Transition.unscoped.where(organisation_id:).where("state <> 'aborted' OR attempt > 0").exists?
+        end
+      end
+
+      def self.managed?(organisation_id)
+        ApplicationRecord.uncached do
+          managed_ids.where(organisation_id:).exists?
+        end
+      end
+
+      def self.started?(organisation_id)
+        ApplicationRecord.uncached { Transition.unscoped.where(organisation_id:).where('attempt > 0').exists? }
+      end
+
+      def self.legacy_reader?(organisation_id)
+        legacy_access?(organisation_id, reader: true)
+      end
+
+      def self.legacy_access?(organisation_id, reader:, rollback: false)
+        ApplicationRecord.uncached do
+          orders = Transition.unscoped.where(organisation_id:).where('attempt > 0')
+          next true unless orders.exists?
+          next false if rollback || orders.exists?(state: 'completed')
+
+          org = Organisation.find_by(id: organisation_id)
+          next false unless org
+
+          ActsAsTenant.with_tenant(org) do
+            store = new(org:, authority: Authority::Verified.new(organisation_id:), write: false)
+            store.legacy_access?(reader:)
+          end
+        end
+      rescue Refused
+        false
+      end
+
+      # A first build binds the existing index to its verified account.
+      # Aborting keeps that obligation, including across later attempts.
+      def legacy_access?(reader:)
+        return false if active
+
+        attempts = history.where('attempt > 0')
+        return true unless attempts.exists?
+        return false if pending && pending.state != 'approved' && !(reader && pending.approval['keep_source'])
+
+        expected = target(selected_package_id)
+        return false unless same_source?(expected)
+
+        original = Generation.where(organisation_id: org.id, id: attempts.select(:target_generation_id))
+        return false if original.where.not(expected.attributes).exists?
+
+        authority.ensure_released!
+        true
+      end
+
+      def same_source?(expected)
+        return false if expected.recipient['account_id'].blank?
+
+        @legacy_target = Lalabase::Llm::Factory.legacy_target(org, package: package(selected_package_id), authority:) unless defined?(@legacy_target)
+        @legacy_target == expected
+      end
+
       def self.pending_receipt(organisation_id)
         org = Organisation.find_by(id: organisation_id)
         ActsAsTenant.with_tenant(org) { Transition.find_by(organisation_id:, state: RUNNING)&.receipt } if org
@@ -249,14 +319,30 @@ module Embeddings
         raise Refused, :invalid_tier unless @tier && [@tier.ai_package_id, @tier.key] == [package_id, key] && !@tier.chat_failure
       end
 
+      # A customer consents to the disclosed comparison, including the
+      # effective terms of all tiers. Keep only a fingerprint for this order.
+      def comparison(package_id, target)
+        { source: active_disclosure.to_h, destination: disclosure(package_id, target).to_h }.as_json
+      end
+
+      def check_consent!(row, refresh: false)
+        return unless verified? && row.kind == 'selection'
+
+        @disclosed = nil if refresh
+        @consent ||= Register.read("consent:#{org.id}:#{row.id}")
+        raise Refused, :stale unless @consent == consent_digest(row.approval.fetch('package_id'), generation(row))
+      end
+
       def create_order(offer)
         subject = offer.subject
         Budget.check!(offer.price.limit_units) if verified? && subject.approver_kind == 'operator'
+        Release.remember! if verified? && authority.installed?
         target_id = subject.restore_generation_id || Generation.create!(organisation_id: org.id, **subject.target.attributes).id
         approval = subject.to_h.slice(:package_id, :scope, :keep_source).merge(offer.price.to_h.except(:limit_units))
         order = history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,
                                 approved_at: Time.current, **subject.to_h.slice(:kind, :approver_kind, :approved_by_id,
                                                                                 :from_activation_id, :restore_activation_id)).receipt
+        Register.write("consent:#{org.id}:#{order.id}", consent_digest(subject.package_id, subject.target)) if verified? && subject.kind == 'selection'
         Budget.track(order) if verified? && subject.approver_kind == 'operator'
         audit(:approve, subject.approved_by_id, nil, order)
         order
@@ -272,11 +358,18 @@ module Embeddings
         Register.record(action:, actor_id:, expected:, actual:, organisation_id: org.id, result: :ok, **details)
       end
 
-      def history_size
-        @history_size ||= history.count
-      end
+      def history_size = order_counts.first
+      def started_orders = order_counts.last
 
       private
+
+      def order_counts
+        @order_counts ||= history.pick(Arel.sql('COUNT(*)'), Arel.sql('COUNT(*) FILTER (WHERE attempt > 0)'))
+      end
+
+      def consent_digest(package_id, target)
+        Digest::SHA256.hexdigest(comparison(package_id, target).to_json)
+      end
 
       def package_with_terms(id)
         catalogue = AiPackage.where(kind: AiPackage::CURATED)

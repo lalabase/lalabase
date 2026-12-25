@@ -15,11 +15,12 @@ module Embeddings
       # a fragment still with its whole owner. What a full pass finds out about
       # the stock as a whole is left to a full pass.
       # cuts: for somebody who looks at the same stock again.
-      def initialize(organisation:, target:, only: nil, cuts: Cuts.new)
+      def initialize(organisation:, target:, only: nil, cuts: Cuts.new, require_full_scan: false)
         @organisation = organisation
         @target = target
         @only = only
         @cuts = cuts
+        @require_full_scan = require_full_scan
       end
 
       def each_batch(&block)
@@ -51,7 +52,7 @@ module Embeddings
       end
 
       def each_project_batch(source)
-        inputs = ProjectSources.new(organisation: @organisation, findings:, symbols: @only && ids('CodeSymbol'))
+        inputs = ProjectSources.new(organisation: @organisation, findings:, symbols: @only && ids('CodeSymbol'), require_full_scan: @require_full_scan)
         named(inputs.relation(source.fetch(:model).constantize)).find_in_batches(batch_size: BATCH_SIZE) do |batch|
           yield batch.map { |row|
             text = row.public_send(source.fetch(:text))
@@ -63,7 +64,9 @@ module Embeddings
       # A missing fragment is an owner finding. Only existing fragments have
       # an identity against which a vector can be checked.
       def each_fragment
-        Owners.new(organisation: @organisation, findings:, cuts: @cuts, only: @only && owners_of(ids('Fragment'))).each do |owner, assignment, status, reason|
+        records = Owners.new(organisation: @organisation, findings:, cuts: @cuts, require_extraction: @require_full_scan,
+                             only: @only && owners_of(ids('Fragment')))
+        records.each do |owner, assignment, status, reason|
           counts = owners.fetch(owner.class.name)
           (counts[status] ||= Hash.new(0))[reason] += 1
           parts = owner.fragments

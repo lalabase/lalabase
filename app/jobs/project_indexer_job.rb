@@ -34,10 +34,12 @@ class ProjectIndexerJob < ApplicationJob
   # default), 'manual' (operator-triggered, future), or 'push' (a webhook with no
   # diffable baseline falls back to a full re-index). Logged in the run history.
   def perform(project_repository, trigger: 'initial')
+    @scan_version = nil
+    return settle_unaddressed(project_repository) if !vectors_elsewhere? && Embeddings::Installation.managed?(project_repository.organisation_id)
     return unless code_indexing?(project_repository) # per-org operator gate (defensive: flag may flip after enqueue)
     return unless ai_enabled_or_settle_index!(project_repository) # GDPR opt-in: settles index as failed instead of deadlocking pending
 
-    ActsAsTenant.with_tenant(project_repository.organisation) do
+    with_repository(project_repository) do
       repo = ProjectRepository.find(project_repository.id)
       index = ensure_index(repo)
       check_access = embedding_access_check(repo, index, trigger:, incremental: false, triggered_by_user_id: triggerer_id(repo, trigger))
@@ -48,6 +50,18 @@ class ProjectIndexerJob < ApplicationJob
   end
 
   private
+
+  # An initial scan queued before the start is now obsolete. Only a
+  # pending index belongs to that request. Leave newer runs untouched.
+  def settle_unaddressed(repo)
+    ActsAsTenant.with_tenant(repo.organisation) do
+      ProjectIndex.transaction do
+        Embeddings::SourceChanges.join(repo.organisation_id)
+        pending = ProjectIndex.lock.find_by(organisation_id: repo.organisation_id, project_repository_id: repo.id, status: 'pending')
+        pending&.update!(status: 'failed', error_message: I18n.t('views.organisations.indexing.errors.index_changed'))
+      end
+    end
+  end
 
   def ensure_index(repo)
     repo.project_index || ProjectIndex.create!(
@@ -61,11 +75,24 @@ class ProjectIndexerJob < ApplicationJob
     repo.reload.project_index
   end
 
+  # The mark can wait behind a previous scan. Only the revision we find
+  # after that wait is the baseline for the files we are about to read.
+  def begin_scan(index)
+    state = { status: 'indexing', layer_4_status: 'indexing', layer_3_status: 'indexing', layer_1_status: 'indexing', error_message: nil }
+    return index.update!(state) unless vectors_elsewhere? || Embeddings::Installation.installed?
+
+    index.with_lock do
+      # Keep the settled project layers if a push overtakes this scan.
+      # Only a complete scan publishes their new state.
+      @scan_version = index.index_version + 1
+      index.update!(state.except(:layer_3_status, :layer_4_status).merge(index_version: @scan_version))
+      index.last_indexed_commit
+    end
+  end
+
   def run_indexing(repo, index, trigger, &check_access)
     started_at = Time.current
-    index.update!(status: 'indexing', layer_4_status: 'indexing',
-                  layer_3_status: 'indexing', layer_1_status: 'indexing',
-                  error_message: nil)
+    base = begin_scan(index)
     project = repo.project
 
     standing = Lalabase::Indexer::SymbolPersistence::PROJECT_TEXTS
@@ -74,7 +101,7 @@ class ProjectIndexerJob < ApplicationJob
       scan = Lalabase::Indexer::RepoScanner.new(path).call
       if first_repo_for_project?(project)
         standing = []
-        return false unless generate_layer_4_and_3(project, repo.organisation, scan, &check_access)
+        return false unless generate_layer_4_and_3(project, repo, scan, &check_access)
       end
       return false unless generate_layer_1(repo, index, path, &check_access)
     end
@@ -84,7 +111,19 @@ class ProjectIndexerJob < ApplicationJob
     state = { status: 'ready', layer_4_status: 'ready', layer_3_status: 'ready',
               layer_1_status: 'ready', last_indexed_at: Time.current,
               last_indexed_commit: cloner.cloned_commit }
-    vectors_elsewhere? ? Lalabase::Indexer::SymbolPersistence.swap(index:, symbols: @symbols, standing:) { state } : index.update!(state)
+    if @symbols
+      # Write the scan's own counts alongside the exact revision and
+      # symbols. Neither a concurrent push nor its live total can certify
+      # a different scan. A superseded result publishes nothing.
+      saved = publish_scan(index, base, standing) do
+        record_index_run(repo:, trigger:, status: 'ready', started_at:, incremental: false, commit_sha: cloner.cloned_commit,
+                         files_count: @files_total, symbols_added: @symbols.length, triggered_by_user_id: triggerer_id(repo, trigger))
+        state.merge(layer_1_files_total: @files_total, layer_1_files_done: @files_done)
+      end
+      return false unless saved
+    else
+      index.update!(state)
+    end
     # Make it visible if the HEAD commit could NOT be captured (rev-parse
     # failed → nil): the index is 'ready', but the next push degrades again to a
     # full reindex for lack of a baseline. Silently this would be hard to
@@ -96,6 +135,7 @@ class ProjectIndexerJob < ApplicationJob
     # Initial index finished → notify the connector (M9-5). Best-effort: the
     # notifier never raises, so it can't flip this success into the rescue below.
     Notifications::IndexOutcomeNotifier.call(repository: repo, outcome: :completed)
+    return true if @symbols
 
     # For a full index, symbols_added is the total symbol count AFTER the run. The
     # full index replaces ALL symbols (delete_all + insert), so "after the
@@ -112,6 +152,14 @@ class ProjectIndexerJob < ApplicationJob
     fail_index!(index, repo, e)
   end
 
+  def publish_scan(index, base, standing, &)
+    if @standard_writer
+      Lalabase::Indexer::SymbolPersistence.replace_standard(index:, symbols: @symbols, provider: @standard_writer, base:, version: @scan_version, &)
+    else
+      Lalabase::Indexer::SymbolPersistence.swap(index:, symbols: @symbols, standing:, base:, version: @scan_version, &)
+    end
+  end
+
   # Who triggered this run: the connector for the initial index, nobody for a
   # push (GitHub). A future manual trigger would carry its own user.
   def triggerer_id(repo, trigger)
@@ -123,7 +171,8 @@ class ProjectIndexerJob < ApplicationJob
     !ProjectLayer4Vision.exists?(project_id: project.id)
   end
 
-  def generate_layer_4_and_3(project, organisation, scan, &check_access)
+  def generate_layer_4_and_3(project, repo, scan, &check_access)
+    organisation = repo.organisation
     return false unless check_access.call
 
     # The CHAT half of :repository_indexing (KI-Pakete P3). `lane:` is mandatory
@@ -135,6 +184,8 @@ class ProjectIndexerJob < ApplicationJob
     # once, so a curated org runs them on its package's cheapest rung.
     chat_provider  = Lalabase::Llm::Factory.for_feature(:repository_indexing, organisation, lane: :chat)
     embed_provider = embedding_provider(organisation)
+    bound = embed_provider && Embeddings::Installation.bound_standard?(organisation.id)
+    embed_provider = Lalabase::Indexer::SymbolPersistence.repository_writer(repo, embed_provider) if bound
 
     return false unless persist_vision(project, organisation, chat_provider, embed_provider, scan, &check_access)
 
@@ -152,7 +203,7 @@ class ProjectIndexerJob < ApplicationJob
     # Vision + its sidecar row (triple + source_hash) in ONE transaction (m1). The
     # rescue below stays OUTSIDE it, so a Vision unique conflict rolls BOTH back
     # (idempotent skip).
-    ActiveRecord::Base.transaction do
+    store_project_text(organisation, embed_provider) do
       vision = ProjectLayer4Vision.create!(
         project: project,
         organisation: organisation,
@@ -184,7 +235,7 @@ class ProjectIndexerJob < ApplicationJob
       # Capability + its sidecar row (triple + source_hash) in ONE transaction (m1);
       # the per-iteration rescue stays OUTSIDE it so a name conflict rolls BOTH back
       # and skips.
-      ActiveRecord::Base.transaction do
+      store_project_text(organisation, embed_provider) do
         capability = ProjectCapability.create!(
           project: project,
           organisation: organisation,
@@ -200,6 +251,16 @@ class ProjectIndexerJob < ApplicationJob
       # construction only the CAPABILITY's (project_id, name) index can conflict:
       # the sidecar references the fresh Capability UUID, so its triple can't pre-exist.
       Rails.logger.info "ProjectIndexerJob: Capability #{cap[:name]} already exists for project #{project.id}, skipping"
+    end
+  end
+
+  def store_project_text(organisation, provider, &write)
+    return ActiveRecord::Base.transaction(&write) unless provider
+    return standard_index_write(organisation.id, &write) unless Embeddings::Installation.bound_standard?(organisation.id)
+
+    Embeddings::Installation.store_standard(organisation, provider) do |verify|
+      verify.call
+      yield
     end
   end
 
@@ -224,16 +285,23 @@ class ProjectIndexerJob < ApplicationJob
     total = walker.file_count
     return false unless check_access.call
 
-    index.update!(layer_1_files_total: total, layer_1_files_done: 0)
-    return read_layer_1(index, walker) if vectors_elsewhere?
+    @symbols = nil
+    if vectors_elsewhere? || Embeddings::Installation.installed?
+      return false unless scan_progress(index, 0, total:)
 
+      @standard_writer = embedding_provider(repo.organisation)
+      @files_total = total
+      return read_layer_1(index, walker)
+    end
+
+    index.update!(layer_1_files_total: total, layer_1_files_done: 0)
     embed_provider = embedding_provider(repo.organisation)
 
     # Atomicity: delete_all + insert_all in one transaction so a mid-flight
     # embed_batch failure rolls back to the previous symbol set. Without this,
     # a transient OpenAI 5xx would wipe the user's index and leave it empty
     # until the next successful re-run.
-    CodeSymbol.transaction do
+    standard_index_write(repo.organisation_id) do
       # Source-of-truth model: each Layer-1 run replaces the prior set for THIS
       # repo. delete_all inside the transaction ensures the swap is atomic.
       # Sidecar purge (embedding v2 PR 2): the CodeSymbol delete_all is callback-free,
@@ -272,9 +340,37 @@ class ProjectIndexerJob < ApplicationJob
     walker.each_file_symbols do |symbols, _rel_path|
       @symbols.concat(symbols)
       files_done += 1
-      index.update_columns(layer_1_files_done: files_done) if (files_done % LAYER_1_PROGRESS_FILES).zero?
+      return false if (files_done % LAYER_1_PROGRESS_FILES).zero? && !scan_progress(index, files_done)
     end
-    index.update_columns(layer_1_files_done: files_done)
-    true
+    @files_done = files_done
+    scan_progress(index, files_done)
+  end
+
+  def with_current_scan(index)
+    base = index.last_indexed_commit
+    index.with_lock do
+      next false unless Lalabase::Indexer::SymbolPersistence.current?(index, base, @scan_version)
+
+      yield
+    end
+  end
+
+  # A late checkout failure belongs to its own run history. Do not mark
+  # the winning scan as failed or send its owner a false notification.
+  def mark_index_failed(index, message)
+    return super unless @scan_version
+
+    with_current_scan(index) { super }
+  end
+
+  def scan_progress(index, done, total: nil)
+    with_current_scan(index) do
+      # Broadcast the new total once, then keep the usual silent checkpoints.
+      if total
+        index.update!(layer_1_files_total: total, layer_1_files_done: done)
+      else
+        index.update_columns(layer_1_files_done: done)
+      end
+    end
   end
 end

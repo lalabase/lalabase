@@ -42,10 +42,11 @@ class RepoReindexJob < ApplicationJob
   #                       the run history and carried through a full-index fallback.
   # triggered_by_user_id: the user who clicked "reindex now" (nil for a push).
   def perform(project_repository, after_sha: nil, trigger: 'push', triggered_by_user_id: nil)
+    return if !Embeddings::SourceChanges.addressed? && Embeddings::Installation.managed?(project_repository.organisation_id)
     return unless code_indexing?(project_repository) # per-org operator gate (webhooks bypass Pundit)
     return unless ai_enabled_or_settle_index!(project_repository) # GDPR opt-in: settles index as failed instead of deadlocking pending
 
-    ActsAsTenant.with_tenant(project_repository.organisation) do
+    with_repository(project_repository) do
       repo  = ProjectRepository.find(project_repository.id)
       index = repo.project_index
       check_access = embedding_access_check(repo, index, trigger:, incremental: true, triggered_by_user_id:)
@@ -97,14 +98,29 @@ class RepoReindexJob < ApplicationJob
   # @return [Boolean] false when the empty diff was taken from a commit the index has
   #   left meanwhile. Only a run with somebody taking part looks (SymbolPersistence.swap).
   def advance(index, after_sha)
-    return index.update!(unchanged(index, after_sha)) unless vectors_elsewhere?
+    unless vectors_elsewhere?
+      return index.update!(unchanged(index, after_sha, checked: false)) unless Embeddings::Installation.installed?
+
+      base = index.last_indexed_commit
+      return standard_index_write(index.organisation_id) do
+        index.lock!
+        index.last_indexed_commit == base && index.update!(unchanged(index, after_sha))
+      end
+    end
 
     Lalabase::Indexer::SymbolPersistence.swap(index:, file_paths: [], base: index.last_indexed_commit) { unchanged(index, after_sha) }
   end
 
   # A previous attempt can have stopped before touching any layer.
   # An empty diff cannot repair an incomplete layer.
-  def unchanged(index, after_sha)
+  def unchanged(index, after_sha, checked: true)
+    # Advancing the revision invalidates a concurrent full scan. Nobody
+    # else will settle that scan, so leave a manual retry available.
+    if checked && index.status == 'indexing' && index.last_indexed_commit != after_sha
+      return { last_indexed_commit: after_sha, status: 'failed', layer_1_status: 'failed',
+               error_message: I18n.t('views.organisations.indexing.errors.scan_superseded') }
+    end
+
     settled = index.status == 'failed' && [index.layer_1_status, index.layer_3_status, index.layer_4_status].all?('ready')
     { last_indexed_commit: after_sha, **(settled ? { status: 'ready', error_message: nil } : {}) }
   end
@@ -180,6 +196,7 @@ class RepoReindexJob < ApplicationJob
     # count them separately so the run history shows the real delta.
     removed_count = changed.count { |c| c[:status] == 'removed' }
     added_count = 0
+    swapped = false
 
     # ref: after_sha — index the exact pushed commit, not just default-branch
     # HEAD (which can have moved on under rapid pushes). See GitCloner ref: docs.
@@ -213,10 +230,20 @@ class RepoReindexJob < ApplicationJob
         next
       end
 
+      if Embeddings::Installation.installed?
+        provider = embedding_provider(repo.organisation)
+        swapped = Lalabase::Indexer::SymbolPersistence.replace_standard(index:, symbols: new_symbols, provider:, file_paths: clear_paths, base:) do
+          { **state, last_indexed_at: Time.current }
+        end
+        return full_reindex(repo, trigger) unless swapped
+
+        next
+      end
+
       # Atomic per-repo swap: purge the touched paths' old symbols and insert the
       # freshly extracted ones together, so a mid-flight embed failure rolls back
       # to the previous symbol set instead of leaving a half-updated index.
-      CodeSymbol.transaction do
+      standard_index_write(repo.organisation_id) do
         # Sidecar purge (embedding v2 PR 2): the per-file delete_all is callback-free,
         # so purge the matching content_embeddings rows first (same file_path scope).
         ContentEmbedding.purge_for(
@@ -228,7 +255,7 @@ class RepoReindexJob < ApplicationJob
       end
     end
 
-    index.update!(**state, last_indexed_at: Time.current) unless vectors_elsewhere?
+    index.update!(**state, last_indexed_at: Time.current) unless swapped
 
     record_index_run(repo: repo, trigger: trigger, status: 'ready', started_at: started_at,
                      incremental: true, commit_sha: after_sha, files_count: changed.size,

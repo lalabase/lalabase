@@ -36,6 +36,10 @@ require 'rails_helper'
 # (send("admin_#{x}_path")) and url_for(controller: 'admin/accounts'). Neither
 # exists in the core today (checked 2026-09-21).
 RSpec.describe 'Admin operator boundary' do
+  # The first guard in a shard can read the names before Rails draws
+  # its lazy test routes. Load the real router even when running alone.
+  before { Rails.application.reload_routes_unless_loaded }
+
   # A route under admin/ whose controller is not a file of this repository is
   # drawn by an engine: the operator console, when loaded.
   def foreign_admin_controllers

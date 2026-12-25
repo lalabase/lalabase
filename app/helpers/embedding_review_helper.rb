@@ -82,13 +82,45 @@ module EmbeddingReviewHelper
   # The recipients of the access page, with the search as its own state says it
   # is served and not as the standard index would be.
   def ai_recipients_with_review(organisation, overview)
-    recipients = Lalabase::Llm::Factory.activation_recipients(organisation).except(:search, :indexing)
-    regions = Lalabase::Llm::Factory.activation_regions(organisation).except(:search, :indexing)
+    recipients = Lalabase::Llm::Factory.activation_recipients(organisation)
+    regions = Lalabase::Llm::Factory.activation_regions(organisation)
+    # The factory also knows the existing recipients while the first
+    # approval is waiting for its start, and the routes before opt-in.
+    return [recipients, regions] if Embeddings::Installation.tracked?(organisation.id)
+
+    recipients = recipients.except(:search, :indexing)
+    regions = regions.except(:search, :indexing)
     open = { search: overview.search, indexing: overview.indexing }.reject { |_, way| way.reason }
     open.each do |task, way|
       recipients[task], regions[task] = way.recipient
     end
     [recipients.compact, regions]
+  end
+
+  # Collapse only equal, known statements from this review. A change to
+  # either side, including the retention period, keeps both sides visible.
+  def embedding_review_shared_terms?(check)
+    return false if check.choice || !check.source_known? || !check.source || !check.destination&.effective_jurisdiction
+
+    fields = %i[effective_jurisdiction derived_training_usage derived_retention]
+    check.source.to_h.slice(*fields) == check.destination.to_h.slice(*fields)
+  end
+
+  # The same source can be in both indexes. Count it once per model.
+  # A partial inventory cannot support a claim that everything is current.
+  def embedding_review_coverage(report, role, matched, expected, state)
+    return embedding_review_text('summary.waiting') if role == :approved && state == :approved
+
+    if report.unresolved.any? || report.findings.any?
+      return if expected.zero?
+
+      return embedding_review_text('coverage', matched: number_with_delimiter(matched), expected: number_with_delimiter(expected))
+    end
+    return embedding_review_text('summary.empty') if expected.zero?
+    return embedding_review_text('summary.ready') if role == :active && matched == expected
+
+    key = role == :active ? 'partial' : 'progress'
+    embedding_review_text("summary.#{key}", matched: number_with_delimiter(matched), expected: number_with_delimiter(expected))
   end
 
   # The grace buffer still permits requests despite an empty monthly budget.

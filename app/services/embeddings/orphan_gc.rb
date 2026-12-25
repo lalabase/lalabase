@@ -109,22 +109,20 @@ module Embeddings
     end
 
     def sweep_sidecar_orphans
-      sweep_each_type('sidecar', EMBEDDABLE_SOURCES) do |klass|
-        orphans = ContentEmbedding.where(embeddable_type: klass.name).where(<<~SQL.squish)
+      sweep_sources('sidecar', EMBEDDABLE_SOURCES, :embeddable_type) do |klass|
+        ContentEmbedding.where(embeddable_type: klass.name).where(<<~SQL.squish)
           NOT EXISTS (SELECT 1 FROM #{klass.table_name} t
                       WHERE t.id = content_embeddings.embeddable_id)
         SQL
-        reclaim_per_org('sidecar', klass.name, orphans) { |batch| delete_in_batches(batch) }
       end
     end
 
     def sweep_fragment_orphans
-      sweep_each_type('fragment', FRAGMENTABLE_SOURCES) do |klass|
-        orphans = Fragment.where(fragmentable_type: klass.name).where(<<~SQL.squish)
+      sweep_sources('fragment', FRAGMENTABLE_SOURCES, :fragmentable_type) do |klass|
+        Fragment.where(fragmentable_type: klass.name).where(<<~SQL.squish)
           NOT EXISTS (SELECT 1 FROM #{klass.table_name} t
                       WHERE t.id = fragments.fragmentable_id)
         SQL
-        reclaim_per_org('fragment', klass.name, orphans) { |batch| purge_fragments_in_batches(batch) }
       end
     end
 
@@ -156,7 +154,8 @@ module Embeddings
     # the conservative direction (keep, not delete), the fail-safe stance of this sweep.
     def retention_organisations
       counts = scoped_spaces.group(:organisation_id).count
-      Organisation.where(id: counts.select { |_org_id, count| count > 1 }.keys)
+      candidates = Organisation.where(id: counts.select { |_org_id, count| count > 1 }.keys)
+      Installation.installed? ? candidates.where.not(id: Installation.managed_ids) : candidates
     end
 
     # The retention decision for ONE org. Two protections, and their ORDER is the whole
@@ -291,6 +290,7 @@ module Embeddings
     def still_doomed?(space)
       organisation = Organisation.find_by(id: space.organisation_id)
       return false if organisation.nil?
+      return false if Installation.managed?(organisation.id)
       return false if organisation.active_embedding_space_id == space.id
 
       fresh_configured = configured_triple(organisation)
@@ -314,6 +314,7 @@ module Embeddings
         locked = Organisation.lock.find_by(id: space.organisation_id)
         # Org gone: the FK cascade removed the space with it; nothing left to destroy.
         next false if locked.nil?
+        next false if Installation.managed?(locked.id)
         next false if locked.active_embedding_space_id == space.id
 
         fresh_configured = configured_triple(locked)
@@ -357,35 +358,37 @@ module Embeddings
       @organisation ? ContentEmbedding.where(organisation_id: @organisation.id) : ContentEmbedding.all
     end
 
-    # Per-TYPE isolation (#2): each type sweeps inside its own begin/rescue, so one
-    # broken type (bad constant, SQL error) neither aborts the remaining types nor
-    # the other sweep. The failure is reported with exception class + backtrace (this
-    # app's error-reporter convention — Rails.logger, ScheduledDeletionJob precedent;
-    # there is no Sentry/Rails.error.report here) and TALLIED; the run finishes and
-    # surfaces the count in the Result.
-    def sweep_each_type(sweep, types)
-      types.sum do |type|
-        yield(type.constantize)
+    # Attribute and reclaim across types in one pass. A broken source
+    # cannot prevent the others from being swept. If a database statement
+    # fails, isolate its branch and repeat the remaining predicates.
+    def sweep_sources(sweep, types, column)
+      scopes = types.filter_map do |type|
+        [type, yield(type.constantize)]
+      rescue StandardError => e
+        report_sweep_error(sweep, type, e)
+        nil
+      end
+      return 0 if scopes.empty?
+
+      reclaim_per_org(sweep, column, scopes.map(&:last).reduce(&:or))
+    rescue StandardError
+      scopes.sum do |type, scope|
+        reclaim_per_org(sweep, column, scope)
       rescue StandardError => e
         report_sweep_error(sweep, type, e)
         0
       end
     end
 
-    # Reclaims a type's orphans in ONE batched pass over the whole scope, but logs the
-    # reclaimed counts PER ORG (GDPR deletion attribution — a global run must not
-    # collapse to a single anonymous total). The per-org breakdown is a GROUP BY taken
-    # BEFORE the delete (best-effort attribution); in dry_run nothing is deleted and
-    # the counts equal a real run (no silent caps). Deliberately a single global delete
-    # rather than a per-org delete loop — same reclaimed rows, one pass, no per-tenant
-    # N+1.
-    # @return [Integer] total reclaimed (or would-reclaim) across all orgs for this type
-    def reclaim_per_org(sweep, type, scope)
-      per_org = scope.group(:organisation_id).count.reject { |_org_id, count| count.zero? }
-      per_org.each { |org_id, count| log(sweep, type, org_id, count) }
-      return per_org.values.sum if @dry_run
+    # Keep attribution per organisation and per source. Recheck ownership
+    # in the actual delete as well as in the count.
+    def reclaim_per_org(sweep, column, scope)
+      scope = scope.where.not(organisation_id: Installation.managed_ids) if Installation.installed?
+      counts = scope.group(:organisation_id, column).count
+      counts.each { |(org_id, type), count| log(sweep, type, org_id, count) }
+      return counts.values.sum if @dry_run || counts.empty?
 
-      yield(scope)
+      column == :fragmentable_type ? purge_fragments_in_batches(scope) : delete_in_batches(scope)
     end
 
     def delete_in_batches(scope)

@@ -20,6 +20,12 @@ module Embeddings
           @worker = worker
         end
 
+        def installed? = @release.equal?(Release)
+
+        def ensure_released!
+          raise Refused, :closed unless @release.call
+        end
+
         def binding(organisation:, package:, credential:)
           return unless organisation.id == @organisation_id && credential && package&.embedding_credential_id == credential.id
 
@@ -48,7 +54,8 @@ module Embeddings
           else
             return
           end
-          raise Refused, :closed unless action == :preview || @release.call
+          planning = action == :preview && subject.is_a?(Subject) && subject.approver_kind == 'operator'
+          raise Refused, :closed unless planning || @release.call
 
           Permission.new(subject, action)
         end
@@ -59,10 +66,10 @@ module Embeddings
           raise Refused, :unauthorized unless principal?(store, command.actor_kind, command.actor_id)
         end
 
-        def price(subject, action:, store:)
+        def price(subject, action:, store:, &)
           tariff = tariff_for(subject, store)
           if %i[preview approve].include?(action)
-            @measurement = tariff.measure(organisation: store.org, target: subject.target, restore: subject.restore_generation_id)
+            @measurement = tariff.measure(organisation: store.org, target: subject.target, restore: subject.restore_generation_id, &)
             @measurement = @measurement.merge(estimate: 0, upper: 0) if subject.scope == 'activate'
             return tariff.quote(@measurement, limit: @limit)
           end
@@ -83,7 +90,7 @@ module Embeddings
         def inventory(order, action:, store:)
           raise Refused, :unverified unless Commands::FINAL.include?(action) && order == store.pending.receipt && order.organisation_id == @organisation_id
 
-          sources = Preflight::Sources.new(organisation: store.org, target: store.generation(store.pending))
+          sources = Preflight::Sources.new(organisation: store.org, target: store.generation(store.pending), require_full_scan: true)
           digest = Digest::SHA256.new
           sources.each_batch do |batch|
             batch.each do |input|
@@ -110,11 +117,18 @@ module Embeddings
           Permission.new(route, :send)
         end
 
+        # A release grants permission to reserve and send. It cannot change
+        # who owns a request already sent, its bill or the duty to pause.
         def worker?(place)
-          @release.call && @worker && @worker == place
+          @worker && @worker == place
+        end
+
+        def owns_reservation?(order)
+          worker?(Place.for(order)) && @batch && @batch == order.inflight_batch&.fetch('id')
         end
 
         def dispatch!(route, count)
+          ensure_released!
           return unless route.role == :build
 
           raise Refused, :wrong_batch unless worker?(Place.of(route)) && @batch == route.batch_id && @count == count && !@sent

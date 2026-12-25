@@ -272,6 +272,30 @@ de:
         # the notice below the "Aktuell" line of the access page, and the page that
         # checks one choice. Each word of the review has its line once.
         model_change:
+          summary:
+            recipient: "Empfänger für beide Modelle ist %{recipient}."
+            choice: "Auswahl „%{target}“"
+            as_estimated: "(wie geschätzt)"
+            backlog: "Noch offen %{pending} · Fehlgeschlagen %{failed}"
+            details: "Alle Details anzeigen"
+            terms_unknown: "Für Training und Speicherdauer gibt es keine vertragliche Zusage."
+            waiting: "Wartet auf den Start"
+            remaining: "Diesen Monat hast du noch %{remaining} übrig."
+            limit_note: "Am Limit stoppt der Aufbau. Ein neuer Preis erfordert eine neue Bestätigung."
+            same_terms: "Gemeinsame Datenschutzangaben"
+            ready: "Alle geprüften Texte sind aktuell."
+            empty: "Noch keine Texte für die Suche vorhanden."
+            partial: "%{matched} von %{expected} für die Suche vorbereitet"
+            progress: "%{matched} von %{expected} vorbereitet"
+            tiers:
+              one: "Eine Leistungsstufe"
+              other: "%{count} Leistungsstufen"
+            text_search: "Bei fehlenden Treffern hilft die Volltextsuche."
+          refresh: "Diese Seite ist nicht mehr aktuell. Prüfe den Suchindex erneut."
+          coverage: "Im Index passen %{matched} von %{expected} Textteilen zum aktuellen Inhalt."
+          unverified: "Der Bestand ist noch nicht vollständig prüfbar."
+          catch_up: "Nur ausstehende Inhalte im aktiven Suchindex nachholen. Dafür gilt das Monatskontingent. Dies startet keinen Modellwechsel."
+          enabled: "KI-Funktionen sind eingeschaltet. Ein Indexaufbau oder ein pausierter Auftrag startet dadurch nicht."
           states:
             setup:
               title: "Kein bestätigtes Suchmodell aktiv"
@@ -378,11 +402,13 @@ de:
           check_link: "Änderung prüfen"
           details_link: "Stand ansehen"
           card_link: "Auswahl prüfen"
-          card_notice: "Vor der Wahl siehst du, ob sich dadurch das Suchmodell ändert und was das für deine Suche bedeutet."
+          card_notice: "Prüfe zuerst, was sich für deine Suche ändert."
           check:
             page: "Suchmodell prüfen"
             title: "Suchmodell prüfen"
             intro: "Geprüft wird das Suchmodell von „%{target}“. Diese Seite ändert nichts und sendet nichts an einen Anbieter."
+            before_cutover: "Der bisherige Suchindex bleibt erhalten. Bevor du das Suchmodell wechseln kannst, muss der Betreiber den ersten Umstieg abschließen. Die Auswahl wurde nicht geändert."
+            first_package: "Du wählst das Paket. Dabei startet kein Neuaufbau des Suchindex und es werden keine Credits dafür verbraucht."
             compare_heading: "Modell der Suche"
             today: "Heute aktiv"
             candidate: "Geprüft"
@@ -442,14 +468,14 @@ de:
                 other: "%{number} Credits"
             gap_after: "Mit dieser Wahl werden neue Inhalte nicht mehr für die semantische Suche aufbereitet, solange dort noch Inhalte fehlen können."
             search_heading: "Folgen für die Suche"
-            search_kept: "Bis zur Aktivierung antwortet die Suche weiter mit dem bisherigen Modell."
+            search_kept: "Bis zur Aktivierung suchst du mit dem bisherigen Modell."
             search_given_up: "Sobald der Wechsel beginnt, endet die bisherige semantische Suche. Bis zur Aktivierung bleibt dann nur die Volltextsuche."
-            search_during: "Vom Start des Wechsels bis zur Aktivierung werden neue Inhalte nur für den bestätigten Index aufbereitet. In der semantischen Suche können sie so lange fehlen. Über die Volltextsuche sind sie auffindbar."
+            search_during: "Während des Aufbaus gehen neue Inhalte nur an das bestätigte Ziel. Bis zur Aktivierung findest du sie über die Volltextsuche."
             search_after: "Nach der Aktivierung gehen Suchanfragen und neue Inhalte an %{recipient}."
             ai_disabled: "Solange die KI-Funktionen ausgeschaltet sind, wird kein Text an einen Anbieter gesendet, kein Suchindex aufgebaut und nichts angerechnet. Eine Bestätigung ist erst möglich, wenn sie eingeschaltet sind. Diese Seite schaltet sie nicht ein."
             decision_heading: "Deine Entscheidung"
             verdicts:
-              approvable: "Mit der Bestätigung gibst du den Aufbau für genau dieses Modell und diesen Kostenrahmen frei. Sie startet noch nichts. Paket, Leistungsstufe und Zugang bleiben, wie sie sind."
+              approvable: "Du bestätigst nur dieses Suchmodell und sein Kostenlimit. Der Betreiber startet den Aufbau separat. Paket, Leistungsstufe und Zugang bleiben gleich."
               refused: "Diese Änderung lässt sich derzeit nicht bestätigen."
               unavailable: "Diese Auswahl nennt kein nutzbares Suchmodell. Es gibt nichts zu bestätigen."
               setup: "Diese Seite bestätigt nur Änderungen an einem Suchmodell, das bereits in Betrieb ist. Die erste Einrichtung übernimmt der Betreiber."

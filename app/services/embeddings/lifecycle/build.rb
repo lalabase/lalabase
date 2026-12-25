@@ -15,10 +15,9 @@ module Embeddings
     # explicit reconciliation. Unusable paid answers still cost money. A
     # refusal before dispatch settles at zero. Reservations never decrease.
     #
-    # A reservation closes the ordinary way for as long as its request takes, and
-    # one request may carry a single text. A change that is put off more often than
-    # its job tries again, or whose own answer arrives while a reservation stands,
-    # is left out. That gap is one of those above: the next pass fills it.
+    # A reservation defers new ordinary requests. A verified writer with an
+    # answer already in flight can finish under its input claims. When this
+    # pass reaches those same inputs it sees their vectors and skips them.
     class Build
       def self.call(**) = new(**).call
 

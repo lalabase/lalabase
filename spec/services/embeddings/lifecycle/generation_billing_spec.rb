@@ -342,6 +342,106 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
   context 'metering a multi-fragment document' do
     include_context 'native access', 'google'
 
+    %i[approval cancellation].each do |change|
+      it "keeps the paid document and search answers across #{change} before start" do
+        original = first_activation
+        part = ticket_text('one')
+        next_operation
+        other = publish('vectors-second')
+        order = customer_order(other) if change == :cancellation
+        place = live.place
+        on_transfer do
+          if change == :approval
+            order = customer_order(other)
+          else
+            transition(:abort, order, reason: 'operator')
+          end
+          next_operation
+          native_answer(0)
+        end
+        write = lambda do
+          next_operation
+          described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [part.id], place:)
+        end
+        expect(write.call).to eq([part.id])
+        expect(write.call).to eq([part.id])
+        expect(filed(original.target_generation_id).size).to eq(1)
+        expect(transfers.size).to eq(1)
+
+        # The reverse transition happens during a query on the same reader.
+        on_transfer do
+          if change == :approval
+            transition(:abort, order, reason: 'operator')
+          else
+            customer_order(other)
+          end
+          next_operation
+          native_answer(0)
+        end
+        next_operation
+        reader = search_index(verified)
+        query = reader.embed('query', org)
+        next_operation
+        expect(reader.nearest(embeddable_type: 'Fragment', organisation: org, query_vector: query, limit: 1).sole.record.id).to eq(part.id)
+        expect(transfers).to eq([native.request(marker)] * 2)
+        expect(org.ai_usages.pluck(:credits_used)).to eq([1, 1])
+      end
+    end
+
+    it 'discards a paid ordinary answer when a build both started and ended during its request' do
+      original = first_activation
+      part = ticket_text('one')
+      other = publish('vectors-second')
+      on_transfer do
+        started = transition(:start, customer_order(other))
+        transition(:abort, started, reason: 'operator')
+        next_operation
+        native_answer(0)
+      end
+      next_operation
+      expect_refusal(:stale) do
+        described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [part.id])
+      end
+      expect(filed(original.target_generation_id)).to be_empty
+      expect(transfers.size).to eq(1)
+      expect(org.ai_usages.pluck(:credits_used)).to eq([1])
+    end
+
+    it 'does not buy the same document again when its paid answer overlaps an unrelated build request' do
+      arrived = Queue.new
+      proceed = Queue.new
+      first_activation
+      fragments = [ticket_text('one'), ticket_text('two')].sort_by(&:fragmentable_id)
+      order = transition(:start, customer_order(publish('vectors-second')))
+      scan_batches_apart
+      bodies = sent_bodies
+      writer = result = nil
+      on_transfer do
+        if current_run == :writer
+          arrived << true
+          Timeout.timeout(10) { proceed.pop }
+        elsif result.nil?
+          proceed << true
+          result = values_of(writer).sole
+        end
+        native_answer(0)
+      end
+      writer, pid = in_thread(:writer, answering: described_class::Refused) do
+        described_class::Writer.call(organisation_id: org.id, authority: verified, type: 'Fragment', ids: [fragments.last.id])
+      end
+      Timeout.timeout(10) { arrived.pop }
+      perform_build
+      next_operation
+      expect(bodies.flat_map { |body| texts_of(body) }).to match_array(%w[one two])
+      expect(transfers).to eq([native.request(marker, name: 'vectors-second')] * 2)
+      expect(org.ai_usages.pluck(:credits_used)).to eq([1, 1])
+      expect(org.ai_quota_ledger.used).to eq(2)
+      expect(result).to eq([fragments.last.id])
+      expect(filed(order.target_generation_id).size).to eq(2)
+    ensure
+      stop([writer], [pid], proceed)
+    end
+
     it 'keeps one usage row for all physical requests in an ordinary document change' do
       first_activation
       org.update_columns(ai_quota_credits_override: 1, ai_quota_buffer_override: 0)

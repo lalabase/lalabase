@@ -33,19 +33,26 @@
                                                    back_path: organisation_ai_settings_path(@organisation, package_mode: @package_mode),
                                                    page: @model_check ? embedding_review_text('check.page') : t('views.organisations.ai_overview.pages.switch') %>
 
-<div class="max-w-3xl">
+<div class="max-w-3xl search-overview">
   <%# With a review the page is about the search model of the one choice, measured for
       that choice: a body of its own in the same place, with the same way back. %>
   <% if @model_check %>
     <%# Counted anew for every look, with an offer of its own: no copy from the cache
         stands here while the answer is on its way, nor after the way back. %>
     <% content_for :head, tag.meta(name: 'turbo-cache-control', content: 'no-cache') %>
-    <h2 class="text-lg font-semibold text-heading">
-      <i class="bi bi-arrow-left-right mr-2" aria-hidden="true"></i>
-      <%= embedding_review_text('check.title') %>
-    </h2>
+    <div class="flex flex-wrap items-center justify-between gap-x-4">
+      <h2 class="text-lg font-semibold text-heading">
+        <i class="bi bi-arrow-left-right mr-2" aria-hidden="true"></i>
+        <%= embedding_review_text('check.title') %>
+      </h2>
+      <%= render 'organisations/ai_settings/search_details' unless @model_check.state == :unclear %>
+    </div>
     <p class="mt-2 break-words text-sm text-body">
-      <%= embedding_review_text('check.intro', target: @target_package_name || t('views.organisations.ai_settings.packages.custom.title')) %>
+      <% target = @target_package_name || t('views.organisations.ai_settings.packages.custom.title') %>
+      <% unless @model_check.state == :unclear %>
+        <span data-search-brief><%= embedding_review_text('summary.choice', target:) %></span>
+      <% end %>
+      <span data-search-detail><%= embedding_review_text('check.intro', target:) %></span>
     </p>
     <% if @model_check.state == :unclear %>
       <%# A failed read cannot establish that either model or access is absent. %>
@@ -56,6 +63,14 @@
     <% else %>
       <%= render 'organisations/ai_settings/model_check', check: @model_check, package: @target_package %>
     <% end %>
+  <% elsif @before_cutover == :cutover %>
+    <section data-model-check="cutover">
+      <h2 class="text-lg font-bold text-heading"><%= embedding_review_text('check.title') %></h2>
+      <p class="mt-2 break-words text-sm text-body">
+        <%= embedding_review_text('summary.choice', target: @target_package&.name || t('views.organisations.ai_settings.packages.custom.title')) %>
+      </p>
+      <p class="mt-2 text-sm text-body"><%= embedding_review_text('check.before_cutover') %></p>
+    </section>
   <% else %>
   <h2 class="text-lg font-bold text-cream-900">
     <i class="bi bi-arrow-left-right mr-2"></i>
@@ -71,7 +86,9 @@
   <%= render 'organisations/ai_settings/switch_claims', heading: t('views.organisations.ai_settings.packages.switch.legal_heading') %>
 
   <%# Only a usable destination with AI enabled can start a paid rebuild. %>
-  <% if @estimate %>
+  <% if @before_cutover == :initial %>
+    <p class="mt-4 text-sm text-body" data-model-check="initial"><%= embedding_review_text('check.first_package') %></p>
+  <% elsif @estimate %>
     <%# 2 — the price. An ESTIMATE and labelled as one (E7): the token count is a
         characters/4 rule of thumb, and the whole corpus is counted although the
         run skips what the target space already holds. Both errors point the same

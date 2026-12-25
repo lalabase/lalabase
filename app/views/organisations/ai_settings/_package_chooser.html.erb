@@ -23,10 +23,13 @@
     Tile ORDER is fixed, "Systempaket" first, and deliberately not sorted by what is
     active: stable geometry beats context sorting, and the chip already carries that
     information. %>
-<h3 class="text-sm font-semibold text-heading">
-  <i class="bi bi-box-seam mr-2 text-cream-600" aria-hidden="true"></i>
-  <%= t('views.organisations.ai_settings.packages.title') %>
-</h3>
+<header class="flex flex-wrap items-center justify-between gap-x-4">
+  <h3 class="text-sm font-semibold text-heading">
+    <i class="bi bi-box-seam mr-2 text-cream-600" aria-hidden="true"></i>
+    <%= t('views.organisations.ai_settings.packages.title') %>
+  </h3>
+  <%= render 'organisations/ai_settings/search_details' if @model_overview %>
+</header>
 <p class="mt-1 text-sm text-muted"><%= t('views.organisations.ai_settings.packages.intro') %></p>
 
 <%# "Dauerhaft sichtbar in den KI-Einstellungen" (§7) — and deliberately OUTSIDE

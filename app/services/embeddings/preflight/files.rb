@@ -10,14 +10,19 @@ module Embeddings
       # has_one_attached can have two links to different blobs in damaged data.
       # Project only the fields needed for comparison, never the name or key.
       def with_metadata(scope, type)
+        fields = 'active_storage_blobs.id, active_storage_blobs.content_type, active_storage_blobs.checksum'
+        if Installation.installed?
+          scope = Extraction.project(scope, type)
+          fields += ", active_storage_blobs.service_name, encode(sha256(convert_to(active_storage_blobs.key, 'UTF8')), 'hex')"
+        end
         attachment = ActiveStorage::Attachment.where(record_type: type.model_name, name: "#{type.model.model_name.singular}_file")
                                               .where(ActiveStorage::Attachment.arel_table[:record_id].eq(type.model.arel_table[:id]))
                                               .left_joins(:blob)
-                                              .select('jsonb_agg(jsonb_build_array(active_storage_blobs.id, active_storage_blobs.content_type, active_storage_blobs.checksum))')
+                                              .select("jsonb_agg(jsonb_build_array(#{fields}))")
         scope.select("(#{attachment.to_sql}) AS file_links")
       end
 
-      def check(owner, link, findings, cuts)
+      def check(owner, link, findings, cuts, require_extraction: false)
         return %i[unknown missing_file] unless owner.file_links&.one?
 
         id, mime, checksum = owner.file_links.first
@@ -33,14 +38,15 @@ module Embeddings
         return %i[repair unavailable] if status == 'unavailable'
         return %i[unknown file_text_unverified] if status == 'empty' && owner.plain_text_word_count&.positive?
 
-        # A plain-text file preserves bytes, including whitespace. There is
-        # no local extraction-to-blob digest for PDF, DOCX or RTF.
-        extractor = ExtractPlainTextProcessingService::SUPPORTED_CONTENT_TYPES[mime]
-        if extractor == :extract_text_from_text_file
-          return %i[unknown file_text_unverified] unless checksum == ActiveStorage.checksum_implementation.base64digest(raw)
-        elsif status != 'empty'
-          return %i[unknown file_text_unverified]
-        end
+        # Byte-preserving text has a direct check. Transformed text needs
+        # independent evidence from the extraction that produced it.
+        plain = ExtractPlainTextProcessingService::SUPPORTED_CONTENT_TYPES[mime] == :extract_text_from_text_file
+        exact = plain && checksum == ActiveStorage.checksum_implementation.base64digest(raw)
+        # Only the historical report accepts an unconfirmed empty mirror.
+        # An estimate must distinguish missing evidence from zero cost.
+        legacy_empty = !require_extraction && !plain && status == 'empty' && !Installation.installed?
+        return %i[unknown file_text_unverified] unless exact || legacy_empty || Extraction.verified?(owner)
+
         return empty_file(owner, findings, :empty_file) if status == 'empty'
         return %i[excluded not_released] unless owner.opted_in
 

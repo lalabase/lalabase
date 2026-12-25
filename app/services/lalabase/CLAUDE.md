@@ -349,10 +349,32 @@ Important:
      A caller may ask a last question of its own in that check (the block of
      `Lifecycle#embed`). An answer is stored through `Lifecycle#commit`, which resolves
      the route again, alone with the sources.
-     Existing callers keep using the space contract below.
+     `Embeddings::Installation` routes application callers and checks the actual
+     recipient for opt-in. The standard space contract still applies until the first
+     start. During the first build `Factory.legacy_target` checks a retained reader
+     against the attested source. An abort retains that binding. Old providers recheck
+     the credential and deployment under the lock after checking quota. The generation
+     dispatch decision runs under the same lock as the final source check.
+     A generation refusal never opens a fallback provider. Before the initial
+     migration `selection_destination` includes the access and deployment on
+     enabled installations, even when both packages use the same host and model.
+     A native reader keeps the model that produced the standard vectors.
+     Only the approved target uses the new model. On an enabled
+     installation, `Indexer::SymbolPersistence.replace_standard` stages the new
+     vectors in an anonymous file before the local transaction. It checks
+     code indexing and repository ownership at every physical request,
+     even between the token exchange and the first prediction. The
+     `Provider.for_embedding_source` copy keeps the permission check
+     with the source. It covers generated project texts, document
+     fragments and catch-up as well. A changed revision or permission
+     leaves the old rows intact. The local write rechecks the source
+     under the organisation lock. Both symbol writers check the full
+     scan's index version and original commit under the index lock.
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
-     against its reservation. UsageTracking records a search per request and
+     against its reservation. If the deployment changes in flight, the worker
+     can still account for its own request and pause. An unknown outcome keeps
+     the reservation open for reconciliation. UsageTracking records a search per request and
      ordinary document edits per processing run. Project and symbol updates
      have no separate usage row, as in the standard index.
      An outstanding build request retains the rate, credit block size and

@@ -105,7 +105,12 @@ module Embeddings
       # The current search may be out of quota even where an
       # operator-funded cutover is possible.
       def search_blocker
-        Lalabase::Llm::Factory.embedding_search_blocker(@org)
+        return Lalabase::Llm::Factory.embedding_search_blocker(@org) if !Release.installed? || Store.legacy_reader?(@org.id)
+
+        store = Store.new(org: @org, authority: Authority::Verified.new(organisation_id: @org.id), write: false)
+        Resolution.new(store:).route(:reader, outlook: true).reason
+      rescue Refused => e
+        e.reason
       rescue ActiveRecord::Encryption::Errors::Decryption, TypeError, NoMethodError
         :invalid_access
       end

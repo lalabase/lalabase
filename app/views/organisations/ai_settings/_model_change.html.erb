@@ -18,12 +18,14 @@
   </h4>
   <p class="mt-1 text-sm text-body"><%= embedding_review_text(returning ? "returning.#{overview.order_scope}" : "states.#{overview.state}.body") %></p>
   <% if overview.changes.any? %>
-    <p class="mt-3 text-sm text-body"><%= embedding_review_text('changes_lead') %></p>
-    <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-body">
-      <% overview.changes.each do |change| %>
-        <li data-model-difference="<%= change %>"><%= embedding_review_text("check.changes.#{change}") %></li>
-      <% end %>
-    </ul>
+    <%= tag.div(data: { search_detail: (overview.changes == [:model]) || nil }) do %>
+      <p class="mt-3 text-sm text-body"><%= embedding_review_text('changes_lead') %></p>
+      <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-body">
+        <% overview.changes.each do |change| %>
+          <li data-model-difference="<%= change %>"><%= embedding_review_text("check.changes.#{change}") %></li>
+        <% end %>
+      </ul>
+    <% end %>
   <% end %>
   <% if overview.reason %>
     <p class="mt-1 text-sm text-body" data-model-reason="<%= overview.reason %>"><%= embedding_review_text("reasons.#{overview.reason}") %></p>
@@ -34,7 +36,10 @@
       <% models.each do |role, stamp| %>
         <div class="sm:flex sm:gap-2" data-model-role="<%= role %>">
           <dt class="shrink-0 text-muted sm:w-28"><%= embedding_review_text("models.#{role}") %></dt>
-          <dd class="min-w-0 break-words text-heading"><%= embedding_model_line(stamp) %></dd>
+          <dd class="min-w-0 break-words text-heading">
+            <span data-search-brief><%= stamp.model %></span>
+            <span data-search-detail><%= embedding_model_line(stamp) %></span>
+          </dd>
         </div>
       <% end %>
     </dl>

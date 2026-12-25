@@ -24,9 +24,22 @@ module RichTextBody
 
   included do
     before_save :extract_plain_text_content
+    around_save :with_plain_text_mirror, if: -> { Embeddings::SourceChanges.current && rich_text_content&.changed? }
+  end
+
+  # Direct writes to Action Text bypass the carrier and its attachment
+  # validation. Keep the words without resolving an unverified attachment.
+  def direct_plain_text_mirror
+    fragment = rich_text_content&.body&.fragment
+    text = fragment&.replace(ActionText::Attachment.tag_name) { ' ' }&.to_plain_text.to_s
+    { plain_text_version: text, plain_text_word_count: count_words(text) }
   end
 
   private
+
+  def with_plain_text_mirror(&)
+    rich_text_content.with_plain_text_mirror(&)
+  end
 
   def extract_plain_text_content
     self.plain_text_version = content&.to_plain_text

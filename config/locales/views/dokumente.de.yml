@@ -573,6 +573,8 @@ de:
           auth_failed: GitHub-Authentifizierung fehlgeschlagen — der Zugriffstoken ist abgelaufen oder ungültig. Bitte den Token aktualisieren.
           insufficient_scope: 'Der Zugriffstoken hat nicht die nötige Berechtigung (Contents: Read). Bitte den Token aktualisieren.'
           repo_not_found: Repository nicht gefunden — es wurde umbenannt, gelöscht oder der Token hat keinen Zugriff mehr.
+          scan_superseded: Das Repository hat sich während des Einlesens geändert. Bitte die vollständige Indexierung erneut starten.
+          index_changed: Die Suche wurde umgestellt, bevor die Indexierung begann. Bitte die Indexierung für dieses Repository erneut starten.
           ai_access_missing: Für die Indexierung ist kein nutzbarer KI-Zugang hinterlegt. Ein Administrator kann ihn in den KI-Einstellungen ergänzen.
         reindex:
           button: Neu indexieren

@@ -93,12 +93,9 @@ class ExtractPlainTextProcessingService
     @document_holder.plain_text_word_count = nil
   end
 
+  # In a process of its own, bounded in time, CPU and output (PdfText).
   def extract_text_from_pdf
-    require 'pdf-reader'
-
-    text = @document.open do |file|
-      PDF::Reader.new(file).pages.map(&:text).join("\n")
-    end
+    text = @document.open { |file| PdfText.call(path: file.path) }
     set_plain_text(text)
   rescue StandardError => e
     handle_text_extraction_error(e, 'PDF')

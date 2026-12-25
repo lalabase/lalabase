@@ -130,7 +130,6 @@ gem 'ruby_tree_sitter', '~> 2.1' # TypeScript/JS AST parser (M10 — Layer-1). P
 # Text extraction
 gem 'docx', '~> 0.13.3' # For text extraction from .docx files; 0.10.1+ accepts rubyzip 3
 gem 'neighbor'
-gem 'pdf-reader', '~> 2.17.0' # For PDF text extraction
 gem 'rtf', '~> 0.3.3' # For RTF file support, if desired
 
 gem 'image_processing', '~> 2.3' # active storage & active text

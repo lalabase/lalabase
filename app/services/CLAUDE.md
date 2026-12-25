@@ -950,8 +950,13 @@ Directory overview (selection):
   index. After an abort the original account and deployment still have to match, even
   after rotation. Ordinary edits use `Installation.store_standard` to check
   the provider before the local transaction and recheck the binding inside
-  the source lock. Deselecting a package preserves the active space. Existing
-  vectors without a known space prevent a new initial selection.
+  the source lock. Deselecting a package preserves the active space.
+  `Attestation.retain` remembers the system credential version. Attest
+  that version before rotation. Reuse requires the same account and
+  deployment even if the credential id has stayed the same.
+  Existing vectors without a known space prevent a new initial selection.
+  The first review names the effective standard reader separately from
+  the approved generation, including when a native model differs.
   A later approval keeps the active generation reading and writing until start.
   A started order alone names the new writer. A withdrawal takes
   effect even during a pause. A return needs a fresh order and a full comparison.
@@ -1006,6 +1011,9 @@ Directory overview (selection):
     `PartWrites` covers relation changes to rich text and attachments. A reassignment
     withdraws both owners. Ordinary jobs maintain local full text and honour addressed
     repository work even when transmission is closed. Only unsent changes can retry.
+    Repository counters and run history, including documentation sync
+    counts, share the same barrier even for callback-free updates. Both
+    final comparisons require the full scan for verified operations.
     Raw SQL outside the barrier is incompatible with activation.
     ⚠️ The final comparison relies on EVERY writing process taking part.
   * **Writing**: `Writer` (a change), `Build` (an order, one reservation per request), both

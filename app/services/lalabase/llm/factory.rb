@@ -827,6 +827,19 @@ module Lalabase
         nil
       end
 
+      # The native standard reader can use a different model from the
+      # package. Report what is actually stamped on its vectors. Keep the
+      # public description separate from the grant checked by legacy_target.
+      def standard_reader_description(organisation, authority:)
+        access = embedding_descriptor(organisation, :active).dup
+        access.model = access.triple.fetch(:embedding_model)
+        reader = ::Embeddings::Lifecycle::Target.from_access(organisation, organisation.ai_package, access, authority)
+        recipient = [activation_label(access.provider_name, access.credential, access.api_base), processing_region(access.credential)]
+        [reader, recipient]
+      rescue MissingCredentialError
+        nil
+      end
+
       def generation_target(organisation, package:, authority:, retained: nil)
         access = generation_descriptor(organisation, package, retained:)
         ::Embeddings::Lifecycle::Target.from_access(organisation, package, access, authority)
@@ -1077,6 +1090,8 @@ module Lalabase
                                       api_key: row.access_token, api_base: row.api_base, organization_id: row.organization_id)
         else
           credential = space_credential(row)
+          raise MissingCredentialError.new(reason: :conflict) unless ::Embeddings::Installation.retained_access?(row)
+
           if (row.api_base.present? && row.api_base != credential.effective_api_base) ||
              (row.organization_id.present? && row.organization_id != credential.organization_id)
             raise MissingCredentialError.new(reason: :conflict)
@@ -1164,13 +1179,14 @@ module Lalabase
         options = { row_id: row_id, rollback: rollback }
         org, access = current_embedding_access(organisation, space, **options)
         original = [org.ai_package_id, org.active_embedding_space_id, access.key]
-        guard = lambda do
+        guard = lambda do |&source|
           current, latest = current_embedding_access(org, space, **options)
           raise MissingCredentialError.new(reason: :access_changed) unless original == [current.ai_package_id, current.active_embedding_space_id, latest.key]
 
           allowed = ::Embeddings::Installation.legacy_dispatch?(org.id, reader: space == :active, rollback:) do |locked|
             ensure_ai_enabled!(locked)
-            original == [locked.ai_package_id, locked.active_embedding_space_id, embedding_descriptor(locked, space).key]
+            original == [locked.ai_package_id, locked.active_embedding_space_id, embedding_descriptor(locked, space).key] &&
+              (!source || source.call(locked))
           end
           raise MissingCredentialError.new(reason: :access_changed) unless allowed
         end

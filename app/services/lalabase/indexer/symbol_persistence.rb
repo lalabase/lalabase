@@ -91,13 +91,15 @@ module Lalabase
       end
       private_class_method :insert
 
-      def verify_code_indexing!(repo)
-        owner = Organisation.uncached { Organisation.find_by(id: repo.organisation_id) }
-        return if owner&.code_indexing?
-
-        raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed)
+      # Generated project texts and signatures have no source row yet.
+      # Their release belongs to the repository that supplied them.
+      def repository_writer(repo, provider)
+        provider.for_embedding_source do |owner|
+          owner.code_indexing? && owner.id == repo.organisation_id &&
+            ProjectRepository.joins(:project).exists?(id: repo.id, project_id: repo.project_id, organisation_id: owner.id,
+                                                      projects: { organisation_id: owner.id })
+        end
       end
-      private_class_method :verify_code_indexing!
 
       # A cancelled first build still protects the original writer. Its final
       # permission check must commit before HTTP. Keep the previous index until
@@ -106,11 +108,11 @@ module Lalabase
       def replace_standard(index:, symbols:, provider:, base:, file_paths: nil)
         repo = index.project_repository
         size = ProjectIndexerJob::LAYER_1_BATCH_SIZE
+        provider = repository_writer(repo, provider)
         dims = provider.expected_embedding_dims
         Tempfile.create(anonymous: true) do |buffer|
           buffer.binmode
           symbols.each_slice(size) do |batch|
-            verify_code_indexing!(repo)
             embed(repo, provider, batch).each do |vector|
               raise EmbeddingCountMismatch unless vector.size == dims
 
@@ -123,7 +125,6 @@ module Lalabase
             next false unless index.last_indexed_commit == base
 
             verify.call
-            verify_code_indexing!(repo)
             scope = CodeSymbol.where(project_repository_id: repo.id)
             scope = scope.where(file_path: file_paths) if file_paths
             ContentEmbedding.purge_for(embeddable_type: 'CodeSymbol', embeddable_ids: scope.select(:id))

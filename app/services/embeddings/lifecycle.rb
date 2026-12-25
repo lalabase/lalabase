@@ -240,10 +240,11 @@ module Embeddings
     # Local persistence only. The caller has already checked the provider
     # that sent the request. Recheck the original binding under the lock
     # protecting the source and the organisation, immediately before saving.
-    def store_standard
+    def store_standard(provider)
       snapshot(write: :exclusive) do |store|
         yield lambda {
           raise Refused, :closed unless store.verified? && store.org.ai_enabled? && store.legacy_access?(reader: false)
+          raise Refused, :source_withdrawn unless provider.embedding_source_allowed?(store.org)
         }
       end
     end

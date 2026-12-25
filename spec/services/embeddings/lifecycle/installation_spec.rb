@@ -10,6 +10,53 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     allow(described_class::Release).to receive(:installed?).and_return(true)
   end
 
+  %i[progress time run pages control].each do |label|
+    it "holds the inventory lock through activation for #{label} updates" do
+      hold_inside = Queue.new
+      proceed = Queue.new
+      permit
+      repo = create(:project_repository, project:)
+      indexed_symbol(repo:)
+      index = ProjectIndex.find_by!(project_repository: repo)
+      index.update!(layer_1_files_total: 1, layer_1_files_done: 1)
+      run = create(:project_index_run, project_repository: repo, status: 'ready', incremental: false, commit_sha: 'a' * 40, files_count: 1, symbols_added: 1)
+      if label == :pages
+        set = create(:documentation_set, project:, project_repository: repo)
+        sync = create(:documentation_sync_run, documentation_set: set)
+      end
+      transition(:start, approve_plan)
+      perform_build
+      ready = transition(:ready, live.resolve.order)
+      allow(described_class::Register).to receive(:record).and_wrap_original do |original, **args|
+        original.call(**args).tap do
+          if current_run == :first && args[:action] == :complete && args[:result] == :ok
+            hold_inside << true
+            Timeout.timeout(10) { proceed.pop }
+          end
+        end
+      end
+      first, pid = in_thread(:first) { operations.call(action: :complete, **identity, order: ready, release:) }
+      Timeout.timeout(10) { hold_inside.pop }
+      second, pid2 = in_thread(:second, tenant: org) do
+        case label
+        when :time then ProjectIndex.where(id: index.id).update_all(last_indexed_at: Time.current)
+        when :progress then index.update_column(:layer_1_files_done, 0)
+        when :run then ProjectIndexRun.where(id: run.id).update_all(incremental: true)
+        when :pages then sync.update_column(:pages_synced, 1)
+        when :control then ProjectIndex.where(id: index.id).update_all(last_indexed_commit: 'b' * 40)
+        end
+      end
+      waiting = waiting_for_lock?(pid2, within: 3)
+      proceed << true
+      reply = values_of(first, second)
+      expect(reply.first.fetch(:order).state).to eq('completed')
+      expect(reply.last).to be_truthy
+      expect(waiting).to be(true)
+    ensure
+      stop([first, second], [pid, pid2], proceed)
+    end
+  end
+
   def existing_index
     space = Embeddings::EnsureSpace.call(organisation: org)
     org.update_column(:active_embedding_space_id, space.id)
@@ -336,6 +383,107 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
       permit
       transition(:abort, start_build, reason: 'operator')
       clear_enqueued_jobs
+    end
+
+    context 'with Vertex' do
+      include_context 'native access', 'google'
+
+      %i[disable detach].product([0, 1]).each do |action, at|
+        it "stops before the next prediction on #{action} after #{at} signatures" do
+          repo = create(:project_repository, project:)
+          old = indexed_symbol(repo:)
+          index = ProjectIndex.find_by!(project_repository: repo)
+          attributes = old.attributes.symbolize_keys.slice(*Lalabase::Indexer::SymbolPersistence::EXTRACTED)
+          incoming = Array.new(2) { |i| attributes.merge(signature: "def item_#{i}", name: "item_#{i}") }
+          provider = Lalabase::Llm::Factory.for_embeddings(org, space: :configured)
+          wire.on_request = lambda do |_call|
+            next_operation
+            expect(db.transaction_open?).to be(false)
+            if transfers.size == at
+              Organisation.find(org.id).update!(code_indexing_enabled: false) if action == :disable
+              ProjectRepository.find(repo.id).destroy! if action == :detach
+            end
+            nil
+          end
+          expect do
+            Lalabase::Indexer::SymbolPersistence.replace_standard(index:, symbols: incoming, provider:, base: index.last_indexed_commit) do
+              { last_indexed_commit: 'b' * 40 }
+            end
+          end.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+          expect(transfers).to eq([native.request('vertex')] * at)
+          expect(mints).to eq(1)
+          expect(ContentEmbedding.count).to eq(0)
+        end
+      end
+
+      %i[note project fragment].each do |kind|
+        it "does not send a withdrawn #{kind} after OAuth" do
+          if kind == :project
+            item = create(:project_capability, project:, description: 'ordinary text')
+          else
+            item = create(:note, organisation: org, project:, creator: admin, content: 'first')
+            item.fragments.create!(organisation: org, version_token: 'first', plain_text_content: 'first') if kind == :fragment
+          end
+          wire.on_request = lambda do |call|
+            next_operation
+            if call.last == 'mint'
+              if kind == :project
+                item.update_column(:description, 'changed')
+              else
+                item.update_column(:create_embeddings, false)
+              end
+            end
+            nil
+          end
+          if kind == :note
+            EmbeddingProcessingJob.new.perform(record_class: Note, record_id: item.id)
+          else
+            expect do
+              Embeddings::OrganisationReindexer.call(organisation: org, metered: true)
+            end.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+          end
+          expect(transfers).to be_empty
+          expect(mints).to eq(1)
+          expect(ContentEmbedding.count).to eq(0)
+          expect(org.ai_usages).to be_empty
+        end
+      end
+    end
+
+    [[:control, 2], [:revoke, 2], [:disable, 1], [:disable, 2], [:restart, 2]].each do |change, seq|
+      it "protects generated project vectors on #{change} during request #{seq}" do
+        approved = approve_plan if change == :restart
+        repo = create(:project_repository, project:)
+        create(:project_index, project_repository: repo, status: 'pending')
+        vision = instance_double(Lalabase::Indexer::VisionGenerator, call: { content: 'vision', language: 'en' })
+        cap = { name: 'Search', description: 'description', key_modules: [] }
+        capabilities = instance_double(Lalabase::Indexer::CapabilityGenerator, call: { capabilities: [cap] })
+        allow(Lalabase::Indexer::VisionGenerator).to receive(:new).and_return(vision)
+        allow(Lalabase::Indexer::CapabilityGenerator).to receive(:new).and_return(capabilities)
+        allow(Lalabase::Llm::Factory).to receive(:for_feature).and_call_original
+        allow(Lalabase::Llm::Factory).to receive(:for_feature).with(:repository_indexing, anything, lane: :chat).and_return(nil)
+        wire.on_request = lambda do |_call|
+          next_operation
+          if wire.calls.size == seq
+            run_action(:revoke, credential_id: credential.id, **revocation) if change == :revoke
+            transition(:start, approved) if change == :restart
+            Organisation.find(org.id).update!(code_indexing_enabled: false) if change == :disable
+          end
+          nil
+        end
+        Dir.mktmpdir do |dir|
+          cloner = instance_double(Lalabase::Indexer::GitCloner, cloned_commit: 'b' * 40)
+          allow(cloner).to receive(:call).and_yield(Pathname(dir))
+          allow(Lalabase::Indexer::GitCloner).to receive(:new).and_return(cloner)
+          if change == :control
+            ProjectIndexerJob.new.perform(repo)
+          else
+            expect { ProjectIndexerJob.new.perform(repo) }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+          end
+        end
+        expect(wire.calls.size).to eq(seq)
+        expect(ContentEmbedding.count).to eq(change == :control ? 2 : seq - 1)
+      end
     end
 
     it 'keeps one paid vector for the same note across deliveries' do

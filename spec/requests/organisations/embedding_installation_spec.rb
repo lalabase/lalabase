@@ -139,6 +139,46 @@ RSpec.describe Embeddings::Lifecycle, 'installed settings', type: :request, ci_g
       expect(wire.calls).to be_empty
     end
 
+    %i[base token].each do |change|
+      it "refuses a new #{change} on the same access after removing a package" do
+        org.update_column(:embedding_access_token, nil)
+        input = ticket_text('available after upgrade')
+        key = Lalabase::Llm::Factory.embedding_space_for(org, space: :configured)
+        create(:content_embedding, organisation: org, embeddable: input, **key)
+        confirm(nil, **Actors::SelectAiPackage.selection_params(org.reload, package: nil))
+        expect(org.reload.ai_package_id).to be_nil
+        access = Admin::AiCredential.find(credential.id)
+        access.update!(change == :base ? { api_base: 'https://other.example.com/v1' } : { access_token: wire.key('other') })
+        confirm(package.reload, **Actors::SelectAiPackage.selection_params(org.reload, package:))
+        expect(org.reload.ai_package_id).to be_nil
+        expect(open_choice(package)).to have_css('[data-model-check="cutover"]')
+        expect(wire.calls).to be_empty
+      end
+    end
+
+    %i[before after].each do |when_declared|
+      it "accepts a confirmed rotation declared #{when_declared} removal on the original deployment only" do
+        org.update_column(:embedding_access_token, nil)
+        proof = attest if when_declared == :before
+        confirm(nil, **Actors::SelectAiPackage.selection_params(org.reload, package: nil))
+        expect(org.reload.ai_package_id).to be_nil
+        proof ||= attest
+        credential.update_column(:access_token, wire.key('other'))
+        expect(open_choice(package.reload)).to have_css('[data-model-check="cutover"]')
+        facts = run_action(:inspect_access, credential_id: credential.id)
+        run_action(:confirm, **facts, account_id: proof.fetch(:account_id), same_account: true)
+        confirm(package, **standard_fields(package))
+        expect(org.reload.ai_package_id).to eq(package.id)
+        Embeddings::StandardIndex.embed('sample', org)
+        expect(wire.calls.pluck(1, 4)).to eq([%w[vectors.example.com other]])
+        credential.update_column(:api_base, 'https://other.example.com/v1')
+        facts = run_action(:inspect_access, credential_id: credential.id)
+        run_action(:confirm, **facts, account_id: proof.fetch(:account_id), same_account: true, tokens_per_input: 1000)
+        expect { Embeddings::StandardIndex.embed('sample', org) }.to raise_error(Lalabase::Llm::Factory::MissingCredentialError)
+        expect(wire.calls.size).to eq(1)
+      end
+    end
+
     it 'allows restoring the exact active access without starting another build' do
       space = Embeddings::EnsureSpace.call(organisation: org)
       org.update_columns(active_embedding_space_id: space.id, ai_package_id: nil, ai_package_tier_key: nil, embedding_access_token: nil)

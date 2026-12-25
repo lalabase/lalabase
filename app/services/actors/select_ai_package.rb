@@ -205,10 +205,14 @@ module Actors
     # last active space so its vectors cannot be claimed by another account
     # through a subsequent first selection. This does not start a build.
     def retain_search_access
-      return unless ::Embeddings::Installation.installed? && @organisation.ai_enabled? && !@organisation.active_embedding_space_id
-      return unless Factory.embedding_destination_key(@organisation, package: :current)
+      return unless ::Embeddings::Installation.installed?
 
-      @organisation.active_embedding_space = ::Embeddings::EnsureSpace.call(organisation: @organisation)
+      unless @organisation.active_embedding_space_id
+        return unless @organisation.ai_enabled? && Factory.embedding_destination_key(@organisation, package: :current)
+
+        @organisation.active_embedding_space = ::Embeddings::EnsureSpace.call(organisation: @organisation)
+      end
+      ::Embeddings::Installation.retain_standard(@organisation.active_embedding_space)
     end
 
     def confirm_selection!(package, tier_key)
@@ -345,6 +349,12 @@ module Actors
       reject!(:package_not_found) if requested.present? && target.nil?
 
       catalogue = AiPackage.where(id: [current, target].compact)
+      if !@review && current != target && ::Embeddings::Installation.installed?
+        # Keep the reviewed credential version stable through the audit
+        # and the binding of the former space, including on re-selection.
+        ids = catalogue.order(:id).lock('FOR SHARE').pluck(:embedding_credential_id)
+        AiCredential.where(id: ids.compact).order(:id).lock('FOR SHARE').load
+      end
       catalogue = if @review || current == target
                     catalogue.includes(:embedding_credential, tiers: :chat_credential)
                   else

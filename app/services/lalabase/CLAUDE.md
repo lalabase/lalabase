@@ -362,8 +362,13 @@ Important:
      Only the approved target uses the new model. After a cancelled first
      build, `Indexer::SymbolPersistence.replace_standard` stages the new
      vectors in an anonymous file before the local transaction. It checks
-     code indexing before each batch and under the organisation lock before
-     replacing symbols. A changed revision or permission leaves the old rows intact.
+     code indexing and repository ownership at every physical request,
+     even between the token exchange and the first prediction. The
+     `Provider.for_embedding_source` copy keeps the permission check
+     with the source. It covers generated project texts, document
+     fragments and catch-up as well. A changed revision or permission
+     leaves the old rows intact. The local write rechecks the source
+     under the organisation lock.
    * For a generation the factory reports usage per physical response before
      validating vectors, including paid failures. The lifecycle settles a build
      against its reservation. If the deployment changes in flight, the worker

@@ -30,11 +30,15 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   Customers see the estimate and limit in credits before approving a model
   change. Confirmation alone starts no work. Cancelling the first build keeps
   the original account binding and allows ordinary edits through that access.
-  Clearing a package cannot transfer the index to a different account.
+  The comparison shows the model serving searches during the first build.
+  Removing a package keeps the previous credential version on record. A
+  rotation requires confirmation of the original account and deployment.
+  After cancellation, each transfer and write rechecks source permissions.
   Activation requires a full symbol count for the current repository revision.
+  Changes to the count and run history wait for activation to finish.
   When AI is off, the review leaves unmeasured totals unknown.
-  Local full text remains available when sending is suspended. The package list, model review and index status start with
-  a summary. Customers can expand the technical details without changing
+  Local full text remains available when sending is suspended. The package
+  list, model review and index status start with a summary. Customers can expand the technical details without changing
   the offer or starting a build. Once enabled, package selection cannot
   start a standard rebuild before the first migration. Changes to the
   reviewed terms block delivery and activation. A deployment change during

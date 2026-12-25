@@ -12,7 +12,27 @@ module Embeddings
         raise Refused, :own_access unless Lifecycle.uuid?(credential_id)
 
         @key = "binding:#{organisation_id}:#{credential_id}"
+        @retained_key = "standard:#{organisation_id}:#{credential_id}"
         @credential_id = credential_id
+      end
+
+      # A space only stores the id of a system credential. When the package
+      # is removed, remember the version that could read its vectors. Never
+      # replace this evidence with a later, unconfirmed version of the row.
+      def retain
+        return if retained
+
+        proof = current
+        Register.write(@retained_key, { revision: access.revision, account_id: proof&.fetch('account_id'),
+                                        deployment: proof&.fetch('deployment') })
+      end
+
+      def retained_access?
+        return true unless retained
+        return retained['revision'] == access.revision && !saved unless retained['account_id']
+
+        proof = current
+        proof && proof['account_id'] == retained['account_id'] && proof['deployment'] == retained['deployment']
       end
 
       def describe
@@ -56,6 +76,12 @@ module Embeddings
         end
         proof = proof.merge('id' => SecureRandom.uuid, 'actor_id' => actor_id, 'action' => action)
         Register.write(@key, proof)
+        # A first declaration can establish the account only while the
+        # retained version itself is still available for inspection.
+        if action == :declare && retained && !retained['account_id'] && retained['revision'] == proof['revision']
+          binding = proof.slice('account_id', 'deployment')
+          Register.write(@retained_key, retained.merge(binding))
+        end
         proof
       end
 
@@ -68,6 +94,10 @@ module Embeddings
       end
 
       private
+
+      def retained
+        @retained ||= Register.read(@retained_key)
+      end
 
       def saved
         @saved ||= Register.read(@key)

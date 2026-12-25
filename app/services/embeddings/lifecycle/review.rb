@@ -68,9 +68,14 @@ module Embeddings
       def check(organisation:, user:, package:)
         own!(organisation)
         report = @lifecycle.appraise(actor: user, package_id: package&.id)
-        Check.new(overview: summary(report.decision), verdict: verdict(report), choice: report.choice,
-                  reason: report.refusal && word(report.refusal), candidate: stamp(report.candidate), changes: changes(report.decision.active, report.candidate),
-                  today: report.today && Today.new(**report.today), estimate: estimate(report), progress: report.progress,
+        reader = standard_reader(report.decision)
+        overview = summary(report.decision, reader:)
+        today = report.today && Today.new(**report.today)
+        today ||= Today.new(package_id: overview.search.package_id, known: true, recipient: overview.search.recipient) if reader
+        Check.new(overview:, verdict: verdict(report), choice: report.choice,
+                  reason: report.refusal && word(report.refusal), candidate: stamp(report.candidate),
+                  changes: changes(report.decision.active || reader&.first, report.candidate),
+                  today:, estimate: estimate(report), progress: report.progress,
                   source: report.source, destination: report.destination, missing: report.missing, source_kept: report.source_kept,
                   price: report.offer&.price, token: report.offer && seal(report, user))
       rescue Refused => e
@@ -131,18 +136,31 @@ module Embeddings
         !Lalabase::Llm::Factory.embedding_switch?(organisation, package:)
       end
 
-      def summary(decision)
+      def standard_reader(decision)
+        return unless @independent && !decision.active && (decision.order || decision.gap) && Store.legacy_reader?(@organisation_id)
+
+        org = Organisation.find(@organisation_id)
+        authority = Authority::Verified.new(organisation_id: @organisation_id)
+        description = Lalabase::Llm::Factory.standard_reader_description(org, authority:)
+        return unless description
+
+        blocker = Lalabase::Llm::Factory.embedding_search_blocker(org)
+        [description.first, Way.new(stamp: stamp(description.first), package_id: org.ai_package_id,
+                                    reason: blocker && word(blocker), recipient: description.last)]
+      end
+
+      def summary(decision, reader: standard_reader(decision))
         state = state(decision)
         search, indexing = %i[reader writer].map { |role| way(decision.outlook.fetch(role), decision.recipients.fetch(role)) }
         reason = held_up(state, decision)
-        if @independent && !decision.active && (decision.order || decision.gap) && Store.legacy_reader?(@organisation_id)
-          blocker = Lalabase::Llm::Factory.embedding_search_blocker(Organisation.find(@organisation_id))
-          search = search.with(reason: blocker && word(blocker), stamp: stamp(decision.approved || decision.proposal))
+        active = decision.active || reader&.first
+        if reader
+          search = reader.last
           indexing = search if !decision.order || state == :approved
         end
         third = decision.proposal unless [decision.active, decision.approved].include?(decision.proposal)
-        Overview.new(state:, reason:, ai_enabled: decision.ai_enabled, active: stamp(decision.active), proposed: stamp(decision.proposal),
-                     approved: stamp(decision.approved), changes: decision.order ? [] : changes(decision.active, decision.proposal),
+        Overview.new(state:, reason:, ai_enabled: decision.ai_enabled, active: stamp(active), proposed: stamp(decision.proposal),
+                     approved: stamp(decision.approved), changes: decision.order ? [] : changes(active, decision.proposal),
                      search:, indexing:, gap: decision.gap, later: decision.order.present? && third.present?, order_scope: decision.order_scope,
                      next_step: next_step(state, reason, closed: search.reason || indexing.reason, gap: decision.gap))
       end

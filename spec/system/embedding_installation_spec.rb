@@ -34,6 +34,31 @@ RSpec.describe Embeddings::Lifecycle, 'customer review with a verified access', 
     expect(page).to have_no_css('form input[name="search_details"]', visible: :all)
   end
 
+  context 'during the first native build', :first_approval do
+    include_context 'native access', 'openai'
+
+    %i[de en].each do |language|
+      it "shows the actual reader before activation in both views in #{language}" do
+        admin.update!(language_preference: language.to_s)
+        space = Embeddings::EnsureSpace.call(organisation: org)
+        org.update_column(:active_embedding_space_id, space.id)
+        permit
+        start_build
+        destination = publish('text-embedding-3-small')
+        sign_in admin
+        I18n.with_locale(language) do
+          visit confirm_package_organisation_ai_settings_path(org, ai_package_id: destination.id)
+          2.times do
+            expect(page).to have_css('[data-model-side="today"]', text: space.embedding_model)
+            expect(page).to have_css('[data-model-order]', text: package.embedding_model)
+            toggle_details
+          end
+          expect(wire.calls).to be_empty
+        end
+      end
+    end
+  end
+
   %i[de en].each do |language|
     it "explains the initial migration before a package change in #{language}", :first_approval do
       admin.update!(language_preference: language.to_s)

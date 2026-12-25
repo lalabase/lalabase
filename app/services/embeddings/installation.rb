@@ -20,6 +20,21 @@ module Embeddings
       installed? && Lifecycle::Store.managed?(organisation_id)
     end
 
+    def retain_standard(space)
+      return unless space&.ai_credential_id
+
+      Lifecycle::Release.remember!
+      Lifecycle::Attestation.new(organisation_id: space.organisation_id, credential_id: space.ai_credential_id).retain
+    end
+
+    def retained_access?(space)
+      return true unless installed? && space.ai_credential_id
+
+      Lifecycle::Attestation.new(organisation_id: space.organisation_id, credential_id: space.ai_credential_id).retained_access?
+    rescue Lifecycle::Refused
+      false
+    end
+
     def legacy_reader?(organisation_id)
       !installed? || Lifecycle::Store.legacy_reader?(organisation_id)
     end
@@ -49,7 +64,7 @@ module Embeddings
       return ContentEmbedding.transaction { yield -> { provider.verify_embedding_access! } } unless bound_standard?(organisation.id)
 
       provider.verify_indexing_access!(organisation)
-      Lifecycle.new(organisation_id: organisation.id, authority: authority(organisation.id)).store_standard(&write)
+      Lifecycle.new(organisation_id: organisation.id, authority: authority(organisation.id)).store_standard(provider, &write)
     rescue Lifecycle::Refused
       raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed), cause: nil
     end

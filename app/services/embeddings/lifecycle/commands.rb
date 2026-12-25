@@ -172,7 +172,8 @@ module Embeddings
 
       def verify!(row, order, action)
         expected = @authority.inventory(order, action:, **authority_context)
-        Completeness.new(org: @org, order:, target: @store.generation(row), cuts: @cuts).verify!(expected, action:)
+        match = Completeness.new(org: @org, order:, target: @store.generation(row), cuts: @cuts, require_full_scan: @store.verified?)
+        match.verify!(expected, action:)
       end
 
       # The predecessor first: it frees the one place of the current

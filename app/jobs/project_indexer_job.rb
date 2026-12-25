@@ -75,7 +75,7 @@ class ProjectIndexerJob < ApplicationJob
       scan = Lalabase::Indexer::RepoScanner.new(path).call
       if first_repo_for_project?(project)
         standing = []
-        return false unless generate_layer_4_and_3(project, repo.organisation, scan, &check_access)
+        return false unless generate_layer_4_and_3(project, repo, scan, &check_access)
       end
       return false unless generate_layer_1(repo, index, path, &check_access)
     end
@@ -132,7 +132,8 @@ class ProjectIndexerJob < ApplicationJob
     !ProjectLayer4Vision.exists?(project_id: project.id)
   end
 
-  def generate_layer_4_and_3(project, organisation, scan, &check_access)
+  def generate_layer_4_and_3(project, repo, scan, &check_access)
+    organisation = repo.organisation
     return false unless check_access.call
 
     # The CHAT half of :repository_indexing (KI-Pakete P3). `lane:` is mandatory
@@ -144,6 +145,8 @@ class ProjectIndexerJob < ApplicationJob
     # once, so a curated org runs them on its package's cheapest rung.
     chat_provider  = Lalabase::Llm::Factory.for_feature(:repository_indexing, organisation, lane: :chat)
     embed_provider = embedding_provider(organisation)
+    bound = embed_provider && Embeddings::Installation.bound_standard?(organisation.id)
+    embed_provider = Lalabase::Indexer::SymbolPersistence.repository_writer(repo, embed_provider) if bound
 
     return false unless persist_vision(project, organisation, chat_provider, embed_provider, scan, &check_access)
 
@@ -161,7 +164,7 @@ class ProjectIndexerJob < ApplicationJob
     # Vision + its sidecar row (triple + source_hash) in ONE transaction (m1). The
     # rescue below stays OUTSIDE it, so a Vision unique conflict rolls BOTH back
     # (idempotent skip).
-    ActiveRecord::Base.transaction do
+    store_project_text(organisation, embed_provider) do
       vision = ProjectLayer4Vision.create!(
         project: project,
         organisation: organisation,
@@ -193,7 +196,7 @@ class ProjectIndexerJob < ApplicationJob
       # Capability + its sidecar row (triple + source_hash) in ONE transaction (m1);
       # the per-iteration rescue stays OUTSIDE it so a name conflict rolls BOTH back
       # and skips.
-      ActiveRecord::Base.transaction do
+      store_project_text(organisation, embed_provider) do
         capability = ProjectCapability.create!(
           project: project,
           organisation: organisation,
@@ -209,6 +212,15 @@ class ProjectIndexerJob < ApplicationJob
       # construction only the CAPABILITY's (project_id, name) index can conflict:
       # the sidecar references the fresh Capability UUID, so its triple can't pre-exist.
       Rails.logger.info "ProjectIndexerJob: Capability #{cap[:name]} already exists for project #{project.id}, skipping"
+    end
+  end
+
+  def store_project_text(organisation, provider, &write)
+    return ActiveRecord::Base.transaction(&write) unless provider && Embeddings::Installation.bound_standard?(organisation.id)
+
+    Embeddings::Installation.store_standard(organisation, provider) do |verify|
+      verify.call
+      yield
     end
   end
 

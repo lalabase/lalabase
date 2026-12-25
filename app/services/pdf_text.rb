@@ -1,0 +1,120 @@
+# frozen_string_literal: true
+
+require 'io/wait'
+
+# Reads the text of a PDF with Poppler's pdftotext, in a process of its own that is
+# ended once it runs too long, uses too much CPU or writes too much. A PDF comes from
+# whoever uploaded it, and a crafted one can make a reader compute without end: until
+# 2026-12-25 pdf-reader read PDFs here, inside the job's process, and a small file of
+# nested form XObjects hung it for good (CVE-2026-159134). In a process of its own such
+# a file costs one bounded run.
+#
+# The PDF goes in on standard input and the text comes out on standard output, so no
+# file name stands in the command. The process gets no environment but PATH: nothing
+# of the application's secrets reaches a reader of foreign files.
+#
+# ⚠️ The ending of a process that overruns (TERM, a grace period, KILL) is the one
+# Lalabase::Indexer::GitCloner#kill_process_tree! uses for git. Two copies on purpose
+# for now: that one drains stderr of a git run, this one reads stdout with a cap.
+class PdfText
+  class Failed < StandardError; end
+
+  COMMAND = %w[pdftotext -q -enc UTF-8 -layout - -].freeze
+  TIMEOUT_SECONDS = 60
+  CPU_SECONDS = 60
+  # Only set on Linux: macOS refuses an address space limit (setrlimit answers EINVAL).
+  ADDRESS_SPACE_BYTES = 2.gigabytes
+  MAX_TEXT_BYTES = 10.megabytes
+  TERM_GRACE_SECONDS = 2
+  READ_CHUNK_BYTES = 64.kilobytes
+
+  def self.call(path:) = new(path:).call
+
+  def initialize(path:)
+    @path = path
+  end
+
+  # The text, pages apart by a line break as before; raises Failed with a reason that
+  # names no file.
+  def call
+    stdout, writer = IO.pipe
+    stdout.binmode
+    waiter = start(writer)
+    writer.close
+    text = read_text(stdout, waiter)
+    status = waiter.value
+    raise Failed, "pdftotext ended with #{describe(status)}" unless status.success?
+
+    text.force_encoding(Encoding::UTF_8).scrub.tr("\f", "\n")
+  ensure
+    writer.close unless writer.nil? || writer.closed?
+    stop(waiter) if waiter&.alive?
+    stdout&.close
+  end
+
+  private
+
+  def start(writer)
+    ::File.open(@path, 'rb') do |pdf|
+      pid = Process.spawn({ 'PATH' => ENV.fetch('PATH', '/usr/bin:/bin') }, *COMMAND,
+                          in: pdf, out: writer, err: ::File::NULL, unsetenv_others: true, **limits)
+      Process.detach(pid)
+    end
+  rescue Errno::ENOENT => e
+    raise unless ::File.exist?(@path)
+
+    raise Failed, "pdftotext is not installed (the package poppler-utils): #{e.class}"
+  end
+
+  # The CPU limit catches a run the clock would only catch later; a core file is never
+  # written, whichever signal ends it.
+  def limits
+    found = { rlimit_cpu: CPU_SECONDS, rlimit_core: 0 }
+    found[:rlimit_as] = ADDRESS_SPACE_BYTES if RUBY_PLATFORM.include?('linux')
+    found
+  end
+
+  def read_text(stdout, waiter)
+    deadline = clock + TIMEOUT_SECONDS
+    text = String.new(encoding: Encoding::BINARY)
+    loop do
+      left = deadline - clock
+      overrun!(waiter, "took longer than #{TIMEOUT_SECONDS} s") unless left.positive?
+      next unless stdout.wait_readable(left)
+
+      chunk = stdout.read_nonblock(READ_CHUNK_BYTES, exception: false)
+      break if chunk.nil?
+      next if chunk == :wait_readable
+
+      text << chunk
+      overrun!(waiter, "wrote more than #{MAX_TEXT_BYTES} bytes of text") if text.bytesize > MAX_TEXT_BYTES
+    end
+    overrun!(waiter, "took longer than #{TIMEOUT_SECONDS} s") unless waiter.join([deadline - clock, 0].max)
+    text
+  end
+
+  def overrun!(waiter, reason)
+    stop(waiter)
+    raise Failed, "pdftotext #{reason}"
+  end
+
+  def stop(waiter)
+    signal(waiter, 'TERM')
+    return if waiter.join(TERM_GRACE_SECONDS)
+
+    signal(waiter, 'KILL')
+    waiter.join
+  end
+
+  def signal(waiter, name)
+    Process.kill(name, waiter.pid) if waiter.alive?
+  rescue Errno::ESRCH
+    nil
+  end
+
+  def describe(status)
+    status.signaled? ? "signal #{Signal.signame(status.termsig)}" : "exit #{status.exitstatus}"
+  end
+
+  def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+end

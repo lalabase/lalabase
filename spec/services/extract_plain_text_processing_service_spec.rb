@@ -91,6 +91,19 @@ RSpec.describe ExtractPlainTextProcessingService do
       expect(document_holder.plain_text_version.lines.map(&:strip).compact_blank).to eq(['Angebot für die Küche', 'Seite zwei'])
       expect(document_holder.plain_text_word_count).to eq(6)
     end
+
+    # A scanned PDF holds no text: read and found empty, never "ask again later".
+    it 'gibt einem echten PDF ohne Text den Status empty, nicht unavailable' do
+      file = Tempfile.new(['scan', '.pdf'], binmode: true)
+      file.write(MinimalPdf.pages(''))
+      file.flush
+      allow(attachment).to receive(:open).and_yield(file)
+
+      expect(subject.process).to be false
+
+      expect(described_class.text_status(document_holder.plain_text_version, content_type)).to eq('empty')
+      expect(document_holder.plain_text_word_count).to eq(0)
+    end
   end
 
   # ---------------------------------------------------------------------------

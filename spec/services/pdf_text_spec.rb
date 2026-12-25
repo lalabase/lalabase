@@ -41,6 +41,16 @@ RSpec.describe PdfText, :ci_guard do
       expect(text).to be_valid_encoding
     end
 
+    # pdf-reader laid a page out as it stands, and so does -layout: without it, Poppler
+    # reads each cell of a row as a block of its own, on a line of its own.
+    it 'keeps the cells of a table row on one line' do
+      file = pdf_file(MinimalPdf.row('Artikel', 'Menge', 'Preis'))
+
+      text = described_class.call(path: file.path)
+
+      expect(text.lines.map(&:squish).compact_blank).to eq(['Artikel Menge Preis'])
+    end
+
     it 'fails for bytes that are no PDF, naming no file' do
       file = pdf_file('this is no pdf')
 
@@ -109,9 +119,13 @@ RSpec.describe PdfText, :ci_guard do
     it 'takes the text up to the limit whole, and cuts one byte over it' do
       stub_const('PdfText::COMMAND', %w[cat])
       stub_const('PdfText::MAX_TEXT_BYTES', 300)
+      allow(Rails.logger).to receive(:warn)
 
       expect(described_class.call(path: pdf_file('a' * 300).path)).to eq('a' * 300)
+      expect(Rails.logger).not_to have_received(:warn)
+
       expect(described_class.call(path: pdf_file('a' * 301).path)).to eq('a' * 300)
+      expect(Rails.logger).to have_received(:warn).with('[PdfText] text cut at 300 bytes').once
     end
 
     it 'cuts a longer text at its last line break within the limit, never inside a character' do
@@ -166,8 +180,13 @@ RSpec.describe PdfText, :ci_guard do
 
       expect(Process).to have_received(:spawn) do |*, options|
         expect(options).to include(rlimit_cpu: 60, rlimit_core: 0, unsetenv_others: true)
-        expect(options.key?(:rlimit_as)).to eq(RUBY_PLATFORM.include?('linux'))
+        expect(options[:rlimit_as]).to eq(RUBY_PLATFORM.include?('linux') ? 2.gigabytes : nil)
       end
+    end
+
+    # The changelog and the notes for the deploy name these two.
+    it 'gives a run 60 seconds and keeps 10 MB of its text' do
+      expect([described_class::TIMEOUT_SECONDS, described_class::MAX_TEXT_BYTES]).to eq([60, 10.megabytes])
     end
 
     it 'names a run ended by a signal' do

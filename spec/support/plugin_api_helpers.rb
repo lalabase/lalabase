@@ -22,6 +22,8 @@ module PluginApiHelpers
 
   def sample_plugin_root = Rails.root.join('spec/fixtures/plugins/sample-plugin')
 
+  def registry = Lalabase::PluginApi::Internal::Registry
+
   # A directory of its own for one example: German and English for the plugin, and the files of
   # the example by their path. A file that is nil is left out.
   def plugin_directory(id = 'sample-plugin', **files)

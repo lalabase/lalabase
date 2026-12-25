@@ -5,6 +5,8 @@ module Lalabase
     module Internal
       # Checks one registration. The first violation raises a Rejection and ends it.
       class Inspection
+        include Rejecting
+
         def initialize(id:, manifest:, package:, locale_files:)
           @id = id
           @data = manifest
@@ -42,11 +44,11 @@ module Lalabase
         def check_identifier
           return if Names.id?(@id)
 
-          raise Rejection.new(:invalid_identifier, "#{Wording.show(@id)} is no identifier: it must be the name of the gem, in lowercase letters, digits and single hyphens")
+          reject(:invalid_identifier, "#{Wording.show(@id)} is no identifier: it must be the name of the gem, in lowercase letters, digits and single hyphens")
         end
 
         def check_gem
-          raise Rejection.new(:not_in_bundle, "no gem in the bundle is named #{@id}") unless @package
+          reject(:not_in_bundle, "no gem in the bundle is named #{@id}") unless @package
           return unless @package.gem?
 
           compare_with_gemspec(:api, :gemspec_api_differs) { |announced, range| same_range?(announced, range) }
@@ -57,10 +59,10 @@ module Lalabase
         def compare_with_gemspec(key, code)
           name = Manifest::GEMSPEC_METADATA.fetch(key)
           announced = @package.announced(name)
-          raise Rejection.new(code, "#{key}: #{name} in the gemspec must be a String, not #{Wording.show(announced)}") unless announced.nil? || announced.is_a?(::String)
+          reject(code, "#{key}: #{name} in the gemspec must be a String, not #{Wording.show(announced)}") unless announced.nil? || announced.is_a?(::String)
           return if announced && yield(announced, @data[key])
 
-          raise Rejection.new(code, "#{key}: the manifest says #{Wording.show(@data[key])}, #{name} in the gemspec says #{announced ? Wording.show(announced) : 'nothing'}")
+          reject(code, "#{key}: the manifest says #{Wording.show(@data[key])}, #{name} in the gemspec says #{announced ? Wording.show(announced) : 'nothing'}")
         end
 
         # As RubyGems reads them: '~>1.0' is '~> 1.0'.

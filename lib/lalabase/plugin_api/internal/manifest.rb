@@ -6,6 +6,8 @@ module Lalabase
       # What a manifest may say, and the checks that need nothing but the manifest. The
       # fingerprint of the API is built from these constants.
       class Manifest
+        include Rejecting
+
         REQUIRED = { api: ::String, version: ::String, name: ::Symbol, description: ::Symbol, data_use: ::Symbol, surfaces: ::Hash }.freeze
         OPTIONAL = { assets: ::Hash, experimental: ::Hash }.freeze
 
@@ -157,8 +159,6 @@ module Lalabase
         def list(names) = names.join(', ')
 
         def show(value) = Wording.show(value)
-
-        def reject(code, reason) = raise(Rejection.new(code, reason))
       end
     end
   end

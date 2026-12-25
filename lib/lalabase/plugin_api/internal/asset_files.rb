@@ -6,6 +6,8 @@ module Lalabase
       # Checks the files behind the names under `assets:`. Each lies in the asset folder of the
       # plugin, where the asset pipeline looks for files of its kind.
       class AssetFiles
+        include Rejecting
+
         DIRECTORIES = { stylesheets: 'app/assets/stylesheets', controllers: 'app/assets/javascripts', modules: 'app/assets/javascripts' }.freeze
 
         # The identifiers of the Stimulus controllers of Lalabase, from the names of their files
@@ -32,6 +34,8 @@ module Lalabase
         private
 
         def check_controllers(identifiers)
+          return if identifiers.empty?
+
           taken = (identifiers & self.class.core_controllers).first
           reject :controller_identifier_taken, "assets.controllers: #{Wording.show(taken)} is a controller of Lalabase" if taken
         end
@@ -47,8 +51,6 @@ module Lalabase
 
           reject :asset_outside_folder, "#{name} is a link that leads out of #{folder} of the plugin"
         end
-
-        def reject(code, reason) = raise(Rejection.new(code, reason))
       end
     end
   end

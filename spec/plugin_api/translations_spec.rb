@@ -7,8 +7,6 @@ require 'lalabase/plugin_api/test_kit'
 # `to_prepare` of a boot I18n has none of them yet (boot_spec.rb), and a key that exists in
 # German only would count as English there, because the core falls back to German.
 RSpec.describe Lalabase::PluginApi, 'translations', :ci_guard do
-  def registry = Lalabase::PluginApi::Internal::Registry
-
   def register(root, id = 'sample-plugin', **changes) = kit.register_fixture(id, root:, **plugin_manifest(id, **changes))
 
   def expect_rejected(registration, code, *words, id: 'sample-plugin')

@@ -14,8 +14,6 @@ RSpec.describe 'Lalabase::PluginApi::TestKit', :ci_guard do
     e
   end
 
-  def registry = Lalabase::PluginApi::Internal::Registry
-
   def locale_paths = Rails.application.config.i18n.railties_load_path
 
   let(:root) { Rails.root.join('spec/fixtures/plugins/sample-plugin') }

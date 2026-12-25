@@ -7,6 +7,8 @@ module Lalabase
       # root of the plugin, and nobody else may create it: otherwise a plugin changes a text of
       # the core or of another plugin, or gets theirs under its own keys.
       class Translations
+        include Rejecting
+
         LANGUAGES = { de: 'German', en: 'English' }.freeze
 
         def initialize(names, root, locale_files)
@@ -66,8 +68,6 @@ module Lalabase
           end
           reject :translation_missing, "#{field}: #{key} has no text in #{missing.values.join(' and ')}" if missing.any?
         end
-
-        def reject(code, reason) = raise(Rejection.new(code, reason))
       end
     end
   end

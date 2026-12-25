@@ -57,9 +57,8 @@ module Lalabase
           end
 
           def reject(error, known, **data)
-            unexpected = !error.is_a?(Rejection)
-            reason = unexpected ? "a check ended with an unexpected #{error.class}" : error.message
-            entry = Entry.new(**data, registration: Registration.new(reason), code: unexpected ? :unexpected_error : error.code)
+            rejection = error.is_a?(Rejection) ? error : Rejection.new(:unexpected_error, "a check ended with an unexpected #{error.class}")
+            entry = Entry.new(**data, registration: Registration.new(rejection.message), code: rejection.code)
             known.nil? && Names.id?(entry.id) ? keep(entry) : entry
           end
 

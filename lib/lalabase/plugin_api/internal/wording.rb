@@ -28,8 +28,7 @@ module Lalabase
 
         # A reason or a warning: one line, cut where a plugin made it very long.
         def self.sentence(text)
-          text = line(text)
-          text.length > LONGEST_SENTENCE ? "#{text.first(LONGEST_SENTENCE)}..." : text
+          cut(line(text), LONGEST_SENTENCE)
         end
 
         # The first names of a list, and how many more there are.
@@ -40,8 +39,7 @@ module Lalabase
 
         # A value as it stands in the code of the plugin, cut where it is very long.
         def self.show(value)
-          text = line(seen(value).inspect)
-          text.length > LONGEST_VALUE ? "#{text.first(LONGEST_VALUE)}..." : text
+          cut(line(seen(value).inspect), LONGEST_VALUE)
         end
 
         # The value with a space for what nobody sees. Left in, `inspect` would put a letter in
@@ -63,7 +61,10 @@ module Lalabase
         rescue ::EncodingError
           text.dup.force_encoding(::Encoding::UTF_8).scrub
         end
-        private_class_method :seen, :utf8
+
+        def self.cut(text, longest) = text.length > longest ? "#{text.first(longest)}..." : text
+
+        private_class_method :seen, :utf8, :cut
       end
     end
   end

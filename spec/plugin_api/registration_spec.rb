@@ -6,8 +6,6 @@ require 'lalabase/plugin_api/test_kit'
 # The public entrance, called as a plugin calls it. A registration never raises: whatever a
 # plugin hands over, it gets a value back that says yes, or no with a reason.
 RSpec.describe Lalabase::PluginApi, '.register', :ci_guard do
-  def registry = Lalabase::PluginApi::Internal::Registry
-
   def register(id = 'sample-plugin', **manifest) = described_class.register(id, **manifest)
 
   # Answers no method at all, and every operator that Ruby asks by itself raises.

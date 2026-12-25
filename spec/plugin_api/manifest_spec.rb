@@ -6,8 +6,6 @@ require 'lalabase/plugin_api/test_kit'
 # What a manifest may say. The examples register the fixture under spec/fixtures/plugins, so
 # everything but the point of the example is in order.
 RSpec.describe Lalabase::PluginApi, 'manifest', :ci_guard do
-  def registry = Lalabase::PluginApi::Internal::Registry
-
   def register(gem: plugin_gem, **changes)
     kit.register_fixture('sample-plugin', root: sample_plugin_root, gem:, **plugin_manifest(**changes))
   end

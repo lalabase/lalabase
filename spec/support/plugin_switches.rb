@@ -6,7 +6,7 @@
 # Not a part of the test kit: that one is for the specs of a plugin, this one for those of Lalabase.
 module PluginSwitches
   def switch_plugins(*ids, on: true)
-    SystemSetting.upsert_all(ids.map { |id| { key: "plugin.#{id}.enabled", data_type: 'boolean', value: on.to_s } }, unique_by: :key)
+    SystemSetting.upsert_all(ids.map { |id| { key: Lalabase::PluginApi::Internal::Switches.key(id), data_type: 'boolean', value: on.to_s } }, unique_by: :key)
   end
 end
 

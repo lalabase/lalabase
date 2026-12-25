@@ -6,8 +6,6 @@ require 'lalabase/plugin_api/test_kit'
 # The files a manifest names. Nothing is delivered yet. The registration only makes sure that
 # each file exists in the plugin, under a name that belongs to nobody else.
 RSpec.describe Lalabase::PluginApi, 'assets', :ci_guard do
-  def registry = Lalabase::PluginApi::Internal::Registry
-
   def register(assets, id: 'sample-plugin', root: sample_plugin_root)
     kit.register_fixture(id, root:, **plugin_manifest(id, assets:))
   end

@@ -16,8 +16,8 @@ require 'open3'
 #        repository would notice.
 #
 # A package passes when EVERY license it declares is on the allowlist, not when one of
-# them is. A gemspec lists licenses without saying whether they are a choice (ttfunk:
-# Ruby terms OR GPL) or a sum (nio4r: MIT for its own code AND BSD for the bundled
+# them is. A gemspec lists licenses without saying whether they are a choice (diff-lcs:
+# MIT OR Artistic OR GPL) or a sum (nio4r: MIT for its own code AND BSD for the bundled
 # libev). Reading the list as a choice would wave a sum through. A real choice is an
 # exception instead, and the exception names the license taken.
 module ThirdPartyLicenseGuard
@@ -67,10 +67,6 @@ module ThirdPartyLicenseGuard
   # The entry is NOT tied to a version. A release that changes its license text and keeps
   # its gemspec stays green.
   GEM_EXCEPTIONS = {
-    'ttfunk' => {
-      declared: %w[Nonstandard GPL-2.0-only GPL-3.0-only], taken: "Matz's Ruby terms",
-      reason: 'A choice of three, spelled out in the LICENSE file of the gem. Comes in through pdf-reader.'
-    },
     'diff-lcs' => {
       declared: %w[MIT Artistic-1.0-Perl GPL-2.0-or-later], taken: 'MIT',
       reason: 'A choice of three, spelled out in LICENCE.md of the gem. Runs in production: the wiki version diff requires it.'
@@ -625,7 +621,7 @@ RSpec.describe 'Third-party license guard' do
 
     it 'reads the bundle it guards' do
       expect(licenses.size).to be > 100
-      expect(licenses).to include('rails' => %w[MIT], 'ttfunk' => %w[Nonstandard GPL-2.0-only GPL-3.0-only])
+      expect(licenses).to include('rails' => %w[MIT], 'diff-lcs' => %w[MIT Artistic-1.0-Perl GPL-2.0-or-later])
     end
 
     # A bundle installed without a group, or a gem that exists only for another platform,

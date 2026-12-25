@@ -40,14 +40,14 @@ RSpec.describe ExtractPlainTextProcessingService do
   # ---------------------------------------------------------------------------
   describe 'PDF-Extraktion' do
     let(:content_type) { 'application/pdf' }
+    let(:downloaded) { instance_double(Tempfile, path: 'downloaded.pdf') }
 
-    it 'extrahiert Text aus PDF-Seiten mit Newline-Separator' do
-      page1 = instance_double('PDF::Reader::Page', text: 'Seite eins')
-      page2 = instance_double('PDF::Reader::Page', text: 'Seite zwei')
-      reader = instance_double('PDF::Reader', pages: [page1, page2])
+    before do
+      allow(attachment).to receive(:open).and_yield(downloaded)
+    end
 
-      allow(attachment).to receive(:open).and_yield(StringIO.new('fake-pdf'))
-      allow(PDF::Reader).to receive(:new).and_return(reader)
+    it 'extrahiert den Text, den PdfText aus der geladenen Datei liest' do
+      allow(PdfText).to receive(:call).with(path: 'downloaded.pdf').and_return("Seite eins\nSeite zwei")
 
       expect(subject.process).to be true
 
@@ -56,19 +56,14 @@ RSpec.describe ExtractPlainTextProcessingService do
     end
 
     it 'speichert nach erfolgreicher Extraktion' do
-      page = instance_double('PDF::Reader::Page', text: 'Inhalt')
-      reader = instance_double('PDF::Reader', pages: [page])
-
-      allow(attachment).to receive(:open).and_yield(StringIO.new('fake-pdf'))
-      allow(PDF::Reader).to receive(:new).and_return(reader)
+      allow(PdfText).to receive(:call).and_return('Inhalt')
 
       expect(document_holder).to receive(:save!)
       subject.process
     end
 
     it 'setzt plain_text auf nil und gibt false zurück bei PDF-Lesefehler' do
-      allow(attachment).to receive(:open).and_yield(StringIO.new('broken'))
-      allow(PDF::Reader).to receive(:new).and_raise(PDF::Reader::MalformedPDFError, 'corrupt')
+      allow(PdfText).to receive(:call).and_raise(PdfText::Failed, 'pdftotext ended with exit 1')
 
       expect(subject.process).to be false
 
@@ -77,12 +72,37 @@ RSpec.describe ExtractPlainTextProcessingService do
     end
 
     it 'loggt den PDF-Fehler mit log_label' do
-      allow(attachment).to receive(:open).and_yield(StringIO.new('broken'))
-      allow(PDF::Reader).to receive(:new).and_raise(StandardError, 'kaputt')
+      allow(PdfText).to receive(:call).and_raise(PdfText::Failed, 'pdftotext took longer than 60 s')
 
-      expect(Rails.logger).to receive(:error).with('[TestLabel] Error reading the PDF file: kaputt')
+      expect(Rails.logger).to receive(:error).with('[TestLabel] Error reading the PDF file: pdftotext took longer than 60 s')
 
       subject.process
+    end
+
+    # Through the real pdftotext (poppler-utils), as production reads it.
+    it 'liest ein echtes PDF über pdftotext' do
+      file = Tempfile.new(['upload', '.pdf'], binmode: true)
+      file.write(MinimalPdf.pages('Angebot für die Küche', 'Seite zwei'))
+      file.flush
+      allow(attachment).to receive(:open).and_yield(file)
+
+      expect(subject.process).to be true
+
+      expect(document_holder.plain_text_version.lines.map(&:strip).compact_blank).to eq(['Angebot für die Küche', 'Seite zwei'])
+      expect(document_holder.plain_text_word_count).to eq(6)
+    end
+
+    # A scanned PDF holds no text: read and found empty, never "ask again later".
+    it 'gibt einem echten PDF ohne Text den Status empty, nicht unavailable' do
+      file = Tempfile.new(['scan', '.pdf'], binmode: true)
+      file.write(MinimalPdf.pages(''))
+      file.flush
+      allow(attachment).to receive(:open).and_yield(file)
+
+      expect(subject.process).to be false
+
+      expect(described_class.text_status(document_holder.plain_text_version, content_type)).to eq('empty')
+      expect(document_holder.plain_text_word_count).to eq(0)
     end
   end
 
@@ -335,8 +355,8 @@ RSpec.describe ExtractPlainTextProcessingService do
     let(:content_type) { 'application/pdf' }
 
     it 'enthält den log_label in Extraktionsfehlern' do
-      allow(attachment).to receive(:open).and_yield(StringIO.new('broken'))
-      allow(PDF::Reader).to receive(:new).and_raise(StandardError, 'error')
+      allow(attachment).to receive(:open).and_yield(instance_double(Tempfile, path: 'downloaded.pdf'))
+      allow(PdfText).to receive(:call).and_raise(PdfText::Failed, 'error')
 
       expect(Rails.logger).to receive(:error) do |msg|
         expect(msg).to include('TestLabel')

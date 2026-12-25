@@ -117,6 +117,8 @@ jobs:
       # (CVE-2026-66066, checked 2026-08-27).
       # ImageMagick is named explicitly rather than relied upon: the BMP conversion spec
       # shells out to it through mini_magick, and a runner image may drop it.
+      # poppler-utils brings pdftotext, which reads the text of an uploaded PDF in a
+      # process of its own (PdfText); spec/services/pdf_text_spec.rb runs it for real.
       # The runner image carries Google's Chrome apt source, and its index fails
       # now and then with "Hash Sum mismatch", which makes apt-get update exit
       # 100 before a single spec has run (three runs in a row on 09.09.2026).
@@ -141,7 +143,7 @@ jobs:
       # The last line installs as the step always did, without a limit: after a
       # fetch that got through it downloads nothing, and after three that did not
       # it is the old step, so this one does not fail where the old one got through.
-      - name: Install libvips and ImageMagick (variant processing, BMP conversion)
+      - name: Install libvips, ImageMagick and Poppler (variants, BMP conversion, PDF text)
         run: |
           sudo rm -f /etc/apt/sources.list.d/google-chrome.*
           fetch() {
@@ -149,13 +151,13 @@ jobs:
           }
           echo "::group::Fetch the packages"
           for try in 1 2 3; do
-            if fetch update && fetch install -y --download-only --no-install-recommends libvips-tools imagemagick; then
+            if fetch update && fetch install -y --download-only --no-install-recommends libvips-tools imagemagick poppler-utils; then
               break
             fi
             echo "::warning::Fetching the packages failed or stood still (try $try of 3)."
           done
           echo "::endgroup::"
-          sudo apt-get install -y -qq --no-install-recommends libvips-tools imagemagick
+          sudo apt-get install -y -qq --no-install-recommends libvips-tools imagemagick poppler-utils
 
       # script/guards splits the list below into the parts of the matrix by recorded
       # run time (spec/guard_timings.txt) and runs this job's part in three processes,
@@ -425,6 +427,7 @@ jobs:
           spec/requests/upload_batch_spec.rb
           spec/services/file_uploads/batch_spec.rb
           spec/services/file_uploads/batch_conversation_post_spec.rb
+          spec/services/pdf_text_spec.rb
           spec/requests/upload_nested_doors_spec.rb
           spec/system/upload_refusal_spec.rb
           spec/models/concerns/attached_file_limit_spec.rb

@@ -22,8 +22,9 @@ WORKDIR /rails
 # Runtime libraries only.
 # * libvips 8.13+ is required: Rails calls Vips.block_untrusted at boot and
 #   refuses to start on an older one (trixie ships 8.16).
-# * poppler-utils renders PDF previews. MuPDF is left out on purpose (AGPL with
-#   a commercial alternative); Rails would pick it up if it were installed.
+# * poppler-utils renders PDF previews, and its pdftotext reads the text of an
+#   uploaded PDF (PdfText). MuPDF is left out on purpose (AGPL with a commercial
+#   alternative); Rails would pick it up if it were installed.
 # * curl is for the health check in compose.yml.
 RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y \

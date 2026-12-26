@@ -282,6 +282,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   key reused with another message was not refused. The read mark itself was never wrong. A
   repeated request gets the stored first answer now and a reused key is refused, as on every
   other write. API version 1.30.1.
+- Accepting an invitation without ticking the terms says so. Before, nothing happened on the
+  page. The same holds for every other refusal of that form, such as an expired invitation.
 
 ### Security
 

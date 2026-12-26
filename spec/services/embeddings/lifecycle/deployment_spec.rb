@@ -8,12 +8,34 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
   let(:gate) { described_class::Release }
   let(:version) { 'a' * 40 }
 
-  def tagged(tag = version)
+  def tagged(tag = version, &)
+    named("lalabase:#{tag}", &)
+  end
+
+  def named(name)
     previous = db.select_value('SHOW application_name')
-    db.execute("SET application_name = #{db.quote("lalabase:#{tag}")}")
+    db.execute("SET application_name = #{db.quote(name)}")
     yield
   ensure
     db.execute("SET application_name = #{db.quote(previous)}")
+  end
+
+  # Another client of the database, connected under `name` while the block runs.
+  def beside(name)
+    ready = Queue.new
+    finish = Queue.new
+    thread, pid = in_thread(:client) do
+      named(name) do
+        ready << true
+        Timeout.timeout(10) { finish.pop }
+      end
+    end
+    Timeout.timeout(10) { ready.pop }
+    yield
+  ensure
+    stop([thread], [pid], finish) if thread
+    # The connection of the run goes back to its pool, unmarked again.
+    ApplicationRecord.connection_handler.flush_idle_connections!
   end
 
   before do |example|
@@ -69,6 +91,21 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
       expect(gate.call).to be(false)
     ensure
       stop([thread], [pid], finish) if thread
+    end
+  end
+
+  # The nightly backup reads the whole database for minutes. It must not close
+  # the gate meanwhile: that pauses a build until somebody resumes it.
+  it 'lets a pg_dump read beside the release and still blocks every other client' do
+    tagged do
+      expect(gate.call).to be(true)
+      # One look at the sessions per client: the repetition is the table.
+      Prosopite.pause do
+        { 'pg_dump' => true, 'pg_restore' => false, 'psql' => false, '' => false, "lalabase:#{'b' * 40}" => false }.each do |name, open|
+          expect(gate.call).to be(true), "nothing else connected before #{name.inspect}"
+          beside(name) { expect(gate.call).to be(open), "#{name.inspect} beside the release" }
+        end
+      end
     end
   end
 

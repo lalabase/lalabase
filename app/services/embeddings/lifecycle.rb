@@ -228,9 +228,10 @@ module Embeddings
     # Used only by the factory, before building the client and again inside
     # the adapter guard. The block must finish before the HTTP request.
     def with_transport_access(route, final: false)
-      # Serialise the final decision with withdrawal. Hold these locks for
-      # the local checks only. The caller cannot dispatch before commit.
-      lock = :exclusive if final && verified?
+      # Serialise the final decision with withdrawal: every command that
+      # withdraws access locks the organisation row. Hold these locks for the
+      # local checks only. The caller cannot dispatch before commit.
+      lock = barrier_for(route) if final && verified?
       snapshot(write: lock) do |store|
         live = confirm!(store, route, before_send: true)
         store.check_delivery!(live)
@@ -245,7 +246,7 @@ module Embeddings
     def legacy_dispatch?(reader:, rollback:)
       return false if rollback
 
-      snapshot(write: :exclusive) do |store|
+      snapshot(write: reader ? :shared : :exclusive) do |store|
         yield(store.org) && store.legacy_access?(reader:)
       end
     end
@@ -338,6 +339,11 @@ module Embeddings
     private
 
     def verified? = @authority.is_a?(Authority::Verified)
+
+    # A transfer carries sources and waits until no change of one is under
+    # way. A search query carries none: it shares the barrier, so it still
+    # waits for the exclusive steps but never queues behind a source change.
+    def barrier_for(route) = route.is_a?(Route) && route.role == :reader ? :shared : :exclusive
 
     def destination(store, row)
       target = store.generation(row)

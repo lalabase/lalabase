@@ -940,7 +940,8 @@ Directory overview (selection):
   `LALABASE_EMBEDDING_WRITERS=session:<commit>`. The latter confirms session affinity,
   every writer and the retirement of older processes, including disconnected workers.
   A new connection announces the pinned release via `application_name`. A visible version
-  mismatch, an unmarked connection, missing source hooks or demo mode blocks the operation.
+  mismatch, an unmarked connection (but `pg_dump`, which only reads), missing source hooks or
+  demo mode blocks the operation.
   This check cannot see offline processes. Never deploy an older writer after approval.
   The installation marker survives configuration loss and keeps activated organisations
   away from the former index. The switch is installation-wide. Each approval, start and

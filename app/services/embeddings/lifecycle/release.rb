@@ -49,6 +49,10 @@ module Embeddings
 
       # Check again under the command lock and immediately before each
       # request. PostgreSQL can cache activity for the whole transaction.
+      # One client is left out by the name it announces: pg_dump only reads.
+      # The nightly backup (ops/backup, another role) must not close the gate,
+      # pause a build and take the semantic search away while it runs. Every
+      # other unmarked session still counts, a pg_restore included.
       def uniform?(version)
         ApplicationRecord.uncached do
           connection = ApplicationRecord.connection
@@ -57,6 +61,7 @@ module Embeddings
             SELECT COALESCE(bool_and(application_name IS NOT DISTINCT FROM #{connection.quote("lalabase:#{version}")}), false)
             FROM pg_stat_activity
             WHERE datname = current_database() AND (backend_type = 'client backend' OR backend_type IS NULL)
+              AND COALESCE(application_name, '') <> 'pg_dump'
           SQL
         end
       end

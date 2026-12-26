@@ -715,6 +715,59 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     stop([worker, revoker], [pid, other_pid], proceed)
   end
 
+  # Holds a change of a source of the organisation open while the block runs.
+  def during_a_source_change
+    held = Queue.new
+    release = Queue.new
+    change, change_pid = in_thread(:change, tenant: org) do
+      ApplicationRecord.transaction do
+        described_class::Barrier.share(org.id)
+        held << true
+        Timeout.timeout(10) { release.pop }
+      end
+    end
+    Timeout.timeout(10) { held.pop }
+    yield release
+    release << true
+    values_of(change)
+  ensure
+    stop([change], [change_pid], release)
+  end
+
+  # A search query carries no source. Its last check beside a long change of a
+  # source must not wait for it (and run into the patience of the exclusive
+  # side); a transfer, which carries sources, still waits until it committed.
+  # One waiter at a time: PostgreSQL queues a shared request behind a waiting
+  # exclusive one.
+  it 'lets the last check of a search pass beside a source change and holds a transfer behind it' do
+    first_activation
+    lifecycle = live
+    routes = lifecycle.resolve
+    during_a_source_change do
+      search, = in_thread(:search, answering: described_class::Refused) do
+        lifecycle.with_transport_access(routes.reader, final: true)
+        lifecycle.legacy_dispatch?(reader: true, rollback: false) { true }
+      end
+      expect(ended?(search, within: 5)).to be(true)
+      expect(search.value).to be(false)
+    end
+    checks = { writer: -> { lifecycle.with_transport_access(routes.writer, final: true) },
+               standard: -> { lifecycle.legacy_dispatch?(reader: false, rollback: false) { true } } }
+    # The scaffolding of each race repeats its own statements.
+    Prosopite.pause do
+      checks.each do |name, check|
+        during_a_source_change do |release|
+          transfer, transfer_pid = in_thread(name, answering: described_class::Refused, &check)
+          expect(waiting_lock_kind(transfer_pid)).to eq('advisory'), "#{name} waits for the change"
+          release << true
+          expect(values_of(transfer).sole).to eq(name == :writer ? nil : false)
+        ensure
+          stop([transfer], [transfer_pid], nil)
+        end
+      end
+    end
+  end
+
   it 'refreshes local full text on the addressed job even while sending is closed' do
     first_activation
     ticket = create(:ticket, organisation: org, project:, creator: admin, content: 'read this locally')

@@ -34,8 +34,10 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
     yield
   ensure
     stop([thread], [pid], finish) if thread
-    # The connection of the run goes back to its pool, unmarked again.
+    # The connection of the run goes back to its pool, unmarked again. Its
+    # backend leaves pg_stat_activity a moment after the socket closed.
     ApplicationRecord.connection_handler.flush_idle_connections!
+    Timeout.timeout(5) { sleep 0.05 while pid && db.select_value("SELECT 1 FROM pg_stat_activity WHERE pid = #{Integer(pid)}") }
   end
 
   before do |example|

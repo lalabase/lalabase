@@ -1080,7 +1080,9 @@ Directory overview (selection):
     look of `ready` and `complete`, which grows with the stock (about a second for 10,000
     fragments), and for each commit of a build. Both cut only texts that are new to them
     (`Preflight::Cuts`), and a build sends the parts of one text one after the other, together
-    where the provider takes several texts per request.
+    where the provider takes several texts per request. The last check of a search shares the
+    barrier (`Barrier.share_briefly`): it waits for these steps, never for a change of a source
+    alone, and gives up after `Barrier::PATIENCE` like the exclusive side.
   * **Queue**: `WorkJob` carries a `Message` (version, organisation, role, activation, generation,
     order and attempt, ids and checksums, no text). It does the work for that place or not at
     all. It trusts nobody: trusted code names a subclass with `#authority`. A job of the

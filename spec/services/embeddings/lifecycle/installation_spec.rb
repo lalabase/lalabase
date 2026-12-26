@@ -715,13 +715,14 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     stop([worker, revoker], [pid, other_pid], proceed)
   end
 
-  # Holds a change of a source of the organisation open while the block runs.
-  def during_a_source_change
+  # Holds the barrier of the organisation while the block runs: shared, as a
+  # change of a source does, or alone, as a final comparison does.
+  def holding_the_barrier(side = :share)
     held = Queue.new
     release = Queue.new
     change, change_pid = in_thread(:change, tenant: org) do
       ApplicationRecord.transaction do
-        described_class::Barrier.share(org.id)
+        described_class::Barrier.public_send(side, org.id)
         held << true
         Timeout.timeout(10) { release.pop }
       end
@@ -743,26 +744,51 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     first_activation
     lifecycle = live
     routes = lifecycle.resolve
-    during_a_source_change do
-      search, = in_thread(:search, answering: described_class::Refused) do
+    holding_the_barrier do
+      search, search_pid = in_thread(:search, answering: described_class::Refused) do
         lifecycle.with_transport_access(routes.reader, final: true)
         lifecycle.legacy_dispatch?(reader: true, rollback: false) { true }
       end
       expect(ended?(search, within: 5)).to be(true)
       expect(search.value).to be(false)
+    ensure
+      stop([search], [search_pid], nil)
     end
     checks = { writer: -> { lifecycle.with_transport_access(routes.writer, final: true) },
                standard: -> { lifecycle.legacy_dispatch?(reader: false, rollback: false) { true } } }
     # The scaffolding of each race repeats its own statements.
     Prosopite.pause do
       checks.each do |name, check|
-        during_a_source_change do |release|
+        holding_the_barrier do |release|
           transfer, transfer_pid = in_thread(name, answering: described_class::Refused, &check)
           expect(waiting_lock_kind(transfer_pid)).to eq('advisory'), "#{name} waits for the change"
           release << true
           expect(values_of(transfer).sole).to eq(name == :writer ? nil : false)
         ensure
           stop([transfer], [transfer_pid], nil)
+        end
+      end
+    end
+  end
+
+  # It still waits for the exclusive steps, and no longer than they would:
+  # a search holds the request of a person.
+  it 'lets the last check of a search wait for an exclusive step, for the patience of the barrier at most' do
+    first_activation
+    lifecycle = live
+    routes = lifecycle.resolve
+    stub_const("#{described_class::Barrier}::PATIENCE", '1s')
+    checks = { transport: -> { lifecycle.with_transport_access(routes.reader, final: true) },
+               standard: -> { lifecycle.legacy_dispatch?(reader: true, rollback: false) { true } } }
+    Prosopite.pause do
+      checks.each do |name, check|
+        holding_the_barrier(:exclude) do
+          search, search_pid = in_thread(name, answering: described_class::Refused, &check)
+          expect(waiting_lock_kind(search_pid)).to eq('advisory'), "#{name} waits for the exclusive step"
+          expect(ended?(search, within: 5)).to be(true), "#{name} gives up"
+          expect(search.value.reason).to eq(:conflict)
+        ensure
+          stop([search], [search_pid], nil)
         end
       end
     end

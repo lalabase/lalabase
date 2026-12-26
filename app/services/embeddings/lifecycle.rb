@@ -246,7 +246,7 @@ module Embeddings
     def legacy_dispatch?(reader:, rollback:)
       return false if rollback
 
-      snapshot(write: reader ? :shared : :exclusive) do |store|
+      snapshot(write: reader ? :briefly_shared : :exclusive) do |store|
         yield(store.org) && store.legacy_access?(reader:)
       end
     end
@@ -342,8 +342,9 @@ module Embeddings
 
     # A transfer carries sources and waits until no change of one is under
     # way. A search query carries none: it shares the barrier, so it still
-    # waits for the exclusive steps but never queues behind a source change.
-    def barrier_for(route) = route.is_a?(Route) && route.role == :reader ? :shared : :exclusive
+    # waits for the exclusive steps (and for a source change only while one
+    # of them waits in front of it), for Barrier::PATIENCE at most.
+    def barrier_for(route) = route.is_a?(Route) && route.role == :reader ? :briefly_shared : :exclusive
 
     def destination(store, row)
       target = store.generation(row)
@@ -410,6 +411,7 @@ module Embeddings
             case write
             when nil then ApplicationRecord.connection.execute('SET TRANSACTION READ ONLY')
             when :shared then Barrier.share(@organisation_id)
+            when :briefly_shared then Barrier.share_briefly(@organisation_id)
             when :exclusive then Barrier.exclude(@organisation_id)
             end
             # Rows that point at the organisation may still be added: the

@@ -393,6 +393,35 @@ RSpec.describe Embeddings::SourceChanges, :chat_wire, :ci_guard do
       end
     end
 
+    it 'keeps the extraction for a metadata-only upsert' do
+      blob = ticket_file.ticket_document_file.blob
+      input = indexed(ticket_file)
+      values = blob.attributes.merge('metadata' => { 'height' => 17 })
+      taking_part { ActiveStorage::Blob.upsert_all([values], update_only: [:metadata]) }
+      expect(blob.reload.metadata['height']).to eq(17)
+      expect(left(input)).to eq([[2, 1]])
+    end
+
+    %i[save direct bulk upsert].each do |write|
+      it "withdraws all files sharing the blob when #{write} changes its extraction evidence" do
+        blob = ticket_file.ticket_document_file.blob
+        post_file.post_document_file.attach(blob)
+        files = [indexed(ticket_file), indexed(post_file)]
+        taking_part { blob.update!(metadata: { 'height' => 17 }) }
+        expect_gone(*files, standard: 1) do
+          case write
+          when :save then blob.update!(content_type: 'application/pdf')
+          when :direct then blob.update_columns(checksum: 'changed')
+          when :bulk then ActiveStorage::Blob.where(id: blob.id).update_all("checksum = 'changed'")
+          when :upsert
+            result = ActiveStorage::Blob.upsert_all([blob.attributes.merge('checksum' => 'changed')], returning: false)
+            expect(result.rows).to be_empty
+          end
+        end
+        expect(looked_at).to be_empty
+      end
+    end
+
     it 'withdraws the files of a comment that becomes private in any other way as well' do
       [->(row) { row.update!(is_private: true) }, ->(row) { Post.where(id: row.id).update_all(is_private: true) }, ->(row) { row.update_columns(is_private: true) }]
         .each do |change|

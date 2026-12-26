@@ -103,7 +103,15 @@ module Lalabase
         return cfg[:credits] * started_blocks(seconds, cfg[:per_seconds]) if cfg[:per_seconds]
         return cfg[:credits] if cfg[:per_tokens].nil?
 
-        cfg[:credits] * started_blocks(tokens.to_i, cfg[:per_tokens])
+        token_credits(tokens, **cfg)
+      end
+
+      # A generation may settle after the indexing tariff has changed.
+      # Use the same rounding rule with the terms in force at reservation.
+      def token_credits(tokens, credits:, per_tokens:)
+        return credits unless per_tokens
+
+        credits * started_blocks(tokens.to_i, per_tokens)
       end
 
       def started_blocks(amount, block)

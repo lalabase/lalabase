@@ -39,7 +39,7 @@ class EmbeddingProcessingService
     # job, and this run's verdict is simply replaced.
     # Every worker checks for an empty source under the same lock
     # as a replacement. Its initial read may predate a newer transcript.
-    participating = Embeddings::SourceChanges.current
+    participating = Embeddings::SourceChanges.writing?(record.organisation_id) if record.is_a?(ApplicationRecord)
     unless record.is_a?(ApplicationRecord) || (record.respond_to?(:plain_text_version) && record.plain_text_version.present?)
       settle_as_nothing_to_index('no extractable text')
       return
@@ -285,8 +285,8 @@ class EmbeddingProcessingService
 
   # Returns [embedding, total_tokens] via the metering-aware provider method so the
   # run can sum tokens for ONE aggregated usage row.
-  def generate_embedding(text, &)
-    result = embed_provider.embed_with_usage(text:, &)
+  def generate_embedding(text, provider: embed_provider, &)
+    result = provider.embed_with_usage(text:, &)
     [result[:embedding], result[:total_tokens].to_i]
   end
 
@@ -410,7 +410,7 @@ class EmbeddingProcessingService
       @processed_hash = ContentEmbedding.source_hash_for(record.plain_text_version)
       token = write_fragments if record.plain_text_version.present?
       settle_as_nothing_to_index('nothing to split') unless token
-      @owner_version = record.class.uncached { owner_version(record.class.where(id: record.id)) } if token && !Embeddings::SourceChanges.current
+      @owner_version = record.class.uncached { owner_version(record.class.where(id: record.id)) } if token && !Embeddings::SourceChanges.writing?(record.organisation_id)
       token
     end
   end
@@ -486,6 +486,12 @@ class EmbeddingProcessingService
     end
   end
 
+  def fragment_writer(fragment)
+    return embed_provider unless Embeddings::Installation.bound_standard?(record.organisation_id)
+
+    embed_provider.for_embedding_source { |owner| owner.id == record.organisation_id && transfer_allowed?(fragment) }
+  end
+
   # Embeds exactly the fragments of this version that have no vector yet. On a first run
   # that is all of them; on a retry after a rate limit it is only the remainder.
   def embed_fragments(version_token)
@@ -499,7 +505,8 @@ class EmbeddingProcessingService
         break unless transfer_allowed?(fragment)
 
         matches_fragment = true
-        embedding, tokens = generate_embedding(fragment.plain_text_content) do |positions|
+        provider = fragment_writer(fragment)
+        embedding, tokens = generate_embedding(fragment.plain_text_content, provider:) do |positions|
           matches_fragment = Lalabase::Llm::Provider.embedding_positions_match?(positions, count: 1, allow_missing: true)
         end
         raise Lalabase::Llm::Provider::InvalidEmbeddingError.new('Expected one embedding for the fragment', total_tokens: tokens) unless matches_fragment
@@ -509,10 +516,10 @@ class EmbeddingProcessingService
 
         # A privacy change during the request may have removed the fragment.
         # Meter the completed call, discard its result and stop the batch.
-        written = ContentEmbedding.transaction do
+        written = Embeddings::Installation.store_standard(record.organisation, provider) do |verify|
           next false unless transfer_allowed?(fragment, lock: true)
 
-          embed_provider.verify_embedding_access!
+          verify.call
           attach_embedding(fragment, embedding)
           true
         end

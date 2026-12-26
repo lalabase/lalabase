@@ -11,14 +11,13 @@ module Embeddings
     # itself, whoever runs the order gives it again.
     #
     # Every request takes a reservation first, and the vectors commit together
-    # with its settlement. A request whose outcome is unknown or useless keeps
-    # the reservation: then nothing is sent until somebody settled it. One that
-    # was refused before it left gives it back.
+    # with its settlement. An unknown outcome blocks further transport until
+    # explicit reconciliation. Unusable paid answers still cost money. A
+    # refusal before dispatch settles at zero. Reservations never decrease.
     #
-    # A reservation closes the ordinary way for as long as its request takes, and
-    # one request may carry a single text. A change that is put off more often than
-    # its job tries again, or whose own answer arrives while a reservation stands,
-    # is left out. That gap is one of those above: the next pass fills it.
+    # A reservation defers new ordinary requests. A verified writer with an
+    # answer already in flight can finish under its input claims. When this
+    # pass reaches those same inputs it sees their vectors and skips them.
     class Build
       def self.call(**) = new(**).call
 
@@ -30,6 +29,7 @@ module Embeddings
       def initialize(organisation_id:, authority:, place:, after: nil)
         @organisation_id = organisation_id
         @lifecycle = Lifecycle.new(organisation_id:, authority:)
+        @authority = authority
         @place = place
         @after = after
         @cuts = Preflight::Cuts.new
@@ -42,10 +42,38 @@ module Embeddings
           open_route
           missing.each { |type, ids| ids.each_slice(Shipment.room(@route.target)) { |slice| fill(type, slice) } }
         end
+        # A paid answer can be stale even for the final input. There
+        # may be no next request to discover the exhausted budget.
+        if verified? && spent? && !covered?
+          @lifecycle.interrupt(@place, :budget)
+          return @lifecycle.resolve.order
+        end
         @order
+      rescue Refused => e
+        return @order if verified? && e.reason == :budget && @order && !@order.inflight_batch && covered?
+
+        @lifecycle.interrupt(@place, e.reason) if verified?
+        raise
       end
 
       private
+
+      def verified? = @authority.is_a?(Authority::Verified)
+
+      def spent?
+        @order.state == 'building' && @order.reserved_units.positive? && @order.reserved_units == @order.limit_units
+      end
+
+      # A reservation can consume the budget without a dispatch. An
+      # input on the original list may have disappeared or been indexed in
+      # the meantime. Leave a covered target available for the explicit
+      # stock check, which will independently verify it under the barrier.
+      def covered?
+        report = @lifecycle.status
+        return false unless report.order == @order && report.approved && report.unresolved.empty? && report.findings.empty?
+
+        report.approved.stock.values.all? { |stock| stock.held == stock.permitted && stock.missing.zero? }
+      end
 
       def open_route
         decision = @lifecycle.resolve
@@ -94,11 +122,19 @@ module Embeddings
       end
 
       def fill(type, ids)
+        # A previous request may have spent the last available units.
+        # Check before taking any more input claims.
+        open_route if verified? && @after
         shipment = Shipment.new(lifecycle: @lifecycle, type:, ids:, cuts: @cuts)
         Claims.hold(names: ids.map { |id| [@route.generation_id, type, id] }, within: @worker) do |claims|
           tries = 0
           while shipment.pack(@route)
-            command(:reserve, units: 0)
+            if verified?
+              command(:reserve, units: shipment.open.size, largest: shipment.largest)
+            else
+              command(:reserve, units: 0)
+            end
+            @authority.reserved(@order, count: shipment.open.size) if verified?
             break if delivered?(shipment, claims)
             raise Deferred, :drifted if (tries += 1) >= Shipment::ATTEMPTS
           end
@@ -116,7 +152,10 @@ module Embeddings
         @after = position(shipment.last_input)
         true
       rescue Refused => e
-        raise if shipment.sent?
+        if shipment.sent?
+          @lifecycle.finish_request(@order) if verified? && @authority.tokens
+          raise
+        end
 
         give_back
         raise Deferred.new(e.reason), cause: nil if e.reason == :not_sent
@@ -127,6 +166,8 @@ module Embeddings
 
       # Where it may not be settled from here any more, that is left to a command.
       def give_back
+        return @order = @lifecycle.finish_request(@order, tokens: 0) if verified?
+
         Shipment.persist { command(:settle, batch_id: @order.inflight_batch.fetch('id')) }
       rescue Refused
         nil
@@ -134,6 +175,8 @@ module Embeddings
 
       def conclude(store, shipment, reserved)
         shipment.store(store.org, reserved)
+        return Settlement.new(store:, row: store.pending).finish(tokens: @authority.tokens, actor_id: @approver.id) if verified?
+
         Commands.new(store:).execute(:settle, actor: @approver, order: @order, batch_id: reserved.batch_id)
       end
 

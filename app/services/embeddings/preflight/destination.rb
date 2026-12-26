@@ -18,7 +18,12 @@ module Embeddings
       # auth header, token or free-form text in place of a model identifier.
       def self.stamp(provider:, model:, dims:, profile: nil)
         known = AiCredential.embedding_capable_providers.include?(provider)
-        safe = known && model.to_s.match?(/\A(?!sk-|org-|AIza)[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\z/)
+        # Compatible endpoints accept a qualified name in a JSON field.
+        # A Vertex name becomes a path component and must stay a single name.
+        parts = model.to_s.split('/', -1)
+        count = provider == AiCredential::PROVIDER_OPENAI_COMPATIBLE ? 2 : 1
+        safe = known && model.to_s.size <= 96 && parts.size.between?(1, count) &&
+               parts.all? { |part| part.match?(/\A(?!sk-|org-|AIza)[a-zA-Z0-9][a-zA-Z0-9_.-]*\z/) }
         { provider: known ? provider : nil, model: safe ? model : nil, dims: dims, profile: profile }
       end
 

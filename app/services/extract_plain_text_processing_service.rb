@@ -71,8 +71,14 @@ class ExtractPlainTextProcessingService
   def process
     return false unless @document.present?
 
+    @source = Embeddings::Extraction.capture(@document_holder, @document.blob) if Embeddings::Installation.installed?
     extract_plain_text
-    @document_holder.save!
+    # A successful scan with no text is evidence too. A failed read is nil.
+    if @source && !@document_holder.plain_text_version.nil?
+      Embeddings::Extraction.save!(@document_holder, @source)
+    else
+      @document_holder.save!
+    end
     @document_holder.plain_text_version.present?
   end
 
@@ -105,7 +111,8 @@ class ExtractPlainTextProcessingService
   # encoding (a Latin-1 "Küche") still holds text. Unscrubbed, counting its
   # words raised on the first invalid byte and the file stayed without text.
   def extract_text_from_text_file
-    text = @document.download.force_encoding('UTF-8').scrub
+    text = download.force_encoding('UTF-8').scrub
+    @source = nil if @source && ActiveStorage.checksum_implementation.base64digest(text) == @source[2]
     set_plain_text(text)
   rescue StandardError => e
     handle_text_extraction_error(e, 'Text')
@@ -120,8 +127,16 @@ class ExtractPlainTextProcessingService
     handle_text_extraction_error(e, 'DOCX')
   end
 
+  # Active Storage verifies the checksum on open for PDF and DOCX.
+  # With download the caller has to do this before transforming the bytes.
+  def download
+    @document.download.tap do |bytes|
+      @source = nil if @source && ActiveStorage.checksum_implementation.base64digest(bytes) != @source[2]
+    end
+  end
+
   def extract_text_from_rtf
-    rtf = RTF::Document.new(@document.download)
+    rtf = RTF::Document.new(download)
     text = rtf.to_text
     set_plain_text(text)
   rescue StandardError => e

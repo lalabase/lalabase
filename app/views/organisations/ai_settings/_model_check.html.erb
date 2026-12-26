@@ -13,28 +13,38 @@
 <% box = 'mt-4 rounded-lg border border-cream-300 bg-surface-raised p-4' %>
 <% heading = 'text-sm font-semibold text-heading' %>
 <% recipient = check.destination&.recipient %>
+<% shared = check.active && check.candidate && recipient.is_a?(Array) && check.today&.recipient == recipient && !check.changes.intersect?(%i[recipient recipient_unknown]) %>
 
 <section class="<%= box %>" aria-labelledby="model_check_compare">
   <h3 class="<%= heading %>" id="model_check_compare"><%= embedding_review_text('check.compare_heading') %></h3>
-  <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+  <div class="mt-2 grid gap-3 <%= shared ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2' %>">
     <%= render 'organisations/ai_settings/model_stamp', role: :today, stamp: check.active,
-               recipient: check.today&.recipient %>
-    <%= render 'organisations/ai_settings/model_stamp', role: :candidate, stamp: check.candidate, recipient: %>
+               recipient: check.today&.recipient, shared: %>
+    <%= render 'organisations/ai_settings/model_stamp', role: :candidate, stamp: check.candidate, recipient:, shared: %>
   </div>
 
-  <% returning = %w[activate delta].include?(check.order_scope) %>
+  <% if shared %>
+    <p class="mt-2 break-words text-sm text-body" data-search-brief data-shared-recipient>
+      <%= embedding_review_text('summary.recipient', recipient: recipient.first) %>
+      <span class="text-muted"><%= ai_processing_location(recipient.last) %></span>
+    </p>
+  <% end %>
+
+  <% returning = embedding_review_returning?(check.order_scope) %>
   <% if check.changes.any? %>
-    <h4 class="mt-4 <%= heading %>"><%= embedding_review_text('check.changes_heading') %></h4>
-    <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-body">
-      <% check.changes.each do |change| %>
-        <li data-model-difference="<%= change %>"><%= embedding_review_text("check.changes.#{change}") %></li>
+    <%= tag.div(data: { search_detail: (check.changes == [:model]) || nil }) do %>
+      <h4 class="mt-4 <%= heading %>"><%= embedding_review_text('check.changes_heading') %></h4>
+      <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-body">
+        <% check.changes.each do |change| %>
+          <li data-model-difference="<%= change %>"><%= embedding_review_text("check.changes.#{change}") %></li>
+        <% end %>
+      </ul>
+      <% unless returning && check.verdict == :ordered %>
+        <% if check.changes.exclude?(:model) %>
+          <p class="mt-2 text-sm text-body"><%= embedding_review_text('check.same_name') %></p>
+        <% end %>
+        <p class="mt-2 text-sm text-body"><%= embedding_review_text('check.rebuild') %></p>
       <% end %>
-    </ul>
-    <% unless returning && check.verdict == :ordered %>
-      <% if check.changes.exclude?(:model) %>
-        <p class="mt-2 text-sm text-body"><%= embedding_review_text('check.same_name') %></p>
-      <% end %>
-      <p class="mt-2 text-sm text-body"><%= embedding_review_text('check.rebuild') %></p>
     <% end %>
   <% elsif check.active && check.candidate %>
     <p class="mt-3 text-sm text-body"><%= embedding_review_text('check.no_changes') %></p>
@@ -44,7 +54,10 @@
 <% if check.approved %>
   <section class="<%= box %>" aria-labelledby="model_check_order" data-model-order="<%= check.state %>">
     <h3 class="<%= heading %>" id="model_check_order"><%= embedding_review_text('check.order_heading') %></h3>
-    <p class="mt-1 break-words text-sm text-heading"><%= embedding_model_line(check.approved) %></p>
+    <p class="mt-1 break-words text-sm text-heading">
+      <span data-search-brief><%= check.approved.model %></span>
+      <span data-search-detail><%= embedding_model_line(check.approved) %></span>
+    </p>
     <% if returning %>
       <p class="mt-1 text-sm text-body"><%= embedding_review_text("returning.#{check.state}") %></p>
       <p class="mt-1 text-sm text-body"><%= embedding_review_text("returning.#{check.order_scope}") %></p>
@@ -75,105 +88,63 @@
 <%# With nothing to change there is no "after" either: beside an open order it would
     read as what follows from that one. %>
 <% if check.destination && check.verdict != :unchanged %>
-  <%= render 'organisations/ai_settings/switch_claims',
+  <% combine = embedding_review_shared_terms?(check) %>
+  <% if combine %>
+    <div class="mt-4 text-sm text-body" data-search-brief>
+      <p class="font-semibold text-heading"><%= embedding_review_text('summary.same_terms') %></p>
+      <%= render 'organisations/ai_settings/package_terms', jurisdiction: @target_jurisdiction, training: @target_training, retention: @target_retention %>
+    </div>
+  <% end %>
+  <%= tag.div(data: { search_detail: combine || nil }) do %>
+    <%= render 'organisations/ai_settings/switch_claims',
              heading: embedding_review_text('check.legal_heading'), note: embedding_review_text('check.legal_note'),
              model_only: check.verdict != :choosable, today_name: embedding_review_source_name(check),
              today_unknown: (embedding_review_text('check.source_unknown') unless check.source_known?) %>
+  <% end %>
 <% end %>
 
-<% if (estimate = check.estimate) %>
-  <section class="<%= box %>" aria-labelledby="model_check_scope">
-    <h3 class="<%= heading %>" id="model_check_scope"><%= embedding_review_text('check.scope_heading') %></h3>
-    <% unless estimate.incomplete && estimate.records.zero? %>
-      <p class="mt-1 text-sm tabular-nums text-body">
-        <%= embedding_review_text('check.records', count: estimate.records, number: number_with_delimiter(estimate.records)) %>
+<%= tag.div(data: { search_columns: check.price && true }) do %>
+  <%= render 'organisations/ai_settings/model_costs', check: check if check.estimate || check.price %>
+
+  <section class="<%= box %>" aria-labelledby="model_check_search">
+    <h3 class="<%= heading %>" id="model_check_search"><%= embedding_review_text('check.search_heading') %></h3>
+    <% changing = check.approved || check.verdict == :approvable %>
+    <% if check.search.reason %>
+      <p class="mt-1 text-sm text-body">
+        <strong class="text-heading"><%= embedding_review_text('search_closed') %></strong>
+        <%= embedding_review_text("reasons.#{check.search.reason}") %> <%= embedding_review_text('full_text') %>
       </p>
-      <% if %i[external unknown empty].include?(estimate.basis) %>
-        <p class="mt-1 text-sm text-body"><%= embedding_review_text("check.basis.#{estimate.basis}") %></p>
-      <% else %>
-        <p class="mt-1 text-sm tabular-nums text-body">
-          <%= embedding_review_text('check.credits', count: estimate.credits, number: number_with_delimiter(estimate.credits)) %>
-        </p>
-        <p class="mt-1 text-sm text-muted"><%= embedding_review_text('check.estimate_hint') %></p>
+    <% else %>
+      <p class="mt-1 text-sm text-body"><%= embedding_review_text(changing && check.source_kept != false ? 'check.search_kept' : 'search_open') %></p>
+      <% if check.source_kept == false %>
+        <p class="mt-1 text-sm text-body"><%= embedding_review_text('check.search_given_up') %></p>
       <% end %>
     <% end %>
-    <% if estimate.incomplete %>
-      <p class="mt-2 text-sm text-body">
-        <i class="bi bi-exclamation-triangle mr-1 text-amber-700" aria-hidden="true"></i><%= embedding_review_text('check.incomplete') %>
+    <%# Another index brings the missing contents along, the active one never does by itself. %>
+    <% if check.gap %>
+      <p class="mt-1 text-sm text-body">
+        <%= embedding_review_text('gap') %>
+        <% if check.verdict == :unchanged && check.next_step == :gap %><%= embedding_review_text('next_steps.gap') %><% end %>
+        <% if check.choice&.ends_indexing %><%= embedding_review_text('check.gap_after') %><% end %>
       </p>
     <% end %>
-    <% if check.missing&.positive? %>
-      <p class="mt-2 text-sm tabular-nums text-body">
-        <%= embedding_review_text('check.missing', count: check.missing, number: number_with_delimiter(check.missing)) %>
-      </p>
-    <% end %>
-
-    <% if estimate.basis != :empty %>
-      <% quota = embedding_review_quota(estimate) %>
-      <h4 class="mt-4 <%= heading %>"><%= embedding_review_text('check.quota_heading') %></h4>
-      <p class="mt-1 text-sm tabular-nums text-body" data-model-quota="<%= quota %>">
-        <% if %i[short grace exhausted unknown].include?(quota) %>
-          <i class="bi bi-exclamation-triangle mr-1 text-amber-700" aria-hidden="true"></i>
-        <% end %>
-        <%= embedding_review_text("check.quota.#{quota}", remaining: (embedding_review_amount(estimate.remaining, :credits) if estimate.remaining)) %>
-      </p>
+    <% if check.ai_enabled %>
+      <% if (closed = embedding_review_indexing(check)) %>
+        <p class="mt-1 text-sm text-body"><%= closed %></p>
+      <% end %>
+      <%# Once an order was started it is the one that says where new contents go. %>
+      <% if changing && check.order_scope != 'activate' && (closed.nil? || %i[changed unavailable approved].include?(check.state)) %>
+        <p class="mt-1 text-sm text-body"><%= embedding_review_text('check.search_during') %></p>
+      <% end %>
+      <% if check.verdict == :approvable && recipient %>
+        <%= tag.p(embedding_review_text('check.search_after', recipient: recipient.first),
+                  class: 'mt-1 break-words text-sm text-body', data: { search_detail: shared || nil }) %>
+      <% end %>
+    <% elsif check.ai_enabled == false %>
+      <p class="mt-1 text-sm text-body"><%= embedding_review_text('check.ai_disabled') %></p>
     <% end %>
   </section>
 <% end %>
-
-<% if check.price %>
-  <section class="<%= box %>" aria-labelledby="model_check_price" data-model-price="<%= check.price.unit %>">
-    <h3 class="<%= heading %>" id="model_check_price"><%= embedding_review_text('check.price_heading') %></h3>
-    <dl class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[10rem_1fr]">
-      <% [[:price_unit, embedding_review_text("check.units.#{check.price.unit}")],
-          [:price_estimate, embedding_review_amount(check.price.estimated_units, check.price.unit)],
-          [:price_limit, embedding_review_amount(check.price.limit_units, check.price.unit)],
-          [:price_basis, embedding_review_text('check.price_basis_current')]].each do |term, value| %>
-        <dt class="text-muted"><%= embedding_review_text("check.#{term}") %></dt>
-        <dd class="tabular-nums text-heading"><%= value %></dd>
-      <% end %>
-    </dl>
-    <p class="mt-2 text-sm text-body"><%= embedding_review_text('check.price_note') %></p>
-  </section>
-<% end %>
-
-<section class="<%= box %>" aria-labelledby="model_check_search">
-  <h3 class="<%= heading %>" id="model_check_search"><%= embedding_review_text('check.search_heading') %></h3>
-  <% changing = check.approved || check.verdict == :approvable %>
-  <% if check.search.reason %>
-    <p class="mt-1 text-sm text-body">
-      <strong class="text-heading"><%= embedding_review_text('search_closed') %></strong>
-      <%= embedding_review_text("reasons.#{check.search.reason}") %> <%= embedding_review_text('full_text') %>
-    </p>
-  <% else %>
-    <p class="mt-1 text-sm text-body"><%= embedding_review_text(changing && check.source_kept != false ? 'check.search_kept' : 'search_open') %></p>
-    <% if check.source_kept == false %>
-      <p class="mt-1 text-sm text-body"><%= embedding_review_text('check.search_given_up') %></p>
-    <% end %>
-  <% end %>
-  <%# Another index brings the missing contents along, the active one never does by itself. %>
-  <% if check.gap %>
-    <p class="mt-1 text-sm text-body">
-      <%= embedding_review_text('gap') %>
-      <% if check.verdict == :unchanged && check.next_step == :gap %><%= embedding_review_text('next_steps.gap') %><% end %>
-      <% if check.choice&.ends_indexing %><%= embedding_review_text('check.gap_after') %><% end %>
-    </p>
-  <% end %>
-  <% if check.ai_enabled %>
-    <% if (closed = embedding_review_indexing(check)) %>
-      <p class="mt-1 text-sm text-body"><%= closed %></p>
-    <% end %>
-    <%# Once an order was started it is the one that says where new contents go. %>
-    <% if changing && check.order_scope != 'activate' && (closed.nil? || %i[changed approved].include?(check.state)) %>
-      <p class="mt-1 text-sm text-body"><%= embedding_review_text('check.search_during') %></p>
-    <% end %>
-    <% if check.verdict == :approvable && recipient %>
-      <p class="mt-1 break-words text-sm text-body"><%= embedding_review_text('check.search_after', recipient: recipient.first) %></p>
-    <% end %>
-  <% elsif check.ai_enabled == false %>
-    <p class="mt-1 text-sm text-body"><%= embedding_review_text('check.ai_disabled') %></p>
-  <% end %>
-</section>
 
 <section class="mt-6" aria-labelledby="model_check_decision" data-model-check="<%= check.verdict %>">
   <h3 class="<%= heading %>" id="model_check_decision"><%= embedding_review_text('check.decision_heading') %></h3>

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Answers each change of a source while somebody takes part.
-# Entry point: join, revise, revise_all, revise_part, inserted, look_again
+# Entry point: join, revise, revise_all, revise_parts, inserted, look_again
 module Embeddings
   module SourceChanges
     # The order of every change: the lock of the organisation, then what is
@@ -37,7 +37,8 @@ module Embeddings
       def revise(record, changes)
         type = Tree.type_of(record.class)
         organisation_id = record.organisation_id_in_database || record.organisation_id
-        join(organisation_id)
+        destination = record.class.type_for_attribute('organisation_id').cast(changes['organisation_id']) if changes&.key?('organisation_id')
+        join(organisation_id, destination)
         if changes
           rebind(type, [record.id], organisation_id, changes)
         else
@@ -52,24 +53,38 @@ module Embeddings
         type = Tree.type_of(relation.klass)
         conditions = relation.where_values_hash
         relation.klass.transaction do
-          join(*organisations(relation, conditions))
+          destination = changes&.fetch('organisation_id', nil)
+          literal = relation.klass.type_for_attribute('organisation_id').cast(destination) if destination.instance_of?(String)
+          join(*organisations(relation, conditions), literal)
           affected(relation).each_slice(SLICE).sum do |slice|
             slice.group_by(&:last).each do |organisation_id, rows|
               ids = rows.map(&:first)
               join(organisation_id)
               changes ? rebind(type, ids, organisation_id, changes) : remove(type, ids, organisation_id, conditions)
             end
-            yield relation.except(:order, :limit, :offset).where(id: slice.map(&:first))
+            ids = slice.map(&:first)
+            count = yield relation.except(:order, :limit, :offset).where(id: ids)
+            # Expressions reveal their destination only after the statement.
+            # The write must still join its barrier before the transaction ends.
+            join(*relation.klass.unscoped.where(id: ids).distinct.pluck(:organisation_id)) if destination && !literal
+            count
           end
         end
       end
 
       # New rows, or rows an upsert may have changed: which ones the database
       # tells only afterwards.
-      def inserted(klass, organisation_ids, changes: nil)
+      def inserted(klass, organisation_ids, changes: nil, assignments: {})
         type = Tree.type_of(klass)
         klass.transaction do
-          join(*organisation_ids)
+          # An upsert can move an existing input. Take both barriers and
+          # withdraw it from the old organisation while it is still visible.
+          previous = assignments.empty? ? [] : klass.unscoped.where(id: assignments.keys).pluck(:id, :organisation_id)
+          join(*organisation_ids, *previous.map(&:last))
+          previous.group_by(&:last).each do |organisation_id, rows|
+            moved = rows.map(&:first).reject { |id| assignments.fetch(id) == organisation_id }
+            remove(type, moved, organisation_id, {}) if moved.any?
+          end
           yield.tap do |result|
             written = type.constantize.unscoped.where(id: result.pluck('id')).pluck(:id, :organisation_id)
             written.group_by(&:last).each do |organisation_id, rows|
@@ -85,17 +100,30 @@ module Embeddings
         deliver(organisation_id, type, ids) if type != 'Fragment' && [*Tree::INPUTS, *Tree::OWNERS].include?(type)
       end
 
+      # Never infer the owner of a shared upload from the current tenant.
+      # Only the file used by Preflight::Files is extraction evidence.
+      def revise_blobs(ids)
+        links = ActiveStorage::Attachment.where(blob_id: ids, record_type: Extraction::TYPES)
+        owners = links.pluck(:record_type, :record_id, :name).filter_map do |type, id, name|
+          [type, id] if name == Extraction.attachment_name(type)
+        end
+        revise_parts(owners, renewed: false)
+      end
+
       # The formatted text or the file of an owner, kept in a table of its own.
       # A new file is read by a job of its own, which then tells of the text.
-      def revise_part(type, id, renewed:)
-        return unless Tree::OWNERS.include?(type)
+      def revise_parts(owners, renewed:, refresh: false)
+        each_carrier(owners) do |carriers, organisation_id, ids|
+          type = carriers.klass.name
+          withdraw(organisation_id, Tree.parts(type, carriers, organisation_id))
+          renew_mirrors(carriers, organisation_id) if refresh && renewed
+          deliver(organisation_id, type, ids) if renewed
+        end
+      end
 
-        organisation_id = type.constantize.unscoped.where(id:).pick(:organisation_id)
-        return unless organisation_id
-
-        join(organisation_id)
-        withdraw(organisation_id, Tree.parts(type, Tree.rows(type, organisation_id).where(id:), organisation_id))
-        deliver(organisation_id, type, [id]) if renewed
+      # A callback has already withdrawn these owners.
+      def refresh_mirrors(owners)
+        each_carrier(owners) { |carriers, organisation_id, _| renew_mirrors(carriers, organisation_id) }
       end
 
       def look_again(rows, organisation_id)
@@ -103,6 +131,31 @@ module Embeddings
       end
 
       private
+
+      def each_carrier(owners)
+        owners.group_by(&:first).each do |type, group|
+          next unless Tree::OWNERS.include?(type)
+
+          rows = type.constantize.unscoped.where(id: group.map(&:last)).pluck(:organisation_id, :id)
+          rows.group_by(&:first).sort.each do |organisation_id, records|
+            join(organisation_id)
+            ids = records.map(&:last)
+            yield Tree.rows(type, organisation_id).where(id: ids), organisation_id, ids
+          end
+        end
+      end
+
+      def renew_mirrors(carriers, organisation_id)
+        return unless carriers.klass < RichTextBody && Installation.managed?(organisation_id)
+
+        # The whole batch was withdrawn and will be delivered once. Do not
+        # recursively invalidate the fragments for each individual mirror.
+        carriers.lock.preload(:rich_text_content).find_in_batches do |batch|
+          batch.group_by(&:direct_plain_text_mirror).each do |values, owners|
+            BulkWrites::UPDATE.bind_call(carriers.where(id: owners.map(&:id)), values)
+          end
+        end
+      end
 
       # Kept until the last change of the outermost commit is counted, so what
       # is written several times is told once. A change that is rolled back, a
@@ -191,6 +244,7 @@ module Embeddings
       # What hangs on a row that goes was answered for with it. Its dependents
       # come by one at a time and need no second statement each.
       def remove(type, ids, organisation_id, attributes)
+        Extraction.forget(type, ids)
         unless gone_with_parent?(type, attributes)
           rows = Tree.rows(type, organisation_id).where(id: ids)
           withdraw(organisation_id, inputs([[type, rows], *Tree.below(type, rows, organisation_id)], organisation_id), revoked: true)

@@ -340,14 +340,49 @@ Important:
      `Factory.generation_target` without consulting legacy spaces. The v1 endpoint is
      the SHA-256 of a JSON array containing scheme, lower-case hostname, effective port
      and SDK path. Vertex uses the regional predict path with a literal `{model}` slot.
-     Only an explicitly authorized, cost-free transport can exercise
-     `Factory.embed_generation` through the lifecycle. It builds from current access,
+     Only an explicitly authorized transport can exercise
+     `Factory.embed_generation` through the lifecycle. A paid build also
+     requires a committed reservation. The final decision locks sources and
+     access together and releases the locks before HTTP. It builds from current access,
      applies the generation's model and dimensions profile and checks again immediately
      before sending. Only rotation detected before dispatch may rebuild the client.
      A caller may ask a last question of its own in that check (the block of
      `Lifecycle#embed`). An answer is stored through `Lifecycle#commit`, which resolves
      the route again, alone with the sources.
-     Existing callers keep using the space contract below.
+     `Embeddings::Installation` routes application callers and checks the actual
+     recipient for opt-in. The standard space contract still applies until the first
+     start. During the first build `Factory.legacy_target` checks a retained reader
+     against the attested source. An abort retains that binding. Old providers recheck
+     the credential and deployment under the lock after checking quota. The generation
+     dispatch decision runs under the same lock as the final source check.
+     A generation refusal never opens a fallback provider. Before the initial
+     migration `selection_destination` includes the access and deployment on
+     enabled installations, even when both packages use the same host and model.
+     A native reader keeps the model that produced the standard vectors.
+     Only the approved target uses the new model. On an enabled
+     installation, `Indexer::SymbolPersistence.replace_standard` stages the new
+     vectors in an anonymous file before the local transaction. It checks
+     code indexing and repository ownership at every physical request,
+     even between the token exchange and the first prediction. The
+     `Provider.for_embedding_source` copy keeps the permission check
+     with the source. It covers generated project texts, document
+     fragments and catch-up as well. A changed revision or permission
+     leaves the old rows intact. The local write rechecks the source
+     under the organisation lock. Both symbol writers check the full
+     scan's index version and original commit under the index lock.
+   * For a generation the factory reports usage per physical response before
+     validating vectors, including paid failures. The lifecycle settles a build
+     against its reservation. If the deployment changes in flight, the worker
+     can still account for its own request and pause. An unknown outcome keeps
+     the reservation open for reconciliation. UsageTracking records a search per request and
+     ordinary document edits per processing run. Project and symbol updates
+     have no separate usage row, as in the standard index.
+     An outstanding build request retains the rate, credit block size and
+     counting flag in force when reserved, even after an access is removed.
+     QuotaLedger counts those charges in the month that admitted the
+     request, even on a later reconciliation. A paid answer may use
+     the final credit. A new request must pass the quota check again.
+     The standard index retains its existing billing path.
    * **An embedding adapter has no model of its own.** It sends the one it was built with
      (`embedding_model:`) and refuses to send without one, before the token exchange and
      before the request. Who decides the model is the factory: for the standard way

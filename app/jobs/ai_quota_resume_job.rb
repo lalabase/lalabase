@@ -13,6 +13,7 @@ class AiQuotaResumeJob < ApplicationJob
 
   def perform(organisation)
     return unless organisation&.ai_enabled?
+    return if Embeddings::Installation.managed?(organisation.id)
 
     Embeddings::ActivationBackfill.call(organisation)
   end

@@ -6,14 +6,15 @@ module Embeddings
   module Preflight
     class ProjectSources
       MANUAL_NOOP = { trigger: 'manual', incremental: true, files_count: 0, symbols_added: 0, symbols_removed: 0 }.freeze
-      INDEX_FIELDS = %w[last_indexed_commit status layer_1_status layer_1_files_done layer_1_files_total]
+      INDEX_FIELDS = %w[last_indexed_commit last_indexed_at status layer_1_status layer_1_files_done layer_1_files_total]
                      .map { |field| "project_indexes.#{field}" }.freeze
 
       # symbols: the ids asked about, when it is not the whole stock.
-      def initialize(organisation:, findings:, symbols: nil)
+      def initialize(organisation:, findings:, symbols: nil, require_full_scan: false)
         @organisation = organisation
         @findings = findings
         @symbols = symbols
+        @require_full_scan = require_full_scan
         @unverified_repositories = Set.new
       end
 
@@ -74,7 +75,7 @@ module Embeddings
                               .where('project_index_runs.project_repository_id = project_repositories.id').recent.limit(1)
         successful = runs.where(status: 'ready')
         latest = successful.select(:id, :commit_sha)
-        inventory = successful.where.not(MANUAL_NOOP).select(:id, :commit_sha, :files_count, :symbols_added, :symbols_removed, :incremental)
+        inventory = successful.where.not(MANUAL_NOOP).select(:id, :commit_sha, :created_at, :files_count, :symbols_added, :symbols_removed, :incremental)
         scan = runs.where(incremental: false).select(:status, :commit_sha, :files_count, :symbols_added)
         local = CodeSymbol.where(organisation_id: @organisation.id)
                           .where('code_symbols.project_repository_id = project_repositories.id').select('COUNT(*)')
@@ -85,6 +86,7 @@ module Embeddings
                     .select(:id, *INDEX_FIELDS, "(#{local.to_sql}) AS local_symbols",
                             'latest.id IS DISTINCT FROM inventory.id AS manual_noop',
                             'latest.commit_sha AS run_revision', 'inventory.commit_sha AS source_revision',
+                            'inventory.created_at AS counted_at',
                             'inventory.files_count', 'inventory.symbols_added', 'inventory.symbols_removed', 'inventory.incremental',
                             'scan.status AS scan_status', 'scan.commit_sha AS scan_revision',
                             'scan.files_count AS scan_files', 'scan.symbols_added AS scan_symbols')
@@ -102,6 +104,7 @@ module Embeddings
       # A delta proves only a lower bound: replacing even one file can remove
       # many symbols, and symbols_removed counts deleted files.
       def count_problem(repo)
+        return :symbol_count_unverified if @require_full_scan && !full_scan?(repo)
         return unless repo.symbols_added
         return :symbol_count_unverified unless plausible_counts?(repo)
 
@@ -109,6 +112,14 @@ module Embeddings
         return :symbol_count_mismatch if conflict && current_run?(repo)
 
         :symbol_count_unverified if conflict || repo.incremental
+      end
+
+      # A nonempty delta commits the revision before its best-effort history
+      # entry. The previous total can still match, even for an empty index.
+      # Never certify a different revision or a count from before the swap.
+      def full_scan?(repo)
+        !repo.incremental && current_run?(repo) && repo.source_revision == repo.last_indexed_commit &&
+          repo.files_count == repo.layer_1_files_total && repo.counted_at && (!repo.last_indexed_at || repo.counted_at >= repo.last_indexed_at)
       end
 
       def current_run?(repo)

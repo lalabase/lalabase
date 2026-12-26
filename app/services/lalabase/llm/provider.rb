@@ -423,10 +423,24 @@ module Lalabase
         verify_embedding_access!
       end
 
+      # A standard writer can serve many inputs. Attach this source only
+      # to the copy used for this request, including any token exchange
+      # and each physical transfer of a batch.
+      def for_embedding_source(&check)
+        standard = @embedding_guard && @embedding_space == :configured && !@embedding_dispatch
+        raise Factory::MissingCredentialError.new(reason: :invalid_embedding_access) unless standard && check && !@embedding_source
+
+        dup.tap { |writer| writer.embedding_source = check }
+      end
+
+      def embedding_source_allowed?(owner)
+        !@embedding_source || @embedding_source.call(owner)
+      end
+
       def verify_embedding_access!
         raise Factory::MissingCredentialError.new(reason: :invalid_embedding_access) if @chat_guard
 
-        @embedding_guard&.call
+        @embedding_guard&.call(&@embedding_source)
       end
 
       # Directly in front of a request that carries a text, and of no other.
@@ -485,6 +499,8 @@ module Lalabase
       end
 
       protected
+
+      attr_writer :embedding_source
 
       def verify_embedding_positions!(positions, count)
         return if Provider.embedding_positions_match?(positions, count:, allow_missing: true)

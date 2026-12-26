@@ -355,7 +355,7 @@ module Embeddings
                          target_provider_name, target_model, target_dims)
     end
 
-    def request_vectors(records, target)
+    def request_vectors(records, target, writer)
       # model: is passed explicitly for the same reason Lalabase::QueryEmbedding passes
       # it (sheet §0.1): what is asked for and what is stamped come from one triple.
       # On the configured path this is a no-op (the triple was derived from that very
@@ -367,7 +367,7 @@ module Embeddings
       # summed here and booked ONCE in #record_run_usage — record_embedding is
       # built for one row per run (usage_tracking.rb), not one per batch.
       matches_batch = true
-      result = provider.embed_batch_with_usage(
+      result = writer.embed_batch_with_usage(
         texts: records.map { |record| record.public_send(target[:text]) }, model: target_model
       ) do |positions|
         # Some compatible endpoints only promise response order. When positions
@@ -401,8 +401,20 @@ module Embeddings
       end
     end
 
+    def slice_writer(records, target)
+      return provider unless Installation.bound_standard?(@organisation.id)
+
+      expected = records.to_h { |record| [record.id, ContentEmbedding.source_hash_for(record.public_send(target[:text]))] }
+      provider.for_embedding_source do |owner|
+        inputs = Preflight::Sources.new(organisation: owner, target: nil, only: { target[:model] => expected.keys })
+        ready = inputs.each_batch.flat_map { |batch| batch.select { |input| input.status == :ready } }
+        ready.to_h { |input| [input.id, input.source_hash] } == expected
+      end
+    end
+
     def reembed_slice(records, target)
-      vectors = request_vectors(records, target)
+      writer = slice_writer(records, target)
+      vectors = request_vectors(records, target, writer)
       triple = target_triple
       sidecar_rows = records.zip(vectors).map do |record, vector|
         {
@@ -420,11 +432,11 @@ module Embeddings
       #
       # Lock only for the final comparison and write. An edit or purge
       # during any request must not be undone by this older batch.
-      ContentEmbedding.transaction do
+      Installation.store_standard(@organisation, writer) do |verify|
         current = source_hashes(records, lock: true)
         sidecar_rows.select! { |row| current[row[:embeddable_id]] == row[:source_hash] }
         if sidecar_rows.any?
-          provider.verify_embedding_access!
+          verify.call
           ContentEmbedding.upsert_all(sidecar_rows, unique_by: :idx_content_embeddings_unique_space)
         end
       end

@@ -4,6 +4,14 @@ class EmbeddingReprocessingService
   # Both the admin pages and the catch-up job need to know whether a
   # batch could run. Check the write credential, including its own quota.
   def self.pause_reason(organisation, quota: nil)
+    if Embeddings::Installation.managed?(organisation.id)
+      writer = Embeddings::Installation.decision(organisation)&.outlook&.fetch(:writer)
+      return :quota if writer&.reason == :quota
+      return :access if !writer || writer.reason
+
+      return
+    end
+
     return :access unless organisation.ai_available_for?(:content_indexing).available?
 
     credential = Lalabase::Llm::Factory.embedding_billing_credential(organisation)
@@ -19,6 +27,8 @@ class EmbeddingReprocessingService
   end
 
   def call
+    return { success: false, total_jobs: 0, error: I18n.t('views.organisations.ai_overview.model_change.refresh') } if Embeddings::Installation.managed?(@organisation.id)
+
     # GDPR opt-in gate: don't enqueue hundreds of jobs that would each just
     # skip — surface the disabled state to the caller (AI sync status UI reads
     # :error on failure, mirroring the rescue path below).

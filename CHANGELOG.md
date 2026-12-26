@@ -20,11 +20,54 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Added
 
+- Operators can inspect search access, attest the provider account and deployment,
+  set an installation spending limit and estimate the first build with
+  `embeddings:operations:estimate`. The report lists unknown costs separately.
+  Search generations are off by default. Enabling them requires matching release
+  identifiers, session affinity and confirmation that every writer participates.
+  Each organisation needs its own approval, start, stock check and activation.
+  The first build through a system access needs an explicit operator budget.
+  Customers see the estimate and limit in credits before approving a model
+  change. Confirmation alone starts no work. Cancelling the first build keeps
+  the original account binding and allows ordinary edits through that access.
+  The comparison shows the model serving searches during the first build.
+  Removing a package keeps the previous credential version on record. A
+  rotation requires confirmation of the original account and deployment.
+  After cancellation, each transfer and write rechecks source permissions.
+  Activation requires a full symbol count for the current repository revision.
+  Changes to the count and run history wait for activation to finish.
+  File type, checksum and extracted word count share this protection.
+  An obsolete first scan leaves a pending repository open for a manual
+  retry. A running job cannot switch to a new writer. Once enabled,
+  converted files need a signed record of the local text extraction.
+  This includes scans that found no text. Existing unverified results
+  still need a separate check. Estimates flag missing proof even before
+  installation. A full scan records its own totals with the new revision.
+  Older scans cannot overwrite its progress. A push that advances the
+  revision without changing files leaves a manual retry available.
+  A late push or comparison error stays in the history of that run
+  without marking a newer successful scan as failed.
+  Pausing or checking a build preserves paid searches through the
+  same authorised source during that attempt.
+  Index status names the original search model until activation. If that
+  access is withdrawn, a cancelled build cannot queue catch-up jobs.
+  A concurrent build reuses an ordinary edit's valid answer for the
+  same target instead of buying the same text twice.
+  Approving a change or cancelling it before it starts preserves paid
+  replies on the active index. Pending edits can still be retried there.
+  When AI is off, the review leaves unmeasured totals unknown.
+  Local full text remains available when sending is suspended. The package
+  list, model review and index status start with a summary. Customers can expand the technical details without changing
+  the offer or starting a build. Once enabled, package selection cannot
+  start a standard rebuild before the first migration. Changes to the
+  reviewed terms block delivery and activation. A deployment change during
+  a request pauses the build and preserves any known charge.
+
 - Internal services can track approvals, build attempts and activation history for
   search indexes, and can search, fill and inspect one such index at a time, through
   OpenAI, Google Vertex AI and compatible endpoints. The AI settings can show a changed
-  search model, estimate what a new index takes and ask for a confirmation. All of this is
-  disabled in the application. Upgrading keeps the current search settings, the models of
+  search model, estimate what a new index takes and ask for a confirmation.
+  Upgrading keeps the current search settings, the models of
   the current index and the package choice, and starts no rebuild.
 
 - Run `bin/rails "embeddings:preflight[ORGANISATION_ID]"` to check local search inputs,

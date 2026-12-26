@@ -32,11 +32,11 @@ module Embeddings
       # What a person is told, and the refusals of the lifecycle it stands for.
       # Whatever has no line here is said to be unclear, never left out.
       REASONS = {
-        ai_disabled: %i[ai_disabled], quota: %i[quota], budget: %i[budget], price: %i[unpriced price_changed],
+        ai_disabled: %i[ai_disabled], quota: %i[quota], budget: %i[budget], price: %i[unpriced price_changed unbounded],
         access: %i[invalid_access invalid_endpoint invalid_recipient], package: %i[unavailable_package], tier: %i[invalid_tier],
         model: %i[invalid_model invalid_profile], recipient: %i[different unknown], permission: %i[unauthorized],
         changed: %i[stale consumed invalid_offer conflict], setup: %i[local no_activation], unsettled: %i[unsettled],
-        withdrawn: %i[source_withdrawn], gap: %i[gap], activation_only: %i[activation_only], delivery: %i[transport_disabled billable unsupported_adapter]
+        withdrawn: %i[source_withdrawn], gap: %i[gap], activation_only: %i[activation_only], delivery: %i[transport_disabled billable unsupported_adapter closed]
       }.flat_map { |word, refusals| refusals.map { |refusal| [refusal, word] } }.to_h.freeze
       # Why an order was paused, in the words it was paused with.
       PAUSED = Commands::REASONS.index_with { |reason| :"paused_#{reason}" }.freeze
@@ -46,6 +46,7 @@ module Embeddings
 
       def initialize(organisation_id:, authority:)
         @organisation_id = organisation_id
+        @independent = authority.is_a?(Authority::Verified)
         @lifecycle = Lifecycle.new(organisation_id:, authority:)
       end
 
@@ -67,9 +68,14 @@ module Embeddings
       def check(organisation:, user:, package:)
         own!(organisation)
         report = @lifecycle.appraise(actor: user, package_id: package&.id)
-        Check.new(overview: summary(report.decision), verdict: verdict(report), choice: report.choice,
-                  reason: report.refusal && word(report.refusal), candidate: stamp(report.candidate), changes: changes(report.decision.active, report.candidate),
-                  today: report.today && Today.new(**report.today), estimate: estimate(report), progress: report.progress,
+        reader = standard_reader(report.decision)
+        overview = summary(report.decision, reader:)
+        today = report.today && Today.new(**report.today)
+        today ||= Today.new(package_id: overview.search.package_id, known: true, recipient: overview.search.recipient) if reader
+        Check.new(overview:, verdict: verdict(report), choice: report.choice,
+                  reason: report.refusal && word(report.refusal), candidate: stamp(report.candidate),
+                  changes: changes(report.decision.active || reader&.first, report.candidate),
+                  today:, estimate: estimate(report), progress: report.progress,
                   source: report.source, destination: report.destination, missing: report.missing, source_kept: report.source_kept,
                   price: report.offer&.price, token: report.offer && seal(report, user))
       rescue Refused => e
@@ -121,16 +127,40 @@ module Embeddings
       # Choosing a package starts the jobs of the standard index when that one
       # moves. Beside generations nothing may start them.
       def at_rest?(organisation, package)
+        if @independent
+          decision = @lifecycle.resolve
+          return true if decision.activation_id
+          return false if decision.order || decision.gap
+        end
+
         !Lalabase::Llm::Factory.embedding_switch?(organisation, package:)
       end
 
-      def summary(decision)
+      def standard_reader(decision)
+        return unless @independent && !decision.active && (decision.order || decision.gap) && Store.legacy_reader?(@organisation_id)
+
+        org = Organisation.find(@organisation_id)
+        authority = Authority::Verified.new(organisation_id: @organisation_id)
+        description = Lalabase::Llm::Factory.standard_reader_description(org, authority:)
+        return unless description
+
+        blocker = Lalabase::Llm::Factory.embedding_search_blocker(org)
+        [description.first, Way.new(stamp: stamp(description.first), package_id: org.ai_package_id,
+                                    reason: blocker && word(blocker), recipient: description.last)]
+      end
+
+      def summary(decision, reader: standard_reader(decision))
         state = state(decision)
         search, indexing = %i[reader writer].map { |role| way(decision.outlook.fetch(role), decision.recipients.fetch(role)) }
         reason = held_up(state, decision)
+        active = decision.active || reader&.first
+        if reader
+          search = reader.last
+          indexing = search if !decision.order || state == :approved
+        end
         third = decision.proposal unless [decision.active, decision.approved].include?(decision.proposal)
-        Overview.new(state:, reason:, ai_enabled: decision.ai_enabled, active: stamp(decision.active), proposed: stamp(decision.proposal),
-                     approved: stamp(decision.approved), changes: decision.order ? [] : changes(decision.active, decision.proposal),
+        Overview.new(state:, reason:, ai_enabled: decision.ai_enabled, active: stamp(active), proposed: stamp(decision.proposal),
+                     approved: stamp(decision.approved), changes: decision.order ? [] : changes(active, decision.proposal),
                      search:, indexing:, gap: decision.gap, later: decision.order.present? && third.present?, order_scope: decision.order_scope,
                      next_step: next_step(state, reason, closed: search.reason || indexing.reason, gap: decision.gap))
       end
@@ -176,6 +206,12 @@ module Embeddings
           :held if decision.action == :blocked
         when :building
           build = decision.outlook.fetch(:build)
+          # Spending the final reservation prevents a further dispatch.
+          # It does not block the outstanding answer or the stock check.
+          if build.reason == :budget
+            return :in_flight if decision.order.inflight_batch
+            return if decision.action == :ready
+          end
           return word(build.reason) unless OPEN.include?(build.reason)
           return :in_flight if decision.order.inflight_batch
 

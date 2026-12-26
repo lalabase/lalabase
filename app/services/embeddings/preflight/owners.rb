@@ -7,10 +7,11 @@ module Embeddings
     class Owners
       MeetingIdentity = Data.define(:id, :project_id)
 
-      def initialize(organisation:, findings:, cuts:, only: nil)
+      def initialize(organisation:, findings:, cuts:, only: nil, require_extraction: false)
         @organisation = organisation
         @findings = findings
         @cuts = cuts
+        @require_extraction = require_extraction
         @only = only
       end
 
@@ -127,7 +128,7 @@ module Embeddings
         end
         return %i[unknown invalid_parent] unless valid_parent?(owner)
         return %i[excluded old_version] if owner.is_a?(DocumentVersion) && owner.current_version_id != owner.id
-        return Files.check(owner, link, @findings, @cuts) if owner.has_attribute?(:file_links)
+        return Files.check(owner, link, @findings, @cuts, require_extraction: @require_extraction) if owner.has_attribute?(:file_links)
         return %i[excluded not_released] unless owner.opted_in
 
         text_problem(owner) || FragmentCheck.call(owner:, cuts: @cuts)

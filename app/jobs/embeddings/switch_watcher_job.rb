@@ -25,7 +25,9 @@ module Embeddings
     queue_as :default
 
     def perform
-      Organisation.where(ai_enabled: true).find_each { |organisation| advance(organisation) }
+      candidates = Organisation.where(ai_enabled: true)
+      candidates = candidates.where.not(id: Installation.managed_ids) if Installation.installed?
+      candidates.find_each { |organisation| advance(organisation) }
     end
 
     private
@@ -53,6 +55,8 @@ module Embeddings
       return unless result.code == :incomplete_target
 
       organisation.with_lock do
+        next if Installation.managed?(organisation.id)
+
         factory = Lalabase::Llm::Factory
         next unless organisation.ai_enabled? && factory.embedding_switch_pending?(organisation)
         next unless factory.embedding_space_for(organisation, space: :configured) == target_space.triple

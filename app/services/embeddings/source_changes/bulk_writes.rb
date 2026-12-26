@@ -53,21 +53,33 @@ module Embeddings
         inserting(attributes, returning) { |answer| super(attributes, returning: answer, **) }
       end
 
-      def upsert_all(attributes, returning: nil, **)
+      def upsert_all(attributes, returning: nil, **options)
         changes = attributes.flat_map(&:keys).map(&:to_s).uniq.index_with(:unknown).except('id', 'organisation_id')
-        inserting(attributes, returning, changes:) { |answer| super(attributes, returning: answer, **) }
+        moving = !options[:update_only] || options[:update_only].map(&:to_s).include?('organisation_id')
+        inserting(attributes, returning, changes:, moving:) { |answer| super(attributes, returning: answer, **options) }
       end
 
       private
 
       # While somebody takes part, the answer always names the ids.
-      def inserting(attributes, returning, changes: nil)
+      def inserting(attributes, returning, changes: nil, moving: false)
         session = SourceChanges.current
         return yield(returning) unless session
 
         organisations = attributes.map { |row| row.fetch(:organisation_id) { row['organisation_id'] } }
         organisations += [scope_for_create['organisation_id'], ActsAsTenant.current_tenant&.id]
-        session.inserted(klass, organisations, changes:) { yield([:id, *Array(returning)].uniq(&:to_s)) }
+        assignments = {}
+        if moving
+          attributes.each do |row|
+            id = row[:id] || row['id']
+            owner = row[:organisation_id] || row['organisation_id'] || scope_for_create['organisation_id']
+            assignments[klass.type_for_attribute('id').cast(id)] = klass.type_for_attribute('organisation_id').cast(owner) if id && owner
+          end
+        end
+        result = session.inserted(klass, organisations, changes:, assignments:) do
+          yield([:id, *Array(returning || nil)].uniq(&:to_s))
+        end
+        returning == false ? ActiveRecord::Result.empty : result
       end
     end
   end

@@ -32,10 +32,11 @@ module Embeddings
       private_constant :Generation, :Transition
       attr_reader :org, :authority, :active, :pending, :history, :selection_tier_key
 
-      def initialize(org:, authority:, write:, package_id: nil, tier_key: nil)
+      def initialize(org:, authority:, write:, package_id: nil, tier_key: nil, paid: false)
         @org = org
         @authority = authority
         @write = write
+        @paid = paid
         @history = Transition.where(organisation_id: org.id)
         load_access(package_id, tier_key)
         load_orders(lock: true) if write
@@ -45,9 +46,96 @@ module Embeddings
         @targets = {}
         @generations = {}
         @authorized = {}
+        @attestations = {}
         @quota = {}
         @served = {}
         @restored = {}
+      end
+
+      # Never use the thread tenant for routing a change to its owner.
+      def self.managed_ids
+        Transition.unscoped.where(state: %w[building paused ready completed]).select(:organisation_id)
+      end
+
+      # Show a first approval before any writer has moved.
+      def self.tracked?(organisation_id)
+        ApplicationRecord.uncached do
+          Transition.unscoped.where(organisation_id:).where("state <> 'aborted' OR attempt > 0").exists?
+        end
+      end
+
+      def self.managed?(organisation_id)
+        ApplicationRecord.uncached do
+          managed_ids.where(organisation_id:).exists?
+        end
+      end
+
+      def self.started?(organisation_id)
+        ApplicationRecord.uncached { Transition.unscoped.where(organisation_id:).where('attempt > 0').exists? }
+      end
+
+      def self.legacy_reader?(organisation_id)
+        legacy_access?(organisation_id, reader: true)
+      end
+
+      def self.legacy_access?(organisation_id, reader:, rollback: false)
+        ApplicationRecord.uncached do
+          orders = Transition.unscoped.where(organisation_id:).where('attempt > 0')
+          next true unless orders.exists?
+          next false if rollback || orders.exists?(state: 'completed')
+
+          org = Organisation.find_by(id: organisation_id)
+          next false unless org
+
+          ActsAsTenant.with_tenant(org) do
+            store = new(org:, authority: Authority::Verified.new(organisation_id:), write: false)
+            store.legacy_access?(reader:)
+          end
+        end
+      rescue Refused
+        false
+      end
+
+      # A first build binds the existing index to its verified account.
+      # Aborting keeps that obligation, including across later attempts.
+      def legacy_access?(reader:)
+        return false if active
+
+        attempts = history.where('attempt > 0')
+        return true unless attempts.exists?
+        return false if pending && pending.state != 'approved' && !(reader && pending.approval['keep_source'])
+
+        expected = target(selected_package_id)
+        return false unless same_source?(expected)
+
+        original = Generation.where(organisation_id: org.id, id: attempts.select(:target_generation_id))
+        return false if original.where.not(expected.attributes).exists?
+
+        authority.ensure_released!
+        true
+      end
+
+      def same_source?(expected)
+        return false if expected.recipient['account_id'].blank?
+
+        @legacy_target = Lalabase::Llm::Factory.legacy_target(org, package: package(selected_package_id), authority:) unless defined?(@legacy_target)
+        @legacy_target == expected
+      end
+
+      def self.pending_receipt(organisation_id)
+        org = Organisation.find_by(id: organisation_id)
+        ActsAsTenant.with_tenant(org) { Transition.find_by(organisation_id:, state: RUNNING)&.receipt } if org
+      end
+
+      def self.receipt(organisation_id, id)
+        org = Organisation.find_by(id: organisation_id)
+        ActsAsTenant.with_tenant(org) { Transition.find_by(organisation_id:, id:)&.receipt } if org && Lifecycle.uuid?(id)
+      end
+
+      def self.unsettled(organisation_id)
+        ActsAsTenant.with_tenant(Organisation.find(organisation_id)) do
+          Transition.where(organisation_id:).where.not(inflight_batch: nil).order(:id).map(&:receipt)
+        end
       end
 
       def generation(row)
@@ -148,21 +236,39 @@ module Embeddings
         @restored[id] ||= history.where.not(superseded_by_id: nil).find_by(id:, state: 'completed')
       end
 
-      def check_access!(package_id, expected)
+      def check_access!(package_id, expected, operator: false)
         raise Refused, :ai_disabled unless org.ai_enabled?
+
+        raise Refused, :own_access if verified? && expected.recipient['kind'] == 'own'
 
         live = target(package_id, retained: expected)
         comparison = expected.compare(live)
         raise Refused, comparison unless comparison == :same
 
         check_model!(package_id, expected)
+        return if verified? && (operator || @paid)
         raise Refused, :quota unless @quota.fetch(package_id) { @quota[package_id] = within_quota?(package_id) }
       end
 
-      # What a transfer is refused for although its way is open: asked in front of
-      # each request, and by a page that says whether one would be answered.
-      def check_delivery!(route)
+      # Memoization ends with this snapshot. No proof survives a command,
+      # a token exchange or a physical request.
+      def attestation(id)
+        @attestations.fetch(id) do
+          @attestations[id] = Attestation.new(organisation_id: org.id, credential_id: id).current
+        end
+      end
+
+      def verified? = authority.is_a?(Authority::Verified)
+
+      def check_delivery!(route, outlook: false)
         raise Refused, :unsupported_adapter unless ADAPTERS.include?(route.target.provider)
+
+        if verified?
+          grant = authority.transport_permission(route, outlook:, store: self)
+          raise Refused, :transport_disabled unless grant == Authority::Permission.new(route, :send)
+
+          return
+        end
 
         credential = package(route.package_id)&.embedding_credential
         raise Refused, :billable if credential && (credential.included_in_quota? || credential.embedding_cost_per_1m_cents != 0)
@@ -213,20 +319,57 @@ module Embeddings
         raise Refused, :invalid_tier unless @tier && [@tier.ai_package_id, @tier.key] == [package_id, key] && !@tier.chat_failure
       end
 
+      # A customer consents to the disclosed comparison, including the
+      # effective terms of all tiers. Keep only a fingerprint for this order.
+      def comparison(package_id, target)
+        { source: active_disclosure.to_h, destination: disclosure(package_id, target).to_h }.as_json
+      end
+
+      def check_consent!(row, refresh: false)
+        return unless verified? && row.kind == 'selection'
+
+        @disclosed = nil if refresh
+        @consent ||= Register.read("consent:#{org.id}:#{row.id}")
+        raise Refused, :stale unless @consent == consent_digest(row.approval.fetch('package_id'), generation(row))
+      end
+
       def create_order(offer)
         subject = offer.subject
+        Budget.check!(offer.price.limit_units) if verified? && subject.approver_kind == 'operator'
+        Release.remember! if verified? && authority.installed?
         target_id = subject.restore_generation_id || Generation.create!(organisation_id: org.id, **subject.target.attributes).id
         approval = subject.to_h.slice(:package_id, :scope, :keep_source).merge(offer.price.to_h.except(:limit_units))
-        history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,
-                        approved_at: Time.current, **subject.to_h.slice(:kind, :approver_kind, :approved_by_id,
-                                                                        :from_activation_id, :restore_activation_id)).receipt
+        order = history.create!(id: offer.id, target_generation_id: target_id, approval:, limit_units: offer.price.limit_units,
+                                approved_at: Time.current, **subject.to_h.slice(:kind, :approver_kind, :approved_by_id,
+                                                                                :from_activation_id, :restore_activation_id)).receipt
+        Register.write("consent:#{org.id}:#{order.id}", consent_digest(subject.package_id, subject.target)) if verified? && subject.kind == 'selection'
+        Budget.track(order) if verified? && subject.approver_kind == 'operator'
+        audit(:approve, subject.approved_by_id, nil, order)
+        order
       end
 
-      def history_size
-        @history_size ||= history.count
+      def audit(action, actor_id, expected, actual, **details)
+        return unless verified?
+
+        if actual && authority.worker?(Place.for(actual))
+          details = details.merge(actor_kind: 'worker', approved_by_id: actor_id)
+          actor_id = nil
+        end
+        Register.record(action:, actor_id:, expected:, actual:, organisation_id: org.id, result: :ok, **details)
       end
+
+      def history_size = order_counts.first
+      def started_orders = order_counts.last
 
       private
+
+      def order_counts
+        @order_counts ||= history.pick(Arel.sql('COUNT(*)'), Arel.sql('COUNT(*) FILTER (WHERE attempt > 0)'))
+      end
+
+      def consent_digest(package_id, target)
+        Digest::SHA256.hexdigest(comparison(package_id, target).to_json)
+      end
 
       def package_with_terms(id)
         catalogue = AiPackage.where(kind: AiPackage::CURATED)

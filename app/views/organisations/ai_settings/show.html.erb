@@ -57,7 +57,7 @@
     branch rather than interpolated into the partial name: @package_mode comes off a
     whitelist, and a render path built from a param is the kind of thing that only stays
     safe as long as the whitelist stays where somebody remembers it. %>
-<div class="mt-12 max-w-4xl" id="ai_packages">
+<div class="mt-12 max-w-4xl search-overview" id="ai_packages">
   <%= render 'organisations/ai_settings/package_chooser' %>
   <% if @package_mode == Organisations::AiSettingsController::MODE_CUSTOM %>
     <%= render 'organisations/ai_settings/package_pane_custom' %>

@@ -38,6 +38,8 @@ module Embeddings
       # GDPR opt-in gate: a bulk re-index embeds ALL org content — skip quietly
       # for a disabled org instead of failing on the factory's AiDisabledError.
       organisation.reload
+      return if Installation.managed?(organisation.id)
+
       unless organisation.ai_enabled?
         Rails.logger.debug { "ReindexOrganisationJob: skipping organisation #{organisation.id} — AI disabled" }
         return

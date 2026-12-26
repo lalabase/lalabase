@@ -17,12 +17,16 @@ module Lalabase
         token = repo.access_token
         sanitized = Lalabase::Indexer::SecretRedaction.redact("#{error.class}: #{error.message}", token)
         Rails.logger.error "#{self.class.name}: failed for repo #{repo.id} — #{sanitized}"
-        index.update!(status: 'failed', error_message: index_error_message(error, repo))
+        active = mark_index_failed(index, index_error_message(error, repo))
         # Notify the connector of the failure (M9-5) — covers BOTH the initial
         # index and push re-index, since both jobs funnel failures here. Best-
         # effort + must run before the re-raise below.
-        Notifications::IndexOutcomeNotifier.call(repository: repo, outcome: :failed)
+        Notifications::IndexOutcomeNotifier.call(repository: repo, outcome: :failed) if active
         raise Lalabase::Indexer::SecretRedaction.scrub_exception(error, token)
+      end
+
+      def mark_index_failed(index, message)
+        index.update!(status: 'failed', error_message: message)
       end
 
       # Writes ONE indexing-run history row (success or failure), shared by both
@@ -102,7 +106,24 @@ module Lalabase
       # and decides alone where to. The jobs then write the texts, and they neither
       # ask nor pay for an address of their own.
       def vectors_elsewhere?
-        Embeddings::SourceChanges.current.present?
+        Embeddings::SourceChanges.addressed?
+      end
+
+      def with_repository(repo, &)
+        ActsAsTenant.with_tenant(repo.organisation) do
+          Embeddings::Installation.repository_run(repo.organisation_id, &)
+        end
+      end
+
+      # A first start might have committed since the last access check.
+      # Take the barrier before replacing even an empty set of symbols.
+      def standard_index_write(organisation_id)
+        ApplicationRecord.transaction do
+          Embeddings::SourceChanges.join(organisation_id)
+          raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed) if Embeddings::Installation.managed?(organisation_id)
+
+          yield
+        end
       end
 
       # Keep the same configured writer across the layers of one repository run.
@@ -133,11 +154,11 @@ module Lalabase
           end
           true
         rescue Lalabase::Llm::Provider::Error => e
-          index&.update!(status: 'failed', error_message: index_error_message(e, repo))
+          active = !index || mark_index_failed(index, index_error_message(e, repo))
           record_index_run(repo: repo, trigger: trigger, status: 'failed', started_at: started_at,
                            incremental: incremental, error: e, triggered_by_user_id: triggered_by_user_id)
           # A pause is a failed index like any other (#fail_index!): tell the connector.
-          Notifications::IndexOutcomeNotifier.call(repository: repo, outcome: :failed)
+          Notifications::IndexOutcomeNotifier.call(repository: repo, outcome: :failed) if active
           false
         end
       end

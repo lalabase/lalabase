@@ -122,7 +122,7 @@ module Admin
       @organisation.save!(validate: false)
       @ai_quota_ledger = @organisation.ai_quota_ledger
       # Raising just the buffer also lets paused embeddings resume.
-      AiQuotaResumeJob.perform_later(@organisation) if @ai_quota_ledger.hard_limit > old_hard_limit
+      AiQuotaResumeJob.perform_later(@organisation) if @ai_quota_ledger.hard_limit > old_hard_limit && !::Embeddings::Installation.managed?(@organisation.id)
       true
     end
 
@@ -132,6 +132,7 @@ module Admin
     # SERVES queries — reading the configured lane would name the new provider
     # while the old one still receives every query during a staged switch.
     def load_ai_routing
+      @model_overview = ::Embeddings::Installation.overview(@organisation)
       @ai_routing = Admin::AiRoutingSummary.for(@organisation)
       @disclosure = ::Lalabase::Llm::Factory.routing_disclosure(@organisation)
     end

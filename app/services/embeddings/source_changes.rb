@@ -8,9 +8,9 @@ module Embeddings
   # themselves, some of them skip every callback. So the place that writes asks
   # here whether somebody takes part.
   #
-  # Nobody does by default: then nothing here runs a statement, and every write
-  # is what it was. A participant is an object that trusted code built and holds
-  # for the length of a block. No row, no setting and no parameter names one.
+  # A standard installation performs no extra statement here. Once the
+  # release is installed, an executor session handles ordinary writes and
+  # explicitly addressed jobs keep their own session for the block.
   #
   # The models are bound by the concern EmbeddingSource, what hangs on what is
   # in Tree, and one run keeps its books in Session.
@@ -20,7 +20,7 @@ module Embeddings
     module_function
 
     def with(participant)
-      previous = current
+      previous = ActiveSupport::IsolatedExecutionState[KEY]
       raise ArgumentError, 'not a participant' unless participant.is_a?(Participant)
 
       ActiveSupport::IsolatedExecutionState[KEY] = Session.new(participant:)
@@ -29,9 +29,24 @@ module Embeddings
       ActiveSupport::IsolatedExecutionState[KEY] = previous
     end
 
-    # The session of the block this runs in, or nil.
+    class Context < ActiveSupport::CurrentAttributes
+      attribute :changes
+    end
+
+    # An explicitly addressed job owns its session. Every other source
+    # mutation joins the installation barrier, including callback-free SQL.
     def current
-      ActiveSupport::IsolatedExecutionState[KEY]
+      explicit = ActiveSupport::IsolatedExecutionState[KEY]
+      return explicit if explicit
+      return unless Installation.installed?
+
+      Context.changes ||= Installation.changes
+    end
+
+    def addressed? = ActiveSupport::IsolatedExecutionState[KEY].present?
+
+    def writing?(organisation_id)
+      addressed? || Installation.managed?(organisation_id)
     end
 
     # For a transaction that locks rows before it changes one: the lock of the

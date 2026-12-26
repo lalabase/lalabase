@@ -13,7 +13,7 @@
 # in spec/services/embeddings/index_health_pending_parity_spec.rb now proves the rows
 # here DERIVE from the registry.
 #
-# "Fragment has an embedding" is answered by Fragment.with_sidecar_embedding since
+# "Fragment has an embedding" is answered by embedded_fragments since
 # embedding v2 PR 5 — see the scope for why the inline column can no longer answer it
 # and why the check deliberately carries no vector-space filter.
 #
@@ -61,7 +61,7 @@ class AiSyncStatusService
       pending_embeddings: totals[:pending_embeddings],
       embedding_errors: totals[:with_errors],
       total_fragments: Fragment.count,
-      fragments_with_embeddings: Fragment.with_sidecar_embedding.count
+      fragments_with_embeddings: embedded_fragments.count
     }
   end
 
@@ -143,28 +143,40 @@ class AiSyncStatusService
   # foot still count every fragment.
   #
   # ActiveRecord here on purpose, not the raw form above: "has an embedding" is the
-  # sidecar rule owned by Fragment.with_sidecar_embedding, and spelling it out as SQL
+  # sidecar rule owned by embedded_fragments, and spelling it out as SQL
   # would be a second copy of exactly the kind this service was just cured of.
   def fragment_counts_by_project(entry, embedded_only: false)
     scope = Fragment.where(fragmentable_type: entry.model_name).joins(entry.fragment_join)
     scope = scope.joins(entry.join) if entry.join
     scope = scope.joins(entry.project_join) if entry.project_join
-    scope = scope.with_sidecar_embedding if embedded_only
+    if embedded_only
+      scope = managed? ? scope.where(id: embedded_fragments.select(:id)) : scope.with_sidecar_embedding
+    end
     scope.group(entry.project_column).count
+  end
+
+  def managed?
+    return @managed if defined?(@managed)
+
+    @managed = Embeddings::Installation.managed?(@organisation.id)
+  end
+
+  def embedded_fragments
+    @embedded_fragments ||= Embeddings::Installation.fragments(@organisation)
   end
 
   def fragment_statistics
     recent = Fragment.order(created_at: :desc).limit(10).to_a
     {
       by_type: Fragment.group(:fragmentable_type).count,
-      with_embeddings_by_type: Fragment.with_sidecar_embedding.group(:fragmentable_type).count,
+      with_embeddings_by_type: embedded_fragments.group(:fragmentable_type).count,
       recent_fragments: recent,
       # Which of those actually have an embedding — precomputed here because the view
       # can no longer ask fragment.embedding (1536-only inline lane since embedding v2
       # PR 5, gone with PR 7). Without this the page would contradict ITSELF for a
       # non-1536 org: the counters above report "embedded" from the sidecar while the
       # list below marks every row as missing. One extra query, not an EXISTS per row.
-      recent_fragment_ids_with_embedding: Fragment.with_sidecar_embedding.where(id: recent.map(&:id)).ids.to_set
+      recent_fragment_ids_with_embedding: embedded_fragments.where(id: recent.map(&:id)).ids.to_set
     }
   end
 end

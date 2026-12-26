@@ -17,7 +17,19 @@ class Organisations::AiSyncStatusesController < Organisations::BaseController
     # Why a backlog is moving is a question only this can answer: during a staged switch
     # the page would otherwise report "ausstehend" without the reason, and the admin
     # would reach for the one button that does not help (P4a/P4d, §3.5).
-    @switch_progress = ::Embeddings::SwitchProgress.call(organisation: @current_organisation)
+    @model_overview = ::Embeddings::Installation.overview(@current_organisation)
+    if @model_overview
+      @generation_status = ::Embeddings::Installation.status(@current_organisation)
+      unless @index_health.clear? || @index_health.paused?
+        if ::Embeddings::Installation.managed?(@current_organisation.id)
+          @index_receipt = ::Embeddings::Installation.catch_up(@current_organisation, current_user).receipt
+        else
+          @standard_catch_up = AiSyncStatusPolicy.new(current_user, @current_organisation).reprocess_embeddings?
+        end
+      end
+    else
+      @switch_progress = ::Embeddings::SwitchProgress.call(organisation: @current_organisation)
+    end
     # Whether anything is SERVING that backlog. Without it a pending count is not an
     # answer: "12 ausstehend" reads as progress whether a worker picked them up a minute
     # ago or the queue has gone unattended for months. Asked here and not on the hub
@@ -29,7 +41,11 @@ class Organisations::AiSyncStatusesController < Organisations::BaseController
   def reprocess_embeddings
     authorize @current_organisation, :reprocess_embeddings?, policy_class: AiSyncStatusPolicy
 
-    result = EmbeddingReprocessingService.new(@current_organisation).call
+    result = if ::Embeddings::Installation.managed?(@current_organisation.id) || params.key?(:index_receipt)
+               ::Embeddings::Installation.catch_up(@current_organisation, current_user).call(params[:index_receipt])
+             else
+               EmbeddingReprocessingService.new(@current_organisation).call
+             end
 
     if result[:success]
       flash[:notice] = t('flash.ai_sync_statuses.started', count: result[:total_jobs])

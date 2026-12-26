@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # One transaction-bound lock per organisation, in front of every other lock.
-# Entry point: share, exclude
+# Entry point: share, share_briefly, exclude
 module Embeddings
   class Lifecycle
     # A change of a source, of its owner or of its release shares it before
@@ -9,8 +9,9 @@ module Embeddings
     # an answer and the retention hold it alone. A lock on the organisation or
     # on existing sources cannot replace it: neither sees a first insert.
     module Barrier
-      # How long the exclusive side waits, for this lock and every later one.
-      # Changes of users queue behind it for that long.
+      # How long the exclusive side and the last check of a search wait, for
+      # this lock and every later one. Changes of users queue behind the
+      # exclusive side for that long.
       PATIENCE = '5s'
 
       SHARED = 'SELECT pg_advisory_xact_lock_shared(hashtextextended(?, 0))'
@@ -24,10 +25,23 @@ module Embeddings
       end
 
       def exclude(organisation_id)
-        connection = ApplicationRecord.connection
-        connection.execute("SET LOCAL lock_timeout = #{connection.quote(PATIENCE)}")
+        be_patient
         take(ALONE, organisation_id)
       end
+
+      # A search shares the lock but waits no longer than the exclusive side:
+      # it holds a request of a person, and a long final comparison must not
+      # pile those up.
+      def share_briefly(organisation_id)
+        be_patient
+        share(organisation_id)
+      end
+
+      def be_patient
+        connection = ApplicationRecord.connection
+        connection.execute("SET LOCAL lock_timeout = #{connection.quote(PATIENCE)}")
+      end
+      private_class_method :be_patient
 
       def take(statement, organisation_id)
         connection = ApplicationRecord.connection

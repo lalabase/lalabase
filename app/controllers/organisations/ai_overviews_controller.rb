@@ -40,7 +40,7 @@ module Organisations
       # Cheap by construction (see Embeddings::SwitchProgress) and the one state the hub
       # exists for: a staged switch runs for minutes to hours, the admin has nothing to
       # do about it, but wants to see it on the way in rather than hunt for it.
-      @model_overview = ::Embeddings::Installation.review(@organisation)&.overview(organisation: @organisation)
+      @model_overview = ::Embeddings::Installation.overview(@organisation)
       @switch_progress = ::Embeddings::SwitchProgress.call(organisation: @organisation) unless @model_overview
       @quota = @organisation.ai_quota_ledger
       @index_health = ::Embeddings::IndexHealth.call(organisation: @organisation, quota: @quota)

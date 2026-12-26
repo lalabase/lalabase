@@ -17,7 +17,7 @@ class Organisations::AiSyncStatusesController < Organisations::BaseController
     # Why a backlog is moving is a question only this can answer: during a staged switch
     # the page would otherwise report "ausstehend" without the reason, and the admin
     # would reach for the one button that does not help (P4a/P4d, §3.5).
-    @model_overview = ::Embeddings::Installation.review(@current_organisation)&.overview(organisation: @current_organisation)
+    @model_overview = ::Embeddings::Installation.overview(@current_organisation)
     if @model_overview
       @generation_status = ::Embeddings::Installation.status(@current_organisation)
       unless @index_health.clear? || @index_health.paused?

@@ -117,7 +117,7 @@ module Embeddings
     def active_space
       if Installation.managed?(@organisation.id) && !Installation.legacy_reader?(@organisation.id)
         active = Installation.decision(@organisation)&.active
-        return { embedding_provider: active.provider, embedding_model: active.model, embedding_dims: active.dims } if active
+        return active.attributes.slice(:embedding_provider, :embedding_model, :embedding_dims) if active
 
         return
       end

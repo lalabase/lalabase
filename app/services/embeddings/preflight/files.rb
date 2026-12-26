@@ -15,7 +15,7 @@ module Embeddings
           scope = Extraction.project(scope, type)
           fields += ", active_storage_blobs.service_name, encode(sha256(convert_to(active_storage_blobs.key, 'UTF8')), 'hex')"
         end
-        attachment = ActiveStorage::Attachment.where(record_type: type.model_name, name: "#{type.model.model_name.singular}_file")
+        attachment = ActiveStorage::Attachment.where(record_type: type.model_name, name: Extraction.attachment_name(type.model_name))
                                               .where(ActiveStorage::Attachment.arel_table[:record_id].eq(type.model.arel_table[:id]))
                                               .left_joins(:blob)
                                               .select("jsonb_agg(jsonb_build_array(#{fields}))")

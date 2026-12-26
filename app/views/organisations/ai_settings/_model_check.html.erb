@@ -30,7 +30,7 @@
     </p>
   <% end %>
 
-  <% returning = %w[activate delta].include?(check.order_scope) %>
+  <% returning = embedding_review_returning?(check.order_scope) %>
   <% if check.changes.any? %>
     <%= tag.div(data: { search_detail: (check.changes == [:model]) || nil }) do %>
       <h4 class="mt-4 <%= heading %>"><%= embedding_review_text('check.changes_heading') %></h4>

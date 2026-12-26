@@ -21,6 +21,11 @@ module EmbeddingReviewHelper
     t("#{EMBEDDING_REVIEW_SCOPE}.#{key}", **)
   end
 
+  # An order of these scopes returns to an index that served before.
+  def embedding_review_returning?(order_scope)
+    %w[activate delta].include?(order_scope)
+  end
+
   def embedding_provider_label(name)
     AiCredential.provider_display_names.fetch(name, name)
   end

@@ -3,7 +3,7 @@
 # The only application boundary for the generation services. Until a first
 # start the existing index still serves. A permission failure after that
 # never chooses a different recipient.
-# Entry point: installed?, managed?, review, search, changes
+# Entry point: installed?, managed?, review, overview, search, changes
 module Embeddings
   module Installation
     module_function
@@ -56,7 +56,7 @@ module Embeddings
     def legacy_dispatch?(organisation_id, reader:, rollback:, &)
       return true unless bound_standard?(organisation_id)
 
-      Lifecycle.new(organisation_id:, authority: authority(organisation_id)).legacy_dispatch?(reader:, rollback:, &)
+      lifecycle(organisation_id).legacy_dispatch?(reader:, rollback:, &)
     rescue Lifecycle::Refused
       false
     end
@@ -68,7 +68,7 @@ module Embeddings
       return ContentEmbedding.transaction { yield -> { provider.verify_embedding_access! } } unless bound_standard?(organisation.id)
 
       provider.verify_indexing_access!(organisation)
-      Lifecycle.new(organisation_id: organisation.id, authority: authority(organisation.id)).store_standard(provider, &write)
+      lifecycle(organisation.id).store_standard(provider, &write)
     rescue Lifecycle::Refused
       raise Lalabase::Llm::Factory::MissingCredentialError.new(reason: :access_changed), cause: nil
     end
@@ -79,13 +79,18 @@ module Embeddings
       Lifecycle::Review.new(organisation_id: organisation.id, authority: authority(organisation.id))
     end
 
+    # The model summary the AI hub, the indexing page and the admin page show.
+    def overview(organisation)
+      review(organisation)&.overview(organisation:)
+    end
+
     # Advisory only. A transaction already in progress cannot be used to
     # issue a route or authorise a transfer.
     def decision(organisation)
       id = organisation.id
       return unless managed?(id)
 
-      Lifecycle.new(organisation_id: id, authority: authority(id)).resolve(outlook: true)
+      lifecycle(id).resolve(outlook: true)
     rescue Lifecycle::Refused
       nil
     end
@@ -100,7 +105,7 @@ module Embeddings
 
     def status(organisation)
       id = organisation.id
-      Lifecycle.new(organisation_id: id, authority: authority(id)).status if installed?
+      lifecycle(id).status if installed?
     end
 
     def recipients(organisation)
@@ -111,7 +116,7 @@ module Embeddings
       # the withdrawn account of a cancelled first attempt.
       return withdrawn_standard?(id) ? {} : nil unless managed?(id)
 
-      Lifecycle.new(organisation_id: id, authority: authority(id)).recipients
+      lifecycle(id).recipients
     rescue Lifecycle::Refused
       {}
     end
@@ -142,6 +147,10 @@ module Embeddings
 
     def authority(organisation_id)
       Lifecycle::Authority::Verified.new(organisation_id:)
+    end
+
+    def lifecycle(organisation_id)
+      Lifecycle.new(organisation_id:, authority: authority(organisation_id))
     end
 
     # A single transaction can change records of several organisations.

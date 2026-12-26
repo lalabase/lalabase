@@ -132,7 +132,7 @@ module Admin
     # SERVES queries — reading the configured lane would name the new provider
     # while the old one still receives every query during a staged switch.
     def load_ai_routing
-      @model_overview = ::Embeddings::Installation.review(@organisation)&.overview(organisation: @organisation)
+      @model_overview = ::Embeddings::Installation.overview(@organisation)
       @ai_routing = Admin::AiRoutingSummary.for(@organisation)
       @disclosure = ::Lalabase::Llm::Factory.routing_disclosure(@organisation)
     end

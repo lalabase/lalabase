@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Answers each change of a source while somebody takes part.
-# Entry point: join, revise, revise_all, revise_part, inserted, look_again
+# Entry point: join, revise, revise_all, revise_parts, inserted, look_again
 module Embeddings
   module SourceChanges
     # The order of every change: the lock of the organisation, then what is
@@ -103,19 +103,15 @@ module Embeddings
       # Never infer the owner of a shared upload from the current tenant.
       # Only the file used by Preflight::Files is extraction evidence.
       def revise_blobs(ids)
-        links = ActiveStorage::Attachment.where(blob_id: ids, record_type: %w[DocumentVersion TicketDocument PostDocument])
+        links = ActiveStorage::Attachment.where(blob_id: ids, record_type: Extraction::TYPES)
         owners = links.pluck(:record_type, :record_id, :name).filter_map do |type, id, name|
-          [type, id] if name == "#{type.underscore}_file"
+          [type, id] if name == Extraction.attachment_name(type)
         end
         revise_parts(owners, renewed: false)
       end
 
       # The formatted text or the file of an owner, kept in a table of its own.
       # A new file is read by a job of its own, which then tells of the text.
-      def revise_part(type, id, renewed:)
-        revise_parts([[type, id]], renewed:)
-      end
-
       def revise_parts(owners, renewed:, refresh: false)
         each_carrier(owners) do |carriers, organisation_id, ids|
           type = carriers.klass.name

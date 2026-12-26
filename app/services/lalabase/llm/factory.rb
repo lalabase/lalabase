@@ -153,14 +153,15 @@ module Lalabase
       def routing_disclosure(organisation)
         package = curated_package(organisation)
         chat_name = chat_provider_name(organisation)
-        reader = search_access(organisation)
-        label = chat_recipient(reader.provider_name, reader.credential, reader.api_base).label if reader
         if (routes = ::Embeddings::Installation.recipients(organisation)) && !::Embeddings::Installation.legacy_reader?(organisation.id)
           search = routes[:search]
           return Disclosure.new(chat_provider_name: chat_name, embedding_provider_name: search&.dig(:provider),
                                 chat_provider_label: chat_recipient_label(organisation), embedding_provider_label: search&.dig(:label),
                                 package:, search_on_package_lane: package && search&.dig(:package_id) == package.id)
         end
+
+        reader = search_access(organisation)
+        label = chat_recipient(reader.provider_name, reader.credential, reader.api_base).label if reader
         Disclosure.new(
           chat_provider_name: chat_name, embedding_provider_name: reader&.provider_name,
           chat_provider_label: chat_recipient_label(organisation), embedding_provider_label: label,

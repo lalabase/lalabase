@@ -51,6 +51,9 @@ module Embeddings
                                 ContentEmbedding.source_hash_for(holder.plain_text_version)].to_json)
     end
 
+    # The one attachment of a carrier that Preflight::Files reads as its file.
+    def attachment_name(type) = "#{type.underscore}_file"
+
     def key(type, id) = "#{PREFIX}#{type}:#{id}"
     def verifier = Rails.application.message_verifier('embedding-file-extraction')
   end

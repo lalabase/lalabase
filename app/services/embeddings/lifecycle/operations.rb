@@ -109,7 +109,7 @@ module Embeddings
         target = offer.subject.target
         { offer: vault.encrypt_and_sign(offer.to_json, purpose:), price: offer.price, volume: @authority.measurement,
           target: target.to_h.except(:recipient).merge(credential_id: target.recipient['credential_id']),
-          recipient: offer.subject.target.recipient.slice('region', 'project_id', 'location', 'endpoint'),
+          recipient: target.recipient.slice('region', 'project_id', 'location', 'endpoint'),
           prerequisites: CHECKS, released: @release.call }
       end
 

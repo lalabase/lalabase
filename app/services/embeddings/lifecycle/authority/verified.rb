@@ -7,7 +7,7 @@ module Embeddings
   class Lifecycle
     class Authority
       class Verified < Authority
-        attr_reader :measurement, :action, :actor_id, :expected, :tokens
+        attr_reader :measurement, :tokens
 
         def initialize(organisation_id:, release: Release, action: nil, actor_id: nil, expected: nil, limit: nil, worker: nil)
           super()

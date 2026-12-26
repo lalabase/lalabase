@@ -10,7 +10,7 @@
     on the page behind the link, which is about one choice. %>
 <% icon, edge = EmbeddingReviewHelper::EMBEDDING_REVIEW_TONES.fetch(overview.state) %>
 <% link = EmbeddingReviewHelper::EMBEDDING_REVIEW_DETAILS[overview.state] %>
-<% returning = %w[activate delta].include?(overview.order_scope) %>
+<% returning = embedding_review_returning?(overview.order_scope) %>
 <section class="mt-4 rounded-lg border bg-surface p-4 <%= edge %>" data-model-change="<%= overview.state %>" aria-labelledby="ai_model_change_title">
   <h4 class="text-sm font-semibold text-heading" id="ai_model_change_title">
     <i class="bi <%= icon %> mr-1" aria-hidden="true"></i>

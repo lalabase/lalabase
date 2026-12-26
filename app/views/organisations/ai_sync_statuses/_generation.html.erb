@@ -1,7 +1,7 @@
 <%# locals: (overview:, report:) %>
 <section aria-labelledby="generation-heading" class="space-y-3 text-sm text-body" data-generation-state="<%= overview.state %>">
   <div class="flex flex-wrap items-center justify-between gap-x-4">
-    <% returning = %w[activate delta].include?(overview.order_scope) %>
+    <% returning = embedding_review_returning?(overview.order_scope) %>
     <h2 id="generation-heading" class="font-semibold text-heading">
       <%= embedding_review_text(returning ? "returning.#{overview.state}" : "states.#{overview.state}.title") %>
     </h2>

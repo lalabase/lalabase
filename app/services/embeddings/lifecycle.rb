@@ -230,7 +230,7 @@ module Embeddings
     def with_transport_access(route, final: false)
       # Serialise the final decision with withdrawal. Hold these locks for
       # the local checks only. The caller cannot dispatch before commit.
-      lock = :exclusive if final && @authority.is_a?(Authority::Verified)
+      lock = :exclusive if final && verified?
       snapshot(write: lock) do |store|
         live = confirm!(store, route, before_send: true)
         store.check_delivery!(live)
@@ -263,14 +263,14 @@ module Embeddings
     end
 
     def dispatch!(route, count)
-      @authority.dispatch!(route, count) if @authority.is_a?(Authority::Verified)
+      @authority.dispatch!(route, count) if verified?
     end
 
     # The standard document processor meters a whole run, including any
     # paid prefix on failure. Project indexing has no separate usage row.
     def writing(type, ids:)
       @document = type == 'Fragment'
-      @subject = owner_of(ids) if @document && @authority.is_a?(Authority::Verified)
+      @subject = owner_of(ids) if @document && verified?
       @inputs = @tokens = 0
       yield
     ensure
@@ -282,7 +282,7 @@ module Embeddings
     # A build carries its usage to the atomic settlement. Ordinary work uses
     # the same usage writer as the standard index, on the access that served it.
     def received(route, provider, tokens, count)
-      return unless @authority.is_a?(Authority::Verified)
+      return unless verified?
       return @authority.received(route, tokens) if route.role == :build
 
       if route.role == :reader
@@ -337,6 +337,8 @@ module Embeddings
 
     private
 
+    def verified? = @authority.is_a?(Authority::Verified)
+
     def destination(store, row)
       target = store.generation(row)
       id = row.approval.fetch('package_id')
@@ -375,7 +377,7 @@ module Embeddings
       return live if route == live
       return live if !before_send && @paid.key?(route) && route.same_active_service?(live)
 
-      raise Refused, live.reason if route.role == :build && @authority.is_a?(Authority::Verified) && %i[quota budget].include?(live.reason)
+      raise Refused, live.reason if route.role == :build && verified? && %i[quota budget].include?(live.reason)
 
       if before_send && route.role == :writer
         # A build may have reserved a request while this writer waited for a token.
@@ -398,7 +400,7 @@ module Embeddings
       Rails.logger.silence do
         ApplicationRecord.uncached do
           ApplicationRecord.transaction(isolation: write ? :read_committed : :repeatable_read) do
-            Register.lock! if ceiling && @authority.is_a?(Authority::Verified)
+            Register.lock! if ceiling && verified?
             case write
             when nil then ApplicationRecord.connection.execute('SET TRANSACTION READ ONLY')
             when :shared then Barrier.share(@organisation_id)

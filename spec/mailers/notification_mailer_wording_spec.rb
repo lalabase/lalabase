@@ -179,6 +179,36 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
     end
   end
 
+  # The suite sets a host on the ROUTES, which no environment of the application does: a link
+  # that names no host of its own still works here and is a dead '#' in a real mail.
+  describe 'the link that ends a kind of mail, when the routes know no host' do
+    around do |example|
+      previous = Rails.application.routes.default_url_options.delete(:host)
+      example.run
+    ensure
+      Rails.application.routes.default_url_options[:host] = previous
+    end
+
+    it 'is a full address on the host of the mails, in both parts' do
+      mail = described_class.ticket_assignment(row_of('ticket_assignment', 'ticket_assigned'))
+      html = Nokogiri::HTML(mail.html_part.body.to_s)
+      start = "http://#{ActionMailer::Base.default_url_options.fetch(:host)}/"
+
+      expect(link_named(html, I18n.t('notification_mailer.layout.unsubscribe_type'))['href'])
+        .to start_with(start).and include('unsubscribe')
+      expect(mail.text_part.body.to_s).to match(/: #{Regexp.escape(start)}\S*unsubscribe/)
+    end
+
+    it 'logs why an address could not be built' do
+      mailer = described_class.new
+      allow(mailer).to receive(:generate_unsubscribe_token).and_raise(ArgumentError, 'no token')
+      allow(Rails.logger).to receive(:error)
+
+      expect(mailer.send(:generate_unsubscribe_url, recipient, 'ticket_assigned')).to eq('#')
+      expect(Rails.logger).to have_received(:error).with(/unsubscribe URL: no token/)
+    end
+  end
+
   # The mail about many tickets has a text part with lines of its own for the two links, one
   # set for each of its three events. They name the links as the foot of the HTML part does:
   # it is the same mail, the same door and the same page.

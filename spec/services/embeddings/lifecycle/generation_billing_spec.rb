@@ -207,6 +207,21 @@ RSpec.describe Embeddings::Lifecycle, 'generation billing', :ci_guard, :chat_wir
     expect_refusal(:ceiling) { approve_plan }
   end
 
+  # Liabilities are rows of the register under their own prefix; the ceiling
+  # beside them is none. Both limits hold at the amount already committed.
+  it 'counts only the liabilities and holds the ceiling and a new approval to the committed amount' do
+    budget = described_class::Budget
+    expect_refusal(:no_ceiling) { budget.check!(0) }
+    [7, 5].each { |units| described_class::Register.write("#{budget::LIABILITY}#{SecureRandom.uuid}", units) }
+    expect(budget.committed).to eq(12)
+    expect_refusal(:budget) { budget.set!(11) }
+    budget.set!(12)
+    budget.set!(20)
+    expect([budget.committed, described_class::Register.read('ceiling')]).to eq([12, 20])
+    budget.check!(8)
+    expect_refusal(:ceiling) { budget.check!(9) }
+  end
+
   it 'serves the search that paid the last credit but refuses a new request' do
     credential.update_columns(embedding_cost_per_1m_cents: 2, included_in_quota: true)
     permit

@@ -777,7 +777,9 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
     first_activation
     lifecycle = live
     routes = lifecycle.resolve
-    stub_const("#{described_class::Barrier}::PATIENCE", '1s')
+    # Long enough to see the search wait on a slow runner, short enough to
+    # see it give up well before the holder lets go.
+    stub_const("#{described_class::Barrier}::PATIENCE", '3s')
     checks = { transport: -> { lifecycle.with_transport_access(routes.reader, final: true) },
                standard: -> { lifecycle.legacy_dispatch?(reader: true, rollback: false) { true } } }
     Prosopite.pause do
@@ -785,7 +787,7 @@ RSpec.describe Embeddings::Lifecycle, 'installation', :ci_guard, :chat_wire, :re
         holding_the_barrier(:exclude) do
           search, search_pid = in_thread(name, answering: described_class::Refused, &check)
           expect(waiting_lock_kind(search_pid)).to eq('advisory'), "#{name} waits for the exclusive step"
-          expect(ended?(search, within: 5)).to be(true), "#{name} gives up"
+          expect(ended?(search, within: 8)).to be(true), "#{name} gives up"
           expect(search.value.reason).to eq(:conflict)
         ensure
           stop([search], [search_pid], nil)

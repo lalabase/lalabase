@@ -164,4 +164,12 @@ RSpec.describe Embeddings::Lifecycle, 'extraction evidence', :ci_guard, :chat_wi
     expect(customer_order.state).to eq('approved')
     expect(wire.calls.size).to eq(1)
   end
+
+  it 'names the attachment every file type of the evidence carries' do
+    names = Embeddings::Extraction::TYPES.index_with do |type|
+      type.constantize.reflect_on_attachment(Embeddings::Extraction.attachment_name(type))&.name
+    end
+    expect(names).to eq('DocumentVersion' => :document_version_file, 'TicketDocument' => :ticket_document_file,
+                        'PostDocument' => :post_document_file)
+  end
 end

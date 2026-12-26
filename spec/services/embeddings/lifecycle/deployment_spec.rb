@@ -37,7 +37,22 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
     # The connection of the run goes back to its pool, unmarked again. Its
     # backend leaves pg_stat_activity a moment after the socket closed.
     ApplicationRecord.connection_handler.flush_idle_connections!
-    Timeout.timeout(5) { sleep 0.05 while pid && db.select_value("SELECT 1 FROM pg_stat_activity WHERE pid = #{Integer(pid)}") }
+    wait_until_gone(pid) if pid
+  end
+
+  # Never raises: an ensure must not replace the failure of the example, and
+  # the next client checks first that nothing else holds the gate shut.
+  def wait_until_gone(pid, within: 5)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + within
+    ApplicationRecord.uncached do
+      loop do
+        db.execute('SELECT pg_stat_clear_snapshot()')
+        break unless db.select_value("SELECT 1 FROM pg_stat_activity WHERE pid = #{Integer(pid)}")
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+        sleep 0.05
+      end
+    end
   end
 
   before do |example|
@@ -103,7 +118,8 @@ RSpec.describe Embeddings::Lifecycle, 'deployment', :ci_guard, :chat_wire, :real
       expect(gate.call).to be(true)
       # One look at the sessions per client: the repetition is the table.
       Prosopite.pause do
-        { 'pg_dump' => true, 'pg_restore' => false, 'psql' => false, '' => false, "lalabase:#{'b' * 40}" => false }.each do |name, open|
+        { 'pg_dump' => true, 'pg_dumpall' => false, 'pg_restore' => false, 'psql' => false, '' => false,
+          "lalabase:#{'b' * 40}" => false }.each do |name, open|
           expect(gate.call).to be(true), "nothing else connected before #{name.inspect}"
           beside(name) { expect(gate.call).to be(open), "#{name.inspect} beside the release" }
         end

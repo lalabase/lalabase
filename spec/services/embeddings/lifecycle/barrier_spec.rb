@@ -192,4 +192,33 @@ RSpec.describe Embeddings::Lifecycle, :ci_guard, :real_transactions, :chat_wire 
     expect(lifecycle.reserved_route(again)).to have_attributes(attempt: 2)
     expect(wire.calls).to be_empty
   end
+
+  # A change of a source waits as long as it must; the exclusive side and the
+  # last check of a search give up after the patience, and only for their own
+  # transaction.
+  it 'bounds the wait of the exclusive side and of a search, inside their transaction alone' do
+    patience = described_class::Barrier::PATIENCE
+    baseline = db.select_value('SHOW lock_timeout')
+    expect(baseline).not_to eq(patience)
+    timeouts = %i[share share_briefly exclude].index_with do |side|
+      ApplicationRecord.transaction do
+        described_class::Barrier.public_send(side, org.id)
+        db.select_value('SHOW lock_timeout')
+      end
+    end
+    expect(timeouts).to eq(share: baseline, share_briefly: patience, exclude: patience)
+    expect(db.select_value('SHOW lock_timeout')).to eq(baseline)
+    %i[share share_briefly exclude].each do |side|
+      expect_refusal(:transaction_required) { described_class::Barrier.public_send(side, org.id) }
+    end
+    expect(db.select_value('SHOW lock_timeout')).to eq(baseline)
+  end
+
+  it 'lets only the reader of a route share the barrier for its last check' do
+    activate
+    route = lifecycle.resolve.writer
+    sides = described_class::ROLES.index_with { |role| lifecycle.send(:barrier_for, route.with(role:)) }
+    expect(sides).to eq(reader: :briefly_shared, writer: :exclusive, build: :exclusive)
+    expect([route.to_h, nil].map { |other| lifecycle.send(:barrier_for, other) }).to eq(%i[exclusive exclusive])
+  end
 end

@@ -86,4 +86,12 @@ RSpec.describe EmbeddingReviewHelper do
       expect(helper.embedding_review_quota(estimate(quota: :within, short: false))).to eq(:within)
     end
   end
+
+  describe '#embedding_review_returning?' do
+    it 'names a return for the two scopes of a rollback and for nothing else' do
+      scopes = ['activate', 'delta', 'full', nil, 'ACTIVATE', :activate]
+      expect(scopes.index_with { |scope| helper.embedding_review_returning?(scope) })
+        .to eq('activate' => true, 'delta' => true, 'full' => false, nil => false, 'ACTIVATE' => false, activate: false)
+    end
+  end
 end

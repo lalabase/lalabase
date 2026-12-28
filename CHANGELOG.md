@@ -228,6 +228,8 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - The form for an API token names the day the token ends by the period that was chosen.
   Before, the line stayed at 30 days.
 - Two kinds of notification mails showed internal ids below the text. They are gone.
+- Accepting an invitation without ticking the terms says so. Before, nothing happened on the
+  page. The same holds for every other refusal of that form, such as an expired invitation.
 - A request to OpenAI or a compatible endpoint carries only the key and the organisation ID of
   the access it was made for. An organisation ID set for the process
   (`OPENAI_ORGANIZATION_ID`) went along with every request whose access named none, the
@@ -239,8 +241,6 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   key reused with another message was not refused. The read mark itself was never wrong. A
   repeated request gets the stored first answer now and a reused key is refused, as on every
   other write. API version 1.30.1.
-- Accepting an invitation without ticking the terms says so. Before, nothing happened on the
-  page. The same holds for every other refusal of that form, such as an expired invitation.
 
 ### Upgrade notes
 

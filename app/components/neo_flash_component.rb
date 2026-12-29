@@ -26,7 +26,7 @@ class NeoFlashComponent < ViewComponent::Base
     message: nil,
     dismissible: true,
     auto_hide: true,
-    hide_delay: 2000,
+    hide_delay: 5000,
     position: :top_center,
     turbo_frame: nil
   )

@@ -18,6 +18,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-31
+
+<!-- drafted from 892765c2f3053b6b0bee4ac0e9c408dcfececb06 -->
+
 ### Added
 
 - Messages can carry files. The reply field and the form that starts a conversation take

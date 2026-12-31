@@ -130,6 +130,31 @@ RSpec.describe 'The mail about an event of a project', type: :mailer do
     expect(words_of(mail).join).not_to match(/hat eine Notiz angelegt|Autorin/)
   end
 
+  # The words of the organisation in front of every subject, also of one that is no title.
+  it 'opens the subject with the prefix of the organisation' do
+    reader.update!(language_preference: 'de')
+    organisation.update!(email_subject_prefix: 'Nord')
+
+    written_by_writer { instance_exec(&events.fetch('note_created')) }
+
+    expect(mail_about('note_created').subject).to eq('[Nord] Neue Notiz: Lieferschein')
+  end
+
+  # Names somebody typed: the HTML part shows them as typed and runs none of it, the text
+  # part and the subject hold no entities.
+  it 'shows names with special characters as they were typed, in both parts' do
+    reader.update!(language_preference: 'de')
+    project.update_columns(name: 'Regal & <i>Bau</i>')
+
+    written_by_writer { create(:note, project: project, organisation: organisation, creator: writer, title: 'Schein & <b>Lieferung</b>') }
+    mail = mail_about('note_created')
+
+    expect(mail.subject).to eq('Neue Notiz: Schein & <b>Lieferung</b>')
+    words_of(mail).each do |words|
+      expect(words).to include('hat eine Notiz angelegt: Schein & <b>Lieferung</b>', 'Projekt: Regal & <i>Bau</i>')
+    end
+  end
+
   it 'leads to the notification, which opens the project, from both parts' do
     written_by_writer { instance_exec(&events.fetch('note_created')) }
     row = nil

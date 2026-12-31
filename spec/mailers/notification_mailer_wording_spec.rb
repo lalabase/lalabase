@@ -156,6 +156,39 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
     end
   end
 
+  # The row knows where its subject is and is read by whoever follows it, so a mail leads to
+  # the row. Two kinds of mail are about a page instead: the one of the repositories, and the
+  # one of the conversations.
+  describe 'where the button of a mail leads' do
+    page_of = Hash.new { |_pages, _action| ->(row) { open_organisation_notification_path(organisation, row, source: 'email') } }.merge(
+      'index_completed' => ->(_row) { organisation_project_project_repositories_path(organisation, project) },
+      'index_failed' => ->(_row) { organisation_project_project_repositories_path(organisation, project) },
+      'conversation_posts' => ->(row) { organisation_conversations_path(organisation, conversation: row.notifiable_id) }
+    )
+
+    described_class.action_methods.sort.each do |action|
+      it "is the same address in both parts of #{action}" do
+        row = row_of(action, event_of.fetch(action))
+        mail = described_class.public_send(action, row)
+        address = "http://www.example.com#{instance_exec(row, &page_of[action])}"
+
+        expect(Nokogiri::HTML(mail.html_part.decoded).at_css('a.action-button')['href']).to eq(address)
+        expect(mail.text_part.decoded.lines.map(&:strip)).to include(end_with(": #{address}"))
+      end
+    end
+  end
+
+  # The mail of every event without one of its own names what it is about.
+  it 'names the ticket a mail without words of its own is about, in both parts' do
+    I18n.with_locale(:de) do
+      ticket.update_columns(title: 'Regal wackelt')
+      mail = described_class.generic_notification(row_of('generic_notification', 'ticket_unassigned'))
+
+      expect(Nokogiri::HTML(mail.html_part.decoded).at_css('.content').text.squish).to include("Betrifft: ##{ticket.number} Regal wackelt")
+      expect(mail.text_part.decoded).to match(/^Betrifft: ##{ticket.number} Regal wackelt$/)
+    end
+  end
+
   # The mail about many tickets has a text part with lines of its own for the two links, one
   # set for each of its three events. They name the links as the foot of the HTML part does:
   # it is the same mail, the same door and the same page.

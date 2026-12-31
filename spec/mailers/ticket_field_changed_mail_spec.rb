@@ -120,6 +120,72 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
     end
   end
 
+  # What the mail says is read when it is drawn, in a job, and what it names may be gone by then.
+  describe 'what is gone before the mail is drawn' do
+    before { reader.update!(language_preference: 'de') }
+
+    # A change whose rows stand and whose mail has not left yet.
+    def changed_and_waiting(field, value)
+      write(field, value)
+      fan_out
+      Notification.where(recipient: reader, channel: 'email').sole
+    end
+
+    it 'tells the change without a name once the account behind it is gone' do
+      changed_and_waiting('priority', 'high').update_columns(actor_id: nil)
+      perform_enqueued_jobs(only: EmailDeliveryJob)
+
+      expect(mail.subject).to eq('Priorität geändert: Regal wackelt')
+      words_of(mail).each do |words|
+        expect(words).to include('Dringlichkeit: niedrig → dringend', 'Regal wackelt')
+        expect(words).not_to match(/hat die Priorität|Autorin/)
+      end
+    end
+
+    # Without its field a project has no words for the values: the mail shows them as stored,
+    # under the general name of the field.
+    it 'tells the stored values once the project has no such field any more' do
+      changed_and_waiting('priority', 'high')
+      project.ticket_attribute_definitions.where(name: 'priority').delete_all
+      perform_enqueued_jobs(only: EmailDeliveryJob)
+
+      expect(words_of(mail)).to all(include('Priorität: low → high'))
+    end
+
+    # A row that names no values says that the priority changed, and makes no change up.
+    [{}, { 'parameters' => nil }, { 'parameters' => 'low' }].each do |payload|
+      it "names no values for a row with #{payload.empty? ? 'no parameters' : "the parameters #{payload['parameters'].inspect}"}" do
+        changed_and_waiting('priority', 'high').update_columns(payload: payload)
+        perform_enqueued_jobs(only: EmailDeliveryJob)
+
+        words_of(mail).each do |words|
+          expect(words).to include('Ada Autorin hat die Priorität des Tickets', 'Regal wackelt')
+          expect(words).not_to match(/→|Dringlichkeit|ohne/)
+        end
+      end
+    end
+  end
+
+  # A title and the labels of a field are text somebody typed. The HTML part shows them as
+  # typed and runs none of it; the text part and the subject hold no entities.
+  it 'shows a title and labels with special characters as they were typed, in both parts' do
+    reader.update!(language_preference: 'de')
+    ticket.update_columns(title: 'Regal & <b>Tür</b>')
+    project.ticket_attribute_definitions.find_by!(name: 'priority')
+           .update_columns(labels: { 'de' => 'Eile & <i>Not</i>' },
+                           options: { 'allowed_values' => [{ 'value' => 'low', 'labels' => { 'de' => '<u>kaum</u>' } },
+                                                           { 'value' => 'high', 'labels' => { 'de' => 'sehr & gleich' } }] })
+
+    change('priority', 'high')
+
+    expect(mail.subject).to eq('Priorität geändert: Regal & <b>Tür</b>')
+    words_of(mail).each do |words|
+      # Once in the sentence about the change, once in the line of the ticket.
+      expect(words.scan('Regal & <b>Tür</b>').size).to eq(2)
+      expect(words).to include('Eile & <i>Not</i>: <u>kaum</u> → sehr & gleich')
+    end
+  end
+
   describe 'what is mailed' do
     # One switch in the settings turns off the row in the list and its mail together.
     { 'priority' => %w[high on_priority_change], 'status' => %w[wip on_status_change] }.each do |field, (value, switch)|

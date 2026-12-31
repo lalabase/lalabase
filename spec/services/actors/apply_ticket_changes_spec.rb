@@ -224,17 +224,17 @@ RSpec.describe Actors::ApplyTicketChanges, :bulk_edit do
     # Each field of a run is a save of its own, and people are written beside the ticket. Until
     # the history remembered every save, it named the last field alone, or none beside new people.
     describe 'the history of each ticket after a run of several fields' do
-      fields = {
-        'the status' => ->(_person) { { 'field' => 'status', 'value' => 'wip' } },
-        'the date' => ->(_person) { { 'field' => 'due_date', 'value' => '2026-10-01' } },
-        'the people' => ->(person) { { 'field' => 'assignees', 'add' => [person.id] } }
-      }
+      let(:field_changes) do
+        { 'the status' => { 'field' => 'status', 'value' => 'wip' },
+          'the date' => { 'field' => 'due_date', 'value' => '2026-10-01' },
+          'the people' => { 'field' => 'assignees', 'add' => [follower.id] } }
+      end
 
-      fields.keys.permutation.each do |order|
+      ['the status', 'the date', 'the people'].permutation.each do |order|
         it "names every field, changed in the order: #{order.join(', ')}" do
           changed = tickets.first(2)
 
-          expect(run(changed.map(&:id), order.map { |name| fields.fetch(name).call(follower) })).to be_success
+          expect(run(changed.map(&:id), field_changes.fetch_values(*order))).to be_success
 
           changed.each do |ticket|
             entries = Activity.where(trackable: ticket).where.not(action: 'created').pluck(:action, :attribute_changes)

@@ -54,8 +54,7 @@ RSpec.describe TicketTimelineService do
       it 'returns all items in chronological order' do
         items = service.timeline_items
 
-        # Includes posts, time session, and various activities from callbacks;
-        # the created activity is filtered, the marker stands in its place.
+        # The created activity is filtered, the marker stands in its place.
         expect(items).to include(post1, time_session, post2, updated_activity)
         expect(items).not_to include(created_activity)
         marker = creation_marker(items)

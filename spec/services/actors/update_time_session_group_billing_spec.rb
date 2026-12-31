@@ -16,6 +16,7 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
   let(:user) { create(:user) }
   let(:project) { create(:project, organisation: organisation) }
   let(:group) { create(:time_session_group, organisation: organisation, creator: user, name: 'Sprint Mai') }
+  let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
 
   before do
     ActsAsTenant.current_tenant = organisation
@@ -72,8 +73,6 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
   end
 
   describe 'transition billed -> unbilled' do
-    let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
-
     it 'clears the invoice data on group + sessions for an explicit billed: 0' do
       session = session_in(billed_group, billed: true, invoice_number: billed_group.invoice_number)
 
@@ -93,8 +92,6 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
   # The actor saves the billing twice in one transaction, the transition and then the other
   # fields. The history only knew the second save: nobody could see who had marked a billing.
   describe 'the history of the billing' do
-    let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
-
     # What a call leaves in the history, with the parameters the page reads.
     def told(target, params)
       known = target.activities.pluck(:id)
@@ -152,7 +149,6 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
     # must roll the whole unbilling back (no silent partial success: group AND
     # sessions keep their billed state including the invoice data).
     it 'rolls the unbilling back when a remaining field is invalid (billed -> unbilled)' do
-      billed_group = create(:time_session_group, :billed, organisation: organisation, creator: user)
       invoice_number = billed_group.invoice_number
       session = session_in(billed_group, billed: true, invoice_number: invoice_number)
 
@@ -197,7 +193,6 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
 
   describe '[P1] billing semantics matrix (plan §9.8-4)' do
     context 'on a billed group' do
-      let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
       let!(:session) { session_in(billed_group, billed: true, invoice_number: billed_group.invoice_number) }
 
       it 'treats an ABSENT :billed key as "no billing change"' do

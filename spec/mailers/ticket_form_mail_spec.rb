@@ -41,11 +41,7 @@ RSpec.describe 'The mails of a ticket saved in its form', type: :request do
     end
 
     it "tells a follower of a ticket saved #{name} once that its status changed" do
-      ticket = create(:ticket, project: project, organisation: organisation, creator: writer, title: 'Regal wackelt',
-                               custom_attributes: { 'status' => 'open', 'priority' => 'low' })
-      NotificationSubscription.system_subscribe(user: reader, item: ticket)
-      run_the_chain
-      mails.clear
+      ticket = followed_ticket(title: 'Regal wackelt', custom_attributes: { 'status' => 'open', 'priority' => 'low' })
 
       save(:patch, organisation_project_ticket_path(organisation, project, ticket),
            { title: 'Regal wackelt', custom_attributes: { status: 'wip', priority: 'low' } }, Array.new(count) { file })

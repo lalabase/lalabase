@@ -10,8 +10,9 @@ require 'rails_helper'
 #   REST, one through MCP, and their activities, bulk runs, outbox events,
 #   notifications (by recipient and channel) and subscriptions must match. The
 #   tool's own spec holds the tool to the web write, so this one holds REST to
-#   both. Exactly one activity each: a second actor call or a second save would
-#   add one.
+#   both. Exactly one activity each, and one run for a board write: a second call of
+#   the actor would add a run. A second save in the same transaction adds nothing to
+#   either (Trackable#remember_saved_changes).
 RSpec.describe 'REST ticket changes: side effects equal the MCP write', :ci_guard, type: :request do
   let(:organisation) { create(:organisation) }
   let(:writer) { create(:user, first_name: 'Willi', last_name: 'Writer') }

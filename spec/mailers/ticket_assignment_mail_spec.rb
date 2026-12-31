@@ -12,20 +12,7 @@ RSpec.describe 'The mail about an assignment', type: :mailer do
   include_context 'with the chain of a notification mail'
 
   let(:colleague) { member('Cleo', 'Kollegin') }
-  let(:ticket) { create(:ticket, project: project, organisation: organisation, creator: writer, title: 'Regal wackelt') }
-
-  before do
-    colleague
-    NotificationSubscription.system_subscribe(user: reader, item: ticket)
-    run_the_chain
-    mails.clear
-  end
-
-  def assign(person)
-    expect(Actors::ApplyTicketChanges.call(project: project, ticket_ids: [ticket.id], current_user: writer,
-                                           changes: [{ 'field' => 'assignees', 'add' => [person.id] }])).to be_success
-    run_the_chain
-  end
+  let(:ticket) { followed_ticket(title: 'Regal wackelt') }
 
   def mail_to(person) = mails.find { |sent| sent.to == [person.email] }
 
@@ -36,7 +23,8 @@ RSpec.describe 'The mail about an assignment', type: :mailer do
     it "names in #{language} who was assigned, in both parts, to that person and to a follower" do
       [reader, colleague].each { |person| person.update!(language_preference: language) }
 
-      assign(colleague)
+      change_tickets({ 'field' => 'assignees', 'add' => [colleague.id] })
+      run_the_chain
 
       expect(mails.flat_map(&:to)).to contain_exactly(reader.email, colleague.email)
       [reader, colleague].each do |person|

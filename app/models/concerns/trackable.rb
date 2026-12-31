@@ -139,8 +139,8 @@ module Trackable
   def take_remembered_changes
     saves = @changes_to_track || []
     @changes_to_track = nil
-    changes = saves.reduce { |all, save| all.merge(save) { |_name, first, last| first && last && [first.first, last.last] } } || {}
-    changes.reject { |_name, change| change && change.first == change.last }
+    {}.merge(*saves) { |_name, first, last| first && [first.first, last.last] }
+      .reject { |_name, change| change && change.first == change.last }
   end
 
   # A rich-text body (the ticket description) lives in its own ActionText

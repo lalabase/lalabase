@@ -280,18 +280,32 @@ RSpec.describe EmailLog, type: :model do
       expect(stopped).to eq(0)
     end
 
-    # A mail that leaves after a stop means that the person turned it on again.
-    it 'counts from nothing again for somebody who turned a mail on after a stop' do
+    # Twice, because the first stop writes the rows and the second one finds them there.
+    it 'counts from nothing again for somebody who turned a mail on after a stop, each time' do
       3.times { bounce }
       again = NotificationPreference.create!(user: user, organisation: organisation, event_type: 'ticket_commented',
                                              channel: 'email', enabled: true, frequency: 'immediate')
 
+      2.times do
+        2.times { bounce }
+        expect(again.reload).to be_enabled
+
+        bounce
+        expect(again.reload).not_to be_enabled
+
+        again.update!(enabled: true, frequency: 'immediate')
+      end
+    end
+
+    # An unsubscribe at the provider ends one kind of mail. The others go on, and so does the count.
+    it 'counts on past an unsubscribe from one kind of mail' do
       2.times { bounce }
-      expect(again.reload).to be_enabled
+      email_log.disable_single_event_email_notification!
+      expect(stopped).to eq(1)
 
       bounce
 
-      expect(again.reload).not_to be_enabled
+      expect(stopped).to eq(Notifications::Constants::VALID_EVENT_TYPES.size)
     end
 
     it 'does not count a bounce that is older or of somebody else' do

@@ -36,17 +36,22 @@ RSpec.describe 'Organisations::TimeSessions subject grouping (ticket-only regres
     ActsAsTenant.with_tenant(organisation) { create(:ticket, project: project, creator: user, title: 'Zebra-Ticket') }
   end
 
+  # One day for all four: the list is cut into months, and a group that lies in two of them shows
+  # a total in each. The factory dates a booking hours ahead of now, so without a day of their own
+  # they fell apart on the last day of a month.
+  let(:day) { Time.zone.local(2026, 5, 12, 10) }
+
   # Alpha group: one open (60) + one billed (90) session = 150 min → "02:30".
   let!(:alpha_open) do
     ActsAsTenant.with_tenant(organisation) do
       create(:time_session, organisation: organisation, project: project, ticket: alpha_ticket,
-                            creator: user, duration: 60, description: 'Alpha offen')
+                            creator: user, occurred_on: day, duration: 60, description: 'Alpha offen')
     end
   end
   let!(:alpha_billed) do
     ActsAsTenant.with_tenant(organisation) do
       ts = create(:time_session, organisation: organisation, project: project, ticket: alpha_ticket,
-                                 creator: user, duration: 90, description: 'Alpha berechnet')
+                                 creator: user, occurred_on: day, duration: 90, description: 'Alpha berechnet')
       ts.update!(billed: true)
       ts
     end
@@ -55,14 +60,14 @@ RSpec.describe 'Organisations::TimeSessions subject grouping (ticket-only regres
   let!(:zebra_session) do
     ActsAsTenant.with_tenant(organisation) do
       create(:time_session, organisation: organisation, project: project, ticket: zebra_ticket,
-                            creator: user, duration: 45, description: 'Zebra Eintrag')
+                            creator: user, occurred_on: day, duration: 45, description: 'Zebra Eintrag')
     end
   end
   # No-subject group: single session (30) → "00:30". Grand total 225 min → "03:45".
   let!(:no_subject_session) do
     ActsAsTenant.with_tenant(organisation) do
       create(:time_session, organisation: organisation, project: project, ticket: nil,
-                            creator: user, duration: 30, description: 'Ohne Betreff Eintrag')
+                            creator: user, occurred_on: day, duration: 30, description: 'Ohne Betreff Eintrag')
     end
   end
 

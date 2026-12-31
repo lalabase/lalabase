@@ -15,6 +15,8 @@ require 'rake'
 #       it overwrote the previous row to get there, so a quiet failure is worse
 #       than no run at all.
 RSpec.describe 'seat_snapshots tasks' do
+  include ActiveSupport::Testing::TimeHelpers
+
   before(:all) do
     Rails.application.load_tasks unless Rake::Task.task_defined?('seat_snapshots:gaps')
   end
@@ -48,8 +50,25 @@ RSpec.describe 'seat_snapshots tasks' do
       expect(SeatSnapshot.where(account: account).count).to be >= 2
       # The marker's own month is excluded: its boundary is midnight, the
       # marker arrived later that month, so it is not reconstructible.
-      expect(SeatSnapshot.chronological.first.period_start)
-        .to eq(3.months.ago.to_date.beginning_of_month.next_month)
+      marker_month = 3.months.ago.in_time_zone(Subscriptions::Constants::BILLING_TIME_ZONE).to_date.beginning_of_month
+      expect(SeatSnapshot.chronological.first.period_start).to eq(marker_month.next_month)
+    end
+
+    # 23:50 UTC on the last day of September is October in Berlin, and the
+    # measurement month is a month in Berlin. Read in UTC, the marker would fall
+    # into September and October would get a boundary nobody can reconstruct.
+    it 'reads the month of the marker in Berlin time' do
+      opened_at = Time.utc(2026, 9, 30, 23, 50)
+      SystemSetting.seat_stream_opened_at!(opened_at)
+      account.update_column(:created_at, opened_at)
+
+      travel_to(Time.utc(2026, 12, 15, 12)) do
+        expect { Rake::Task['seat_snapshots:backfill'].invoke }
+          .to output(%r{Grenze/Konto-Paar\(e\) neu beantwortet}).to_stdout
+      end
+
+      expect(SeatSnapshot.where(account: account).chronological.pluck(:period_start))
+        .to eq([Date.new(2026, 11, 1), Date.new(2026, 12, 1)])
     end
 
     it 'says so when the marker month has not ended yet' do

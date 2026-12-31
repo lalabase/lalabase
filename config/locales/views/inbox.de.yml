@@ -63,7 +63,7 @@ de:
               body: Was du archivierst, landet hier.
             nothing_yet:
               title: Noch keine Mitteilungen.
-              body: Kommentare, Zuweisungen und Erwähnungen erscheinen hier.
+              body: Kommentare, Zuweisungen und Änderungen an Tickets erscheinen hier.
         filter:
           status_label: Status
           view_label: Ansicht

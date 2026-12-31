@@ -63,7 +63,7 @@ en:
               body: What you archive ends up here.
             nothing_yet:
               title: No notifications yet.
-              body: Comments, assignments and mentions show up here.
+              body: Comments, assignments and changes to tickets show up here.
         filter:
           status_label: Status
           view_label: View

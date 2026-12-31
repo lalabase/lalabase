@@ -720,7 +720,7 @@ de:
       subject: "Ticket zugewiesen"
       subject_titled: "Ticket zugewiesen: %{title}"
       headline_html: "%{actor} hat %{assignee} dem Ticket %{title} zugewiesen."
-      headline: "%{actor} hat dich dem Ticket „%{title}“ zugewiesen."
+      headline: "%{actor} hat %{assignee} dem Ticket „%{title}“ zugewiesen."
     # The heading of a project event that has no words of its own (NotificationMailer#project_event).
     project_event:
       subject: "Neues im Projekt"

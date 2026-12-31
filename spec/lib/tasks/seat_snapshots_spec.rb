@@ -40,27 +40,12 @@ RSpec.describe 'seat_snapshots tasks' do
         .and output(/Es gibt keinen Eroeffnungsstand/).to_stderr
     end
 
-    it 'writes every boundary after the marker month' do
-      SystemSetting.seat_stream_opened_at!(3.months.ago)
-      account.update_column(:created_at, 3.months.ago)
-
-      expect { Rake::Task['seat_snapshots:backfill'].invoke }
-        .to output(%r{Grenze/Konto-Paar\(e\) neu beantwortet}).to_stdout
-
-      expect(SeatSnapshot.where(account: account).count).to be >= 2
-      # The marker's own month is excluded: its boundary is midnight, the
-      # marker arrived later that month, so it is not reconstructible.
-      marker_month = 3.months.ago.in_time_zone(Subscriptions::Constants::BILLING_TIME_ZONE).to_date.beginning_of_month
-      expect(SeatSnapshot.chronological.first.period_start).to eq(marker_month.next_month)
-    end
-
-    # 23:50 UTC on the last day of September is October in Berlin, and the
-    # measurement month is a month in Berlin. Read in UTC, the marker would fall
-    # into September and October would get a boundary nobody can reconstruct.
-    it 'reads the month of the marker in Berlin time' do
-      opened_at = Time.utc(2026, 9, 30, 23, 50)
-      SystemSetting.seat_stream_opened_at!(opened_at)
-      account.update_column(:created_at, opened_at)
+    # The marker's own month is excluded: its boundary is midnight, the marker
+    # arrived later that month, so it is not reconstructible. And that month is a
+    # month in Berlin: 23:50 UTC on the last day of September is October there.
+    # Read in UTC, October would get a boundary nobody can reconstruct.
+    it 'writes every boundary after the marker month, read in Berlin time' do
+      SystemSetting.seat_stream_opened_at!(Time.utc(2026, 9, 30, 23, 50))
 
       travel_to(Time.utc(2026, 12, 15, 12)) do
         expect { Rake::Task['seat_snapshots:backfill'].invoke }

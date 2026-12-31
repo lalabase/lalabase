@@ -17,6 +17,7 @@ module Trackable
     # Automatic tracking for standard actions
     after_create_commit :track_created, if: :track_activities?
     before_update :capture_rich_text_changes, if: :track_activities?
+    after_update :remember_saved_changes, if: :track_activities?
     after_update_commit :track_updated, if: :track_activities?
     before_destroy :track_deleted, if: :track_activities?
   end
@@ -88,19 +89,17 @@ module Trackable
   # Standard Activity Callbacks
 
   def track_created
+    # Edited in the transaction that created it: a new record says that it was created.
+    @changes_to_track = nil
     create_activity(
       action: 'created',
       parameters: activity_parameters_for_create
     )
   end
 
+  # At the commit, for the whole transaction: what its saves changed in the end.
   def track_updated
-    # updater_id is bookkeeping, not content: the activity itself records the
-    # actor. Recording it produced "Updater: <uuid>" detail rows (user report
-    # 05.09.2026); Activity::NOISE_CHANGE_ATTRIBUTES filters historic data.
-    changed_attrs = previous_changes.except('updated_at', 'created_at', 'updater_id')
-    changed_attrs.merge!(@rich_text_changed_attrs || {})
-    @rich_text_changed_attrs = nil
+    changed_attrs = take_remembered_changes
     return if changed_attrs.empty?
 
     # Special handlers for certain attributes
@@ -114,6 +113,34 @@ module Trackable
         parameters: activity_parameters_for_update
       )
     end
+  end
+
+  # What ONE save changed, kept until its transaction commits. The commit cannot ask Rails for
+  # it: `previous_changes` are the changes of the LAST save of this object. Storing the file of a
+  # ticket touches the ticket and leaves them standing, so that commit told the same edit again,
+  # and mailed it again. A second save or a plain touch in one transaction replaces them, so
+  # nobody told of the first. after_update runs for every save, and for no touch.
+  def remember_saved_changes
+    # updater_id is bookkeeping, not content: the activity itself records the
+    # actor. Recording it produced "Updater: <uuid>" detail rows (user report
+    # 05.09.2026); Activity::NOISE_CHANGE_ATTRIBUTES filters historic data.
+    changes = saved_changes.except('updated_at', 'created_at', 'updater_id').merge(@rich_text_changed_attrs)
+    return if changes.empty?
+
+    remembered = (@changes_to_track ||= [])
+    remembered << changes
+    # A savepoint that is rolled back takes what was saved in it, and nothing else.
+    self.class.current_transaction.after_rollback { remembered.delete_if { |entry| entry.equal?(changes) } }
+  end
+
+  # Every field once, from its value before the first save to the one after the last, and not at
+  # all when that is the same value. A rich text has no such pair (capture_rich_text_changes).
+  # Taken, not read: the next commit of this object finds nothing of it.
+  def take_remembered_changes
+    saves = @changes_to_track || []
+    @changes_to_track = nil
+    changes = saves.reduce { |all, save| all.merge(save) { |_name, first, last| first && last && [first.first, last.last] } } || {}
+    changes.reject { |_name, change| change && change.first == change.last }
   end
 
   # A rich-text body (the ticket description) lives in its own ActionText

@@ -667,6 +667,17 @@ RSpec.describe 'Organisations::TimeSessionGroups', :ci_guard, type: :request do
         expect(billed_group.invoice_number).to be_nil
       end
 
+      # The page had words for both entries from the start, and nothing ever wrote one.
+      it 'shows in its history that it was marked as billed, with the number, and that this was taken back' do
+        billing_status = billing_status_organisation_time_session_group_path(organisation, time_session_group)
+        patch billing_status, params: { time_session_group: { billed: '1', invoice_number: 'INV-100' } }
+        patch billing_status, params: { time_session_group: { billed: '0' } }
+        get chronological_organisation_time_session_group_path(organisation, time_session_group)
+
+        expect(Nokogiri::HTML(response.body).text.squish)
+          .to include('hat die Abrechnung als berechnet markiert (Rechnung: INV-100)', 'hat die Abrechnung als nicht berechnet markiert')
+      end
+
       it 'updates plain fields without touching the billing state' do
         patch organisation_time_session_group_path(organisation, time_session_group),
               params: { time_session_group: { name: 'Sprint Juli', billed: '0' } }

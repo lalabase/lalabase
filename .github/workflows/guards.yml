@@ -294,6 +294,7 @@ jobs:
           spec/models/action_text/rich_text_embed_plain_text_spec.rb
           spec/models/action_text/rich_text_embed_validation_spec.rb
           spec/models/concerns/rich_text_body_spec.rb
+          spec/models/concerns/ticket_update_tracking_spec.rb
           spec/models/concerns/time_session_permission_release_spec.rb
           spec/models/conversation_spec.rb
           spec/models/conversation_participant_spec.rb

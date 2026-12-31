@@ -231,6 +231,17 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
         .to contain_exactly('Dringlichkeit: niedrig → dringend', 'Dringlichkeit: dringend → niedrig')
     end
 
+    # Several fields of one ticket, changed in one go: each is an event of its own, as when they are
+    # changed in the ticket's form. Only the field that was written last used to be told.
+    it 'tells two fields changed in one go in two mails' do
+      expect(Actors::ApplyTicketChanges.call(project: project, ticket_ids: [ticket.id], current_user: writer,
+                                             changes: [{ 'field' => 'status', 'value' => 'wip' },
+                                                       { 'field' => 'priority', 'value' => 'high' }])).to be_success
+      run_the_chain
+
+      expect(mails.map(&:subject)).to contain_exactly('Status geändert: Regal wackelt', 'Priorität geändert: Regal wackelt')
+    end
+
     # A run over several tickets is one event of the project, with a mail of its own kind.
     it 'sends no mail per ticket when several tickets change at once' do
       change('priority', 'high', tickets: [ticket, another_ticket])

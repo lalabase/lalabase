@@ -90,6 +90,36 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
     end
   end
 
+  # The actor saves the billing twice in one transaction, the transition and then the other
+  # fields. The history only knew the second save: nobody could see who had marked a billing.
+  describe 'the history of the billing' do
+    let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
+
+    # What a call leaves in the history, with the parameters the page reads.
+    def told(target, params)
+      known = target.activities.pluck(:id)
+      expect(call_actor(target, params)).to be_success
+      target.activities.where.not(id: known).map do |entry|
+        [entry.action, entry.actor, entry.parameters.slice('invoice_number', 'previous_invoice_number')]
+      end
+    end
+
+    it 'says who marked it as billed, with the invoice number' do
+      expect(told(group, { billed: '1', invoice_number: 'INV-81', billed_at: '' }))
+        .to eq([['marked_as_billed', user, { 'invoice_number' => 'INV-81' }]])
+    end
+
+    it 'says who marked it as not billed, with the number it had' do
+      number = billed_group.invoice_number
+
+      expect(told(billed_group, { billed: '0' })).to eq([['marked_as_unbilled', user, { 'previous_invoice_number' => number }]])
+    end
+
+    it 'says nothing when nothing changed' do
+      expect(told(billed_group, { billed: '1', invoice_number: billed_group.invoice_number })).to be_empty
+    end
+  end
+
   describe 'atomicity (plan §9.3-3)' do
     it 'rolls the billing transition back when a remaining field is invalid' do
       session = session_in(group)

@@ -367,5 +367,25 @@ RSpec.describe 'The unsubscribe link of a notification mail', :ci_guard, type: :
 
       expect(mailed).to contain_exactly(reader.email, other_reader.email)
     end
+
+    # A save of the section stores every box of it, so the mail about a comment stands there as
+    # on for this organisation, and that row decides before the one for every organisation.
+    it 'stays away from an address that refused one, also for somebody who saved the settings before' do
+      sign_in reader
+      get organisation_notifications_path(organisation, settings: 1)
+      form = Nokogiri::HTML(response.body).at_css("[data-settings-section='ticket_mails'] form")
+      patch form['action'], params: fields_of(form, flipped: 'preferences[ticket_blocker][email][enabled]'),
+                            headers: { 'Accept' => 'application/json' }
+      happen('ticket_commented')
+      expect(mailed).to contain_exactly(reader.email, other_reader.email)
+      refused = EmailLog.joins(:notification).find_by!(notifications: { recipient_id: reader.id })
+      refused.update!(provider_message_id: 'refused')
+      EmailLog.record_bounce!('refused', { type: 'Permanent', reason: 'No such mailbox', diagnostic_code: '550' })
+      mails.clear
+
+      happen('ticket_commented', turn: 1)
+
+      expect(mailed).to eq([other_reader.email])
+    end
   end
 end

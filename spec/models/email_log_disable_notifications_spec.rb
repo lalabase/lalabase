@@ -126,6 +126,27 @@ RSpec.describe EmailLog, type: :model do
                    'ticket_commented' => { 'in_app' => true, 'email' => true }))
     end
 
+    # The rows of the two organisations say nothing about a third one.
+    it 'gets no mail in an organisation they join later either' do
+      with_tenant(organisation) { email_log.disable_single_event_email_notification! }
+      expect(delivered(create(:organisation)))
+        .to eq('ticket_assigned' => { 'in_app' => true, 'email' => false },
+               'ticket_commented' => { 'in_app' => true, 'email' => true })
+
+      with_tenant(organisation) { email_log.disable_all_email_notifications! }
+      expect(delivered(create(:organisation)).values.pluck('email')).to eq([false, false])
+    end
+
+    it 'gets no mail about a project they once chose by itself' do
+      project = create(:project, organisation: organisation)
+      chosen = NotificationPreference.create!(user: user, organisation: organisation, scope_type: 'Project', scope_id: project.id,
+                                              event_type: 'ticket_assigned', channel: 'email', enabled: true, frequency: 'immediate')
+
+      with_tenant(organisation) { email_log.disable_all_email_notifications! }
+
+      expect(chosen.reload).to have_attributes(enabled: false, frequency: 'never')
+    end
+
     it 'leaves the rows of everybody else as they are' do
       other = create(:notification_preference, user: create(:user), organisation: organisation, event_type: 'ticket_assigned',
                                                channel: 'email', enabled: true, frequency: 'immediate')
@@ -241,6 +262,19 @@ RSpec.describe EmailLog, type: :model do
     end
   end
 
+  # An invitation or an account mail has no notification, so nobody whose rows a stop could write.
+  it 'switches nothing off for a mail that belongs to no notification' do
+    without_tenant do
+      log = EmailLog.create!(source: 'Devise::Mailer#confirmation_instructions', status: :sent, provider_message_id: 'account-mail')
+
+      EmailLog.record_complaint!('account-mail', { type: 'spam' })
+      log.disable_single_event_email_notification!
+
+      expect(log.reload).to be_status_complaint
+      expect(NotificationPreference.count).to eq(0)
+    end
+  end
+
   # What the provider says about the address counts, a mail this instance failed to send does
   # not: until 2026-12-31 the mail about a changed priority failed at each of its three attempts,
   # and one full mailbox beside them stopped every mail of the person.
@@ -302,6 +336,14 @@ RSpec.describe EmailLog, type: :model do
       2.times { bounce }
       email_log.disable_single_event_email_notification!
       expect(stopped).to eq(1)
+
+      bounce
+
+      expect(stopped).to eq(Notifications::Constants::VALID_EVENT_TYPES.size)
+    end
+
+    it 'counts a bounce that is not yet 30 days old' do
+      2.times { mail('bounced', created_at: 29.days.ago) }
 
       bounce
 

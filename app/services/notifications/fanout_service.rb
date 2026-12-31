@@ -24,6 +24,10 @@ module Notifications
   class FanoutService
     include Notifications::Constants
 
+    # The parameters of a ticket's activity that is told in the inbox and by no mail
+    # (#determine_channels_for_recipient). Whoever writes such an activity hands these in.
+    INBOX_ONLY = { 'skip_email' => true }.freeze
+
     def initialize(outbox_event)
       @outbox_event = outbox_event
       @activity = outbox_event.activity

@@ -50,7 +50,7 @@ class NotificationMailer < ApplicationMailer
     @ticket = @notification.notifiable
     @comment = readable_by_recipient(find_related_comment)
     @previous_comment = find_previous_comment(@comment)
-    @action_url = ticket_url(@ticket)
+    @action_url = notification_url(@notification)
 
     mail(
       to: @recipient_email,
@@ -65,7 +65,7 @@ class NotificationMailer < ApplicationMailer
     # GDPR: Resolve assignee from activity.secondary, not from payload PII
     activity = Activity.find_by(id: @notification.payload['activity_id'])
     @assignee = activity&.secondary&.full_name || I18n.t('notification_mailer.shared.unknown_person')
-    @action_url = ticket_url(@ticket)
+    @action_url = notification_url(@notification)
 
     mail(
       to: @recipient_email,
@@ -81,9 +81,10 @@ class NotificationMailer < ApplicationMailer
     setup_notification_email(notification, options)
 
     event = Inbox::ActivityLine.new(@notification)
+    title = event.event_title
     @project = @notification.label_project
-    @heading = event.event_title || I18n.t('notification_mailer.project_event.subject')
-    @sentence = @actor && event.event_title ? event.row_sentence(single: true) : @heading
+    @heading = title || I18n.t('notification_mailer.project_event.subject')
+    @sentence = @actor && title ? event.row_sentence(single: true) : @heading
     @object_title = event.object_title
     @action_url = notification_url(@notification)
 
@@ -116,7 +117,7 @@ class NotificationMailer < ApplicationMailer
 
     @mentioned_in = @notification.notifiable
     @mention_context = @notification.payload['mention_context']
-    @action_url = mention_url(@mentioned_in)
+    @action_url = notification_url(@notification)
 
     mail(
       to: @recipient_email,
@@ -375,45 +376,6 @@ class NotificationMailer < ApplicationMailer
     nil
   end
 
-  def ticket_url(ticket)
-    return '#' unless ticket
-
-    if defined?(@notification) && @notification.present?
-      deeplink = notification_deeplink_url_for(@notification, source: 'email')
-      return deeplink if deeplink.present?
-    end
-
-    Rails.application.routes.url_helpers.organisation_project_ticket_url(
-      organisation_identifier,
-      ticket.project,
-      ticket,
-      host: default_url_options[:host],
-      protocol: default_url_options[:protocol]
-    )
-  rescue StandardError => e
-    Rails.logger.error "Failed to generate ticket URL: #{e.message}"
-    fallback_url
-  end
-
-  def project_url(project)
-    return '#' unless project
-
-    if defined?(@notification) && @notification.present?
-      deeplink = notification_deeplink_url_for(@notification, source: 'email')
-      return deeplink if deeplink.present?
-    end
-
-    Rails.application.routes.url_helpers.organisation_project_url(
-      organisation_identifier,
-      project,
-      host: default_url_options[:host],
-      protocol: default_url_options[:protocol]
-    )
-  rescue StandardError => e
-    Rails.logger.error "Failed to generate project URL: #{e.message}"
-    fallback_url
-  end
-
   # Repo full_name comes from the notification payload (always present, PII-free);
   # fall back to the live record if the payload is ever missing it.
   def repository_full_name
@@ -432,18 +394,6 @@ class NotificationMailer < ApplicationMailer
   rescue StandardError => e
     Rails.logger.error "Failed to generate repository URL: #{e.message}"
     fallback_url
-  end
-
-  def mention_url(mentionable)
-    # Generate URL based on what was mentioned in
-    case mentionable
-    when Ticket
-      ticket_url(mentionable)
-    when Project
-      project_url(mentionable)
-    else
-      notification_url(@notification)
-    end
   end
 
   def notification_url(notification)

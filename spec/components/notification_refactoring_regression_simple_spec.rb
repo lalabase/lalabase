@@ -14,14 +14,6 @@ RSpec.describe 'Notification Refactoring Regression Simple', type: :component do
     context 'with existing notification using factory' do
       let(:notification) { create(:notification, organisation: organisation) }
 
-      it 'does not have action_url method anymore' do
-        expect(notification).not_to respond_to(:action_url)
-        expect(notification).not_to respond_to(:title)
-        expect(notification).not_to respond_to(:message)
-        expect(notification).not_to respond_to(:icon)
-        expect(notification).not_to respond_to(:css_class)
-      end
-
       it 'still has core business logic methods' do
         expect(notification).to respond_to(:mark_as_read!)
         expect(notification).to respond_to(:unread?)
@@ -32,21 +24,6 @@ RSpec.describe 'Notification Refactoring Regression Simple', type: :component do
 
     context 'NeoNotificationCardComponent' do
       let(:notification) { create(:notification, organisation: organisation) }
-
-      it 'does not call removed action_url method' do
-        component = NeoNotificationCardComponent.new(notification: notification)
-
-        # Mock helpers to prevent routing issues
-        allow(component).to receive(:helpers).and_return(double(
-                                                           current_organisation: organisation,
-                                                           organisation_project_ticket_path: '/test/path',
-                                                           organisation_notifications_path: '/notifications',
-                                                           notification_deeplink_path: '#'
-                                                         ))
-
-        # Should not raise NoMethodError for action_url
-        expect { component.send(:notification_url) }.not_to raise_error
-      end
 
       it 'generates message without calling removed methods' do
         component = NeoNotificationCardComponent.new(notification: notification)

@@ -18,7 +18,7 @@ require 'rails_helper'
 #        parts are read for the other language (`foreign_words`).
 RSpec.describe NotificationMailer, 'the words of a notification mail', type: :mailer do
   # The event a row of each mail carries. A mail that is new to the class has no entry here
-  # and fails until it gets one. Two mails have no event of their own: any row draws them.
+  # and fails until it gets one. `generic_notification` is the mail of every event without one of its own.
   event_of = {
     'ticket_comment' => 'ticket_commented', 'ticket_assignment' => 'ticket_assigned',
     'ticket_field_changed' => 'ticket_blocker', 'project_event' => 'project_announcement', 'mention' => 'mention',

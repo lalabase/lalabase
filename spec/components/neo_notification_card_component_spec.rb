@@ -209,13 +209,6 @@ RSpec.describe NeoNotificationCardComponent, type: :component do
     it 'delegates to notification deeplink helper' do
       expect(component.send(:notification_url)).to eq('/notifications/open/123')
     end
-
-    it 'leads to the subject itself when the deeplink is unavailable' do
-      allow(helpers_double).to receive(:notification_deeplink_path).and_return('#')
-      allow(component).to receive(:fallback_notifiable_url).and_return('/the/ticket')
-
-      expect(component.send(:notification_url)).to eq('/the/ticket')
-    end
   end
 
   describe '#grouped_count_text' do

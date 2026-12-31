@@ -33,8 +33,9 @@ RSpec.shared_context 'with the chain of a notification mail' do
     end
   end
 
+  # In the order the events were written, as the queue takes them.
   def fan_out
-    OutboxEvent.where(processed_at: nil).find_each(&:process!)
+    OutboxEvent.where(processed_at: nil).order(:created_at).each(&:process!)
   end
 
   def run_the_chain

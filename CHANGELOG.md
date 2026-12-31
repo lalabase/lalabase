@@ -39,8 +39,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 ### Upgrade notes
 
 - Failed jobs of the class `EmailDeliveryJob` whose error names `action_url` belong to the mails
-  about priorities. Discard them: a retry succeeds after the update and would send a mail about
-  a change that is long past.
+  about priorities. Discard them in the job queue of the admin area (`/admin/jobs`, failed jobs):
+  a retry succeeds after the update and would send a mail about a change that is long past
+  (#573).
 
 ## [2026.12.3] - 2026-12-31
 

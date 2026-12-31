@@ -42,31 +42,32 @@ RSpec.describe 'Opening a conversation row', :ci_guard, type: :request do
     expect(row.read_at).to be_nil
   end
 
-  # The show action of a single row: nothing links to it, and it raises after
-  # its read (Notification has no action_url). The row of a conversation is not
-  # read on the way.
+  # The show action of a single row, which a mail names when it cannot build the open
+  # address. The row of a conversation is not read on the way.
   it 'leaves the row unread on the show address too' do
     row, conversation = conversation_notification_row(organisation: organisation, recipient: reader, author: author)
     expect(row.notifiable).to eq(conversation)
     expect(row.reload.state).to eq('queued')
 
-    begin
-      get organisation_notification_path(organisation, row)
-    rescue NoMethodError
-      nil
-    end
+    get organisation_notification_path(organisation, row)
 
+    expect(response).to have_http_status(:see_other)
     expect(row.reload.state).to eq('queued')
   end
 
-  it 'still reads a row about a project' do
-    project = create(:project, organisation: organisation)
-    other = create(:notification, recipient: reader, organisation: organisation, notifiable: project, project: project,
-                                  event_type: 'project_announcement', channel: 'in_app', state: 'queued')
-    expect(other.reload.state).to eq('queued')
+  # A row about anything else is read by both of its addresses, and both lead to its subject.
+  { 'open' => :open_organisation_notification_path, 'show' => :organisation_notification_path }.each do |name, address|
+    it "still reads a row about a project on the #{name} address, and leads to the project" do
+      project = create(:project, organisation: organisation)
+      other = create(:notification, recipient: reader, organisation: organisation, notifiable: project, project: project,
+                                    event_type: 'project_announcement', channel: 'in_app', state: 'queued')
+      expect(other.reload.state).to eq('queued')
 
-    get open_organisation_notification_path(organisation, other)
+      get public_send(address, organisation, other)
 
-    expect(other.reload.state).to eq('read')
+      expect(response).to have_http_status(:see_other)
+      expect(response.location).to eq("http://www.example.com#{organisation_project_path(organisation, project)}?from_notification=true")
+      expect(other.reload.state).to eq('read')
+    end
   end
 end

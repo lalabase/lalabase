@@ -46,4 +46,16 @@ RSpec.describe 'Mailer template reachability', type: :mailer do
                        'Rails looks under app/views/<mailer_name_underscored>/. A mailer that lives ' \
                        'in a namespace needs its views in the matching namespace, and vice versa.'
   end
+
+  # EmailDeliveryJob sends a notification with the action its event type is mapped to. One
+  # type named an action the mailer never had, so such a mail could only fail.
+  it 'has a mail for every event type a notification can have' do
+    mapping = Notifications::Constants::EVENT_TYPE_TO_MAILER_ACTION
+    actions = Notification.event_types.keys.index_with do |type|
+      mapping.fetch(type, Notifications::Constants::DEFAULT_MAILER_ACTION)
+    end
+
+    expect(actions.reject { |_type, action| NotificationMailer.action_methods.include?(action) }).to be_empty
+    expect(mapping.keys - Notification.event_types.keys).to be_empty
+  end
 end

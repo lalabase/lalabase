@@ -16,9 +16,15 @@
 # option removal. The ArgumentError guards of the old method become coded
 # ActorErrors. #updated_count is exposed for the controller's flash — call via
 # .new(...).call to read it after #call (documented BaseActor exception).
+#
+# The merge is one edit of the project's fields, not news of each ticket. Whoever
+# follows one of them finds the change in the inbox, and gets no mail about it: a
+# merged status or priority would send one per ticket (INBOX_ONLY).
 module Actors
   class MergeTicketAttributeOption < BaseActor
     ERROR_SCOPE = 'activerecord.errors.models.ticket_attribute_definition'
+    # Read by Notifications::FanoutService (#determine_channels_for_recipient).
+    INBOX_ONLY = { 'skip_email' => true }.freeze
 
     attr_reader :updated_count
 
@@ -75,6 +81,7 @@ module Actors
 
     def apply_merge(ticket, attr_name, new_value)
       ticket.updater = @current_user
+      ticket.activity_context = INBOX_ONLY
       ticket.skip_custom_attribute_validation = true
       ticket.update!(custom_attributes: ticket.custom_attributes.merge(attr_name => new_value))
       @updated_count += 1

@@ -7,7 +7,7 @@
 
 <% if @notification.notifiable %>
   <p>
-    <strong><%= t('notification_mailer.generic_notification.item') %>:</strong> <%= @notification.notifiable.try(:title) || @notification.notifiable.try(:name) || @notification.notifiable.class.model_name.human %>
+    <strong><%= t('notification_mailer.generic_notification.item') %>:</strong> <%= NotificationPresenter.new(@notification).notifiable_display_name %>
   </p>
 <% end %>
 

@@ -61,6 +61,27 @@ class NotificationPresenter
     EVENT_TYPE_ICONS.fetch(event_type, DEFAULT_ICON)
   end
 
+  # The subject of the row by its name ("#12 Title", a project's name).
+  def notifiable_display_name
+    # A conversation's title is for the people in it: a row about one is named
+    # by its event.
+    return title if notification.notifiable_type == 'Conversation'
+
+    case notifiable
+    when Ticket
+      "##{notifiable.number} #{notifiable.title}"
+    when Project
+      notifiable.name
+    when Document
+      # Document has no name: its title lives on the current version. With
+      # `.name` the presenter raised INSIDE its own fallback (the rescue calls
+      # this method again), so a Document notifiable crashed every caller.
+      notifiable.title
+    else
+      notifiable.try(:title) || notifiable.try(:name) || notifiable.class.name
+    end
+  end
+
   private
 
   def fallback_message
@@ -94,25 +115,5 @@ class NotificationPresenter
 
   def actor_display_name
     actor&.full_name || 'System'
-  end
-
-  def notifiable_display_name
-    # A conversation's title is for the people in it: a row about one is named
-    # by its event.
-    return title if notification.notifiable_type == 'Conversation'
-
-    case notifiable
-    when Ticket
-      "##{notifiable.number} #{notifiable.title}"
-    when Project
-      notifiable.name
-    when Document
-      # Document has no name: its title lives on the current version. With
-      # `.name` the presenter raised INSIDE its own fallback (the rescue calls
-      # this method again), so a Document notifiable crashed every caller.
-      notifiable.title
-    else
-      notifiable.try(:title) || notifiable.try(:name) || notifiable.class.name
-    end
   end
 end

@@ -189,6 +189,23 @@ RSpec.describe Inbox::ActivityLine, :ci_guard do
       end
     end
 
+    it 'words a moved meeting as one, never as an announcement' do
+      %w[meeting_moved_in meeting_moved_out].each do |action|
+        moved = event_line(action, { 'meeting_title' => 'Kickoff' })
+        expect(moved.who_did_what).to eq('Kai Kollege hat ein Meeting verschoben')
+        expect(I18n.with_locale(:en) { moved.who_did_what }).to eq('Kai Kollege moved a meeting')
+      end
+    end
+
+    it 'has a heading for an event with words of its own, and none for any other' do
+      expect(event_line('note_created').event_title).to eq('Neue Notiz')
+      expect(event_line('ticket_moved_in').event_title).to eq('Ticket verschoben')
+      expect(I18n.with_locale(:en) { [event_line('note_created').event_title, event_line('ticket_moved_in').event_title] })
+        .to eq(['New note', 'Ticket moved'])
+      expect(event_line('created').event_title).to be_nil
+      expect(event_line('note_created', {}, notifiable_type: 'Ticket').event_title).to be_nil
+    end
+
     it 'keeps the words of the event type for an action without a text of its own' do
       line = event_line('tickets_bulk_changed', {}, event_type: 'project_announcement')
 

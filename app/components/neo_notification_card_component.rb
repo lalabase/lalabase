@@ -70,7 +70,7 @@ class NeoNotificationCardComponent < ViewComponent::Base
     url = helpers.notification_deeplink_path(@notification, source: 'notification_center')
     return url unless url == '#'
 
-    fallback_notifiable_url || @notification.try(:action_url) || '#'
+    fallback_notifiable_url || '#'
   end
 
   def fallback_notifiable_url

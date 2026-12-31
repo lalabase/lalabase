@@ -336,7 +336,9 @@ module Notifications
       if @activity.trackable.is_a?(Ticket)
         # In-app-only escape hatch (mirrors the skip_notifications parameter in
         # should_create_notifications?): system-generated activities such as the
-        # onboarding seed assignments must reach the inbox but never send mail.
+        # onboarding seed assignments must reach the inbox but never send mail,
+        # and so must the tickets a merge of two field values rewrites
+        # (Actors::MergeTicketAttributeOption), one mail per ticket otherwise.
         # Cutting the channel HERE (before notification creation) guarantees no
         # email Notification row exists that a later retry/job could deliver.
         return [:in_app] if @activity.parameters&.dig('skip_email')

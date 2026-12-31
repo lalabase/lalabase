@@ -32,13 +32,8 @@ RSpec.describe 'web reads of one notification under its lock', type: :request do
     ActsAsTenant.without_tenant { Notification.where(id: notification.id).pick(:state) }
   end
 
-  # #show fails after the mark: it asks Notification#action_url, which does not
-  # exist (a fault of its own, older than this spec). This spec reads the state
-  # the mark left, so it lets exactly that error pass.
   def visit_show
     get organisation_notification_path(organisation, notification)
-  rescue NoMethodError => e
-    raise unless e.name == :action_url
   end
 
   def archive_meanwhile

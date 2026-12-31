@@ -210,19 +210,11 @@ RSpec.describe NeoNotificationCardComponent, type: :component do
       expect(component.send(:notification_url)).to eq('/notifications/open/123')
     end
 
-    context 'when notification has action_url but deeplink unavailable' do
-      before do
-        allow(helpers_double).to receive(:notification_deeplink_path).and_return('#')
-        allow(component).to receive(:fallback_notifiable_url).and_return(nil)
+    it 'leads to the subject itself when the deeplink is unavailable' do
+      allow(helpers_double).to receive(:notification_deeplink_path).and_return('#')
+      allow(component).to receive(:fallback_notifiable_url).and_return('/the/ticket')
 
-        def notification.action_url
-          '/custom/action/url'
-        end
-      end
-
-      it 'falls back to notification action_url' do
-        expect(component.send(:notification_url)).to eq('/custom/action/url')
-      end
+      expect(component.send(:notification_url)).to eq('/the/ticket')
     end
   end
 

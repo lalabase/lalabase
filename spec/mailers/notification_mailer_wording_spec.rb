@@ -11,10 +11,8 @@ require 'rails_helper'
 #        whatever language it was drawn in, and one subject had a word of its own
 #        ("Benachrichtigung") for what the page calls "Mitteilungen".
 # How:   the mails are read from the class, so a new one is asked the same questions and
-#        needs a row here. Seven of the thirteen ask a record for a reader it does not have
-#        (`absent` below) and raise before they draw a line. That is a defect of those mails,
-#        not of their words: the records of this spec answer the missing readers themselves,
-#        so that every mail can be read, and one example tells when a reader is back.
+#        needs a row here. Whether a mail leaves at all, and what it says of its event, is
+#        asked through the whole chain (project_event_mail_spec, ticket_field_changed_mail_spec).
 #        The text parts end with the shared foot (notification_mailer/_text_footer), the mail
 #        about many tickets and the two index mails with lines of their own; the words of both
 #        parts are read for the other language (`foreign_words`).
@@ -23,9 +21,7 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
   # and fails until it gets one. Two mails have no event of their own: any row draws them.
   event_of = {
     'ticket_comment' => 'ticket_commented', 'ticket_assignment' => 'ticket_assigned',
-    'ticket_status_changed' => 'ticket_status_changed', 'ticket_blocker' => 'ticket_blocker',
-    'ticket_priority_changed' => 'ticket_status_changed', 'document_added' => 'document_added',
-    'mention' => 'mention', 'project_announcement' => 'project_announcement',
+    'ticket_field_changed' => 'ticket_blocker', 'project_event' => 'project_announcement', 'mention' => 'mention',
     'system_message' => 'system_message', 'tickets_bulk_changed' => 'tickets_bulk_changed',
     'index_completed' => 'index_completed', 'index_failed' => 'index_failed',
     'generic_notification' => 'ticket_unassigned', 'conversation_posts' => 'conversation_posted'
@@ -38,9 +34,6 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
     'conversation_posts' => 'notification_mailer.conversation_posts.footer'
   ).freeze
   ending_word = Hash.new(nil).merge('conversation_posts' => { de: 'Nachrichten', en: 'messages' }).freeze
-
-  # A record's class and the reader a mail asks it for in vain.
-  absent = [[Notification, :action_url], [Notification, :notifiable_display_name], [Document, :name]].freeze
 
   # The words the mails and the page had for the list before, and the ones a mail may not
   # say about itself in English.
@@ -63,7 +56,6 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
   let(:project) { create(:project, organisation: organisation) }
   let(:recipient) { create(:user) }
   let(:ticket) { create(:ticket, project: project, organisation: organisation) }
-  let(:document) { create(:document, project: project, organisation: organisation) }
   let(:repository) do
     create(:project_repository, project: project, organisation: organisation, full_name: 'acme/backend',
                                 connected_by_user: recipient)
@@ -76,19 +68,13 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
 
   after { ActsAsTenant.current_tenant = nil }
 
-  # A record that answers a reader it lacks. One that has the reader keeps its own.
-  def answering(record, reader, answer)
-    record.define_singleton_method(reader) { answer } unless record.respond_to?(reader)
-    record
-  end
-
   def subject_and_payload_of(action)
     case action
-    when 'project_announcement' then [project, { 'announcement_content' => 'Am Montag bleibt das Lager zu.' }]
+    when 'ticket_field_changed' then [ticket, { 'parameters' => { 'from_priority' => 'low', 'to_priority' => 'high' } }]
+    when 'project_event' then [project, { 'action' => 'note_created', 'parameters' => { 'note_title' => 'Lieferschein' } }]
     when 'tickets_bulk_changed'
       [project, { 'parameters' => { 'count' => 3, 'ticket_numbers' => [101, 102], 'changes' => 'Status' } }]
     when 'index_completed', 'index_failed' then [repository, { 'full_name' => 'acme/backend' }]
-    when 'document_added' then [answering(document, :name, 'Lieferschein'), {}]
     when 'system_message' then [ticket, { 'message' => 'Heute Nacht wird gewartet.' }]
     when 'conversation_posts' then conversation_with_post
     else [ticket, {}]
@@ -114,9 +100,8 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
   def row_of(action, event_type)
     recipient.update!(language_preference: I18n.locale.to_s)
     subject, payload = subject_and_payload_of(action)
-    row = create(:notification, recipient: recipient, organisation: organisation, project: project,
-                                notifiable: subject, event_type: event_type, channel: 'email', payload: payload)
-    answering(answering(row, :action_url, nil), :notifiable_display_name, 'Regal wackelt')
+    create(:notification, recipient: recipient, organisation: organisation, project: project,
+                          notifiable: subject, event_type: event_type, channel: 'email', payload: payload)
   end
 
   def link_named(html, name)
@@ -135,14 +120,6 @@ RSpec.describe NotificationMailer, 'the words of a notification mail', type: :ma
   it 'has a row for every mail of the class' do
     expect(described_class.action_methods.sort).to eq(event_of.keys.sort)
     expect(Notification.event_types.keys).to include(*event_of.values)
-  end
-
-  # Red here means a mail got its reader back: take it out of `absent`, and once the list is
-  # empty the records of this spec answer nothing themselves any more.
-  it 'answers for a record only the readers the record really lacks' do
-    absent.each do |klass, reader|
-      expect(klass.method_defined?(reader)).to be(false), "#{klass}##{reader} is back: drop it from the list"
-    end
   end
 
   described_class.action_methods.sort.each do |action|

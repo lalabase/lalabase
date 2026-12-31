@@ -220,15 +220,32 @@ module TimelineHelper
   # never carries Markdown marks. Strike-through only ever meets a value that
   # passed timeline_change_inline?, never a paragraph.
   def timeline_change_pair(change)
-    empty = t('views.organisations.tickets.timeline.no_value')
+    before, after = timeline_change_texts(change)
     safe_join([
                 tag.span(change.label, class: 'text-cream-700'),
                 ' ',
-                tag.span(timeline_change_text(change, change.before).presence || empty,
-                         class: 'text-cream-500 line-through'),
+                tag.span(before, class: 'text-cream-500 line-through'),
                 ' → ',
-                tag.span(timeline_change_text(change, change.after).presence || empty, class: 'text-heading')
+                tag.span(after, class: 'text-heading')
               ])
+  end
+
+  # Both sides of a change as the plain text a reader sees, a missing value as "ohne": for
+  # the line above and for the mail about a changed ticket, which has no page classes.
+  def timeline_change_texts(change)
+    [change.before, change.after].map do |value|
+      timeline_change_text(change, value).presence || t('views.organisations.tickets.timeline.no_value')
+    end
+  end
+
+  # A changed field of a ticket: label and values from the project's attribute definition,
+  # never the raw keys in quotes.
+  def timeline_value_change(ticket, attribute_name, raw_old, raw_new)
+    definition = timeline_attribute_definition(ticket, attribute_name)
+    Change.new(label: definition&.label_for || timeline_field_label(attribute_name),
+               before: timeline_display_value(definition, raw_old),
+               after: timeline_display_value(definition, raw_new),
+               markdown: false)
   end
 
   # The net line of one collapsed run: the RESULT, not the path there
@@ -379,16 +396,6 @@ module TimelineHelper
     return Lalabase::SafeMarkdown.plain_text(value) if timeline_change_markdown?(change, value)
 
     value.to_s
-  end
-
-  # Label and values from the project's attribute definition, never the raw
-  # keys in quotes.
-  def timeline_value_change(ticket, attribute_name, raw_old, raw_new)
-    definition = timeline_attribute_definition(ticket, attribute_name)
-    Change.new(label: definition&.label_for || timeline_field_label(attribute_name),
-               before: timeline_display_value(definition, raw_old),
-               after: timeline_display_value(definition, raw_new),
-               markdown: false)
   end
 
   def timeline_name_change(label, before, after)

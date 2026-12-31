@@ -195,6 +195,12 @@ de:
             meeting_deleted:
               title: Meeting gelöscht
               what: hat ein Meeting gelöscht
+            meeting_moved_in:
+              title: Meeting verschoben
+              what: hat ein Meeting verschoben
+            meeting_moved_out:
+              title: Meeting verschoben
+              what: hat ein Meeting verschoben
           close: Schließen
         preferences:
           page_title: Einstellungen

@@ -218,13 +218,14 @@ RSpec.describe Inbox::LaneKind do
     end
 
     # meeting_moved_out names the project the meeting left (Activities::ProjectTarget): the
-    # inbox adds no rule of its own beside it and shows the default card.
-    it 'keeps the default card for meeting_moved_out, leading to the project' do
+    # inbox shows a card about the move and never the meeting, which is in a project the
+    # reader may not know.
+    it 'answers a card with words of its own for meeting_moved_out, leading to the project' do
       meeting = create(:meeting, project: project, organisation: organisation, title: 'Kickoff')
       kind = described_class.for(row_for('meeting_moved_out', secondary: meeting, parameters: { 'meeting_title' => 'Kickoff' }))
 
       expect(kind.body).to eq(:card)
-      expect(kind.card).to eq('default')
+      expect(kind.card).to eq('meeting_moved_out')
       expect(kind.card_link).to eq([:project, "/org/#{organisation.id}/projects/#{project.id}"])
     end
 
@@ -413,6 +414,11 @@ RSpec.describe Inbox::LaneKind do
         keys.each do |key|
           expect(I18n.exists?("views.organisations.notifications.pane.event_card.#{key}.title", locale, fallback: false))
             .to be(true), "missing #{locale} title for the card #{key}"
+        end
+        # A worded card also says who did what (Inbox::ActivityLine#event_words).
+        described_class::WORDED_CARDS.each do |key|
+          expect(I18n.exists?("views.organisations.notifications.pane.event_card.#{key}.what", locale, fallback: false))
+            .to be(true), "missing #{locale} words for the card #{key}"
         end
       end
     end

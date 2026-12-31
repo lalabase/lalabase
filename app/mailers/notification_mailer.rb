@@ -21,9 +21,17 @@ class NotificationMailer < ApplicationMailer
   # The Reply-To of a mail whose answer belongs in Lalabase (#noreply_address).
   NOREPLY_ADDRESS_VAR = 'MAILER_NOREPLY_ADDRESS'
 
+  # The field of a ticket each of these events is about (#ticket_field_changed). A changed
+  # priority is stored as `ticket_blocker`, whatever the new value is.
+  CHANGED_FIELDS = {
+    Notifications::Constants::EVENT_TYPE_TICKET_STATUS_CHANGED => 'status',
+    Notifications::Constants::EVENT_TYPE_TICKET_BLOCKER => 'priority'
+  }.freeze
+
   # Set default sender and layout
   default from: -> { default_sender }
   layout 'notification_mailer'
+  helper TimelineHelper
 
   # Every mail of this class takes its notification first and is written in the language its
   # recipient chose. The job that sends them sets no language, so without this the default
@@ -65,68 +73,41 @@ class NotificationMailer < ApplicationMailer
     )
   end
 
-  def project_announcement(notification, options = {})
+  # One mail for every event of a project (a new note, a moved meeting, a new member): who did
+  # what, in the words the list of notifications has for it (Inbox::ActivityLine). The event
+  # types behind it are coarse: a new meeting, a moved ticket and a changed right are all
+  # stored as an announcement, and until 2026-12-31 the mail called each of them one.
+  def project_event(notification, options = {})
     setup_notification_email(notification, options)
 
-    @project = @notification.notifiable
-    @announcement = @notification.payload['announcement_content']
-    @action_url = project_url(@project)
+    event = Inbox::ActivityLine.new(@notification)
+    @project = @notification.label_project
+    @heading = event.event_title || I18n.t('notification_mailer.project_event.subject')
+    @sentence = @actor && event.event_title ? event.row_sentence(single: true) : @heading
+    @object_title = event.object_title
+    @action_url = notification_url(@notification)
 
     mail(
       to: @recipient_email,
-      subject: options[:subject] || titled_subject('project_announcement')
+      subject: options[:subject] || default_subject([@heading, @object_title || @project&.name].compact.join(': '))
     )
   end
 
-  def ticket_status_changed(notification, options = {})
+  # One mail for a changed status and a changed priority of a ticket: who changed it, from
+  # what to what. The fanout writes both values under the payload's parameters, as the
+  # ticket stores them; the page's own reading (TimelineHelper) turns them into the words
+  # of the project's field.
+  def ticket_field_changed(notification, options = {})
     setup_notification_email(notification, options)
 
     @ticket = @notification.notifiable
-    @old_status = @notification.payload['old_status']
-    @new_status = @notification.payload['new_status']
-    @action_url = @notification.action_url || ticket_url(@ticket)
+    @field = CHANGED_FIELDS.fetch(@notification.event_type)
+    @before, @after = changed_values(@field)
+    @action_url = notification_url(@notification)
 
     mail(
       to: @recipient_email,
-      subject: options[:subject] || titled_subject('ticket_status_changed')
-    )
-  end
-
-  def ticket_blocker(notification, options = {})
-    setup_notification_email(notification, options)
-
-    @ticket = @notification.notifiable
-    @action_url = @notification.action_url || ticket_url(@ticket)
-
-    mail(
-      to: @recipient_email,
-      subject: options[:subject] || titled_subject('ticket_blocker')
-    )
-  end
-
-  def ticket_priority_changed(notification, options = {})
-    setup_notification_email(notification, options)
-
-    @ticket = @notification.notifiable
-    @old_priority = @notification.payload['old_priority']
-    @new_priority = @notification.payload['new_priority']
-    @action_url = @notification.action_url || ticket_url(@ticket)
-
-    mail(
-      to: @recipient_email,
-      subject: options[:subject] || titled_subject('ticket_priority_changed')
-    )
-  end
-
-  def document_added(notification, options = {})
-    setup_notification_email(notification, options)
-
-    @document = @notification.notifiable
-    @action_url = @notification.action_url || document_url(@document)
-
-    mail(
-      to: @recipient_email,
-      subject: options[:subject] || titled_subject('document_added')
+      subject: options[:subject] || titled_subject("ticket_#{@field}_changed")
     )
   end
 
@@ -135,7 +116,7 @@ class NotificationMailer < ApplicationMailer
 
     @mentioned_in = @notification.notifiable
     @mention_context = @notification.payload['mention_context']
-    @action_url = @notification.action_url || mention_url(@mentioned_in)
+    @action_url = mention_url(@mentioned_in)
 
     mail(
       to: @recipient_email,
@@ -163,7 +144,7 @@ class NotificationMailer < ApplicationMailer
   def system_message(notification, options = {})
     setup_notification_email(notification, options)
 
-    @action_url = @notification.action_url
+    @action_url = notification_url(@notification)
 
     mail(
       to: @recipient_email,
@@ -347,6 +328,13 @@ class NotificationMailer < ApplicationMailer
     end
   end
 
+  # What a changed field of a ticket was and is, as stored. A value that was missing or
+  # taken away is nil.
+  def changed_values(field)
+    parameters = @notification.payload['parameters']
+    parameters.is_a?(Hash) ? parameters.values_at("from_#{field}", "to_#{field}") : []
+  end
+
   def default_subject(base_subject)
     prefix = @organisation&.email_subject_prefix
     prefix.present? ? "[#{prefix}] #{base_subject}" : base_subject
@@ -443,43 +431,6 @@ class NotificationMailer < ApplicationMailer
     )
   rescue StandardError => e
     Rails.logger.error "Failed to generate repository URL: #{e.message}"
-    fallback_url
-  end
-
-  def document_url(document)
-    return '#' unless document
-
-    # Handle different document types
-    case document
-    when Note
-      if defined?(@notification) && @notification.present?
-        deeplink = notification_deeplink_url_for(@notification, source: 'email')
-        return deeplink if deeplink.present?
-      end
-      Rails.application.routes.url_helpers.organisation_project_note_url(
-        organisation_identifier,
-        document.project,
-        document,
-        host: default_url_options[:host],
-        protocol: default_url_options[:protocol]
-      )
-    when Document
-      if defined?(@notification) && @notification.present?
-        deeplink = notification_deeplink_url_for(@notification, source: 'email')
-        return deeplink if deeplink.present?
-      end
-      Rails.application.routes.url_helpers.organisation_project_document_url(
-        organisation_identifier,
-        document.project,
-        document,
-        host: default_url_options[:host],
-        protocol: default_url_options[:protocol]
-      )
-    else
-      fallback_url
-    end
-  rescue StandardError => e
-    Rails.logger.error "Failed to generate document URL: #{e.message}"
     fallback_url
   end
 

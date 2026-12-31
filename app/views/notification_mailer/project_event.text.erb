@@ -1,0 +1,12 @@
+<%= @heading.upcase %>
+<%= '=' * @heading.length %>
+
+<%= [@sentence, @object_title].compact.join(': ') %>
+
+<% if @project %>
+<%= t('notification_mailer.shared.project') %>: <%= @project.name %>
+
+<% end %>
+<%= t('notification_mailer.shared.view_project') %>: <%= @action_url %>
+
+<%= render 'notification_mailer/text_footer' %>

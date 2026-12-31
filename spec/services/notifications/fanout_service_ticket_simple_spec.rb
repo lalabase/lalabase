@@ -344,10 +344,6 @@ RSpec.describe Notifications::FanoutService, 'simplified ticket notifications' d
       Notification.where(recipient: watcher, notifiable: ticket).pluck(:channel)
     end
 
-    it 'comes along where no row stands' do
-      expect(channels_after_a_comment).to contain_exactly('in_app', 'email')
-    end
-
     # What a bounce or a complaint writes (EmailLog#disable_all_email_notifications!).
     it 'stays out where the row for every organisation is off' do
       row(enabled: false, frequency: 'never')

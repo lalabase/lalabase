@@ -450,8 +450,9 @@ Important:
    Every OTHER mailer (invitations, Devise, data export, founder request) is logged by the
    delivery callback in `config/initializers/email_log.rb` through `EmailLogs::RecordDelivery`
    (since 2026-12-04): a row with `source` instead of a notification, never a body.
-   * **Whether a recipient gets an email row at all** is one rule for every event, a ticket's too
-     (`FanoutService#determine_channels_for_recipient`): on, unless the row of
+   * **Whether a recipient gets an email row at all** is one rule for every event of the fanout, a
+     ticket's too (`FanoutService#determine_channels_for_recipient`; the mail about messages asks
+     `Conversations::MailGate`, the outcome of an index `IndexOutcomeNotifier`): on, unless the row of
      `NotificationPreference` that decides is off. The button behind the unsubscribe link of a mail
      writes that row (`NotificationUnsubscribesController`), the settings do, and so does the stop
      after a bounce or a complaint (`EmailLog`). Until 2026-12-31 a ticket never asked for it: the

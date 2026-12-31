@@ -440,7 +440,8 @@ class Organisations::NotificationsController < Organisations::BaseController
       end
     end
 
-    # 2. Handle non-ticket preferences (existing system for project/document/system)
+    # 2. The rows of NotificationPreference: the table of events, and which mails about
+    # tickets come along (the section "ticket_mails", which sends the mail channel alone).
     if preference_update_params.present?
       submitted_scope = extract_submitted_scope_from_params
       result = Notifications::UpdatePreferencesService.call(
@@ -506,8 +507,8 @@ class Organisations::NotificationsController < Organisations::BaseController
     @conversation_mail = current_user.notification_settings.conversation_mail
   end
 
-  # The table of events, kept per organisation: whether each event and channel is
-  # delivered where no item is named, as the delivery decides it
+  # The table of events and the boxes of the mails about tickets, kept per organisation:
+  # whether each event and channel is delivered where no item is named, as the delivery decides it
   # (NotificationPreference.delivered_without_scope: the row of this organisation, else
   # the person's row for every organisation, which a bounce writes, else on; a row that
   # is on and never delivered is off). A section sends every box it draws, so a box drawn

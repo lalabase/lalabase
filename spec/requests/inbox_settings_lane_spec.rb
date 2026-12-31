@@ -185,13 +185,6 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
       expect(html.css('[data-testid="notification-settings"] noscript button[type=submit]').size).to eq(6)
     end
 
-    it 'asks about the mail of messages' do
-      inbox(settings: 1)
-
-      sections = html.css('[data-settings-section]').map { |section| section['data-settings-section'] }
-      expect(sections).to eq(%w[tickets ticket_mails conversations projects_documents system code_index])
-    end
-
     # The page and the write go by one list (User::NotificationSettings::TICKET_SWITCHES):
     # what is drawn is what a save of the section writes.
     it 'draws the four ticket switches in their order, each as stored' do

@@ -2,12 +2,13 @@
 
 require 'rails_helper'
 
-# What:  the mail about a ticket whose priority somebody changed: from the change to the
-#        delivered mail, in its HTML and its text part, in German and in English.
+# What:  the mail about a ticket whose priority or status somebody changed: from the change to
+#        the delivered mail, in its HTML and its text part, in German and in English.
 # Why:   the mail about a changed priority reached nobody. The mailer asked the notification
 #        for a reader it does not have (`action_url`), so every delivery failed, and the specs
 #        of the mail gave their records that reader themselves. It would have called the ticket
-#        blocked, and it looked for the two values where the fanout writes none.
+#        blocked. The mail about a changed status had the same fault and was never enqueued.
+#        Both looked for the two values where the fanout writes none.
 # How:   a change goes through the actor of the board, the outbox, the fanout and
 #        EmailDeliveryJob to the delivery (spec/support/notification_mail_chain.rb).
 RSpec.describe 'The mail about a changed ticket', type: :mailer do
@@ -59,11 +60,17 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
 
   { 'de' => { priority: { subject: 'Priorität geändert: Regal wackelt',
                           sentence: 'Ada Autorin hat die Priorität des Tickets',
-                          values: 'Dringlichkeit: niedrig → dringend' } },
+                          values: 'Dringlichkeit: niedrig → dringend' },
+              status: { subject: 'Status geändert: Regal wackelt',
+                        sentence: 'Ada Autorin hat den Status des Tickets',
+                        values: 'Status: offen → in Arbeit' } },
     'en' => { priority: { subject: 'Priority changed: Regal wackelt',
                           sentence: 'Ada Autorin changed the priority of ticket',
-                          values: 'Urgency: low → urgent' } } }.each do |language, changes|
-    { priority: 'high' }.each do |field, value|
+                          values: 'Urgency: low → urgent' },
+              status: { subject: 'Status changed: Regal wackelt',
+                        sentence: 'Ada Autorin changed the status of ticket',
+                        values: 'State: open → in progress' } } }.each do |language, changes|
+    { priority: 'high', status: 'wip' }.each do |field, value|
       it "tells a follower in #{language} who changed the #{field}, from what to what" do
         reader.update!(language_preference: language)
 
@@ -115,7 +122,7 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
 
   describe 'what is mailed' do
     # One switch in the settings turns off the row in the list and its mail together.
-    { 'priority' => %w[high on_priority_change] }.each do |field, (value, switch)|
+    { 'priority' => %w[high on_priority_change], 'status' => %w[wip on_status_change] }.each do |field, (value, switch)|
       it "sends nothing about a changed #{field} to somebody who switched that off" do
         reader.notification_settings.update_ticket_switches(User::NotificationSettings::TICKET_SWITCHES.index_with { |name| name == switch ? '0' : '1' })
 
@@ -132,6 +139,17 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
       change('priority', 'high')
 
       expect(mails.flat_map(&:to)).to eq([reader.email])
+    end
+
+    # A generic edit is stored as the event `ticket_status_changed` as well. The list shows it
+    # as a quiet row, and a mail about it would tell of a status nobody touched.
+    it 'sends nothing about an edit that changed no status' do
+      Current.set(user: writer) { ticket.update!(summary: 'Das Regal wackelt seit Montag.') }
+      run_the_chain
+
+      row = Notification.find_by!(recipient: reader, channel: 'email')
+      expect(row).to have_attributes(event_type: 'ticket_status_changed', payload: include('action' => 'updated'))
+      expect(mails).to be_empty
     end
 
     # A mail may be on its way when the next change comes. A change that joined the row of that

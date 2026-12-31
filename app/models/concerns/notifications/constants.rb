@@ -54,11 +54,13 @@ module Notifications
     ].freeze
 
     # Defines which events should be delivered immediately by default
+    # (Notification#should_send_immediately?, which leaves out the quiet edits of a ticket)
     IMMEDIATE_DELIVERY_EVENTS = [
       EVENT_TYPE_MENTION,
       EVENT_TYPE_TICKET_ASSIGNED,
       EVENT_TYPE_TICKET_BLOCKER,
-      EVENT_TYPE_TICKET_COMMENTED
+      EVENT_TYPE_TICKET_COMMENTED,
+      EVENT_TYPE_TICKET_STATUS_CHANGED
     ].freeze
 
     # Defines which activity keys and actions lead to which notification event type.

@@ -8,8 +8,6 @@
 <%= @notification.payload['message'] %>
 <% end %>
 
-<% if @action_url.present? %>
 <%= t('notification_mailer.shared.view_details') %>: <%= @action_url %>
-<% end %>
 
 <%= render 'notification_mailer/text_footer' %>

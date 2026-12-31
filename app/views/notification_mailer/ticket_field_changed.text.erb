@@ -1,0 +1,19 @@
+<%= t("notification_mailer.ticket_#{@field}_changed.subject").upcase %>
+<%= '=' * t("notification_mailer.ticket_#{@field}_changed.subject").length %>
+
+<% if @actor %>
+<%= t("notification_mailer.ticket_#{@field}_changed.headline", actor: @actor.display_name, title: @ticket&.title.presence || t('notification_mailer.shared.untitled')) %>
+
+<% end %>
+<% if @ticket %>
+<%= t('notification_mailer.shared.ticket') %>: #<%= @ticket.number %> <%= @ticket.title %>
+<%= t('notification_mailer.shared.project') %>: <%= @ticket.project.name %>
+<% if @before.present? || @after.present? %>
+<% change = timeline_value_change(@ticket, @field, @before, @after) %>
+<%= change.label %>: <%= timeline_change_texts(change).join(' → ') %>
+<% end %>
+
+<% end %>
+<%= t('notification_mailer.shared.view_ticket') %>: <%= @action_url %>
+
+<%= render 'notification_mailer/text_footer' %>

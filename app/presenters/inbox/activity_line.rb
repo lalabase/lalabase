@@ -99,6 +99,14 @@ module Inbox
       who_did_what
     end
 
+    # A project's event as a heading ("Neue Notiz", "Ticket verschoben"), or nil for one
+    # without words of its own.
+    def event_title
+      return I18n.t("views.organisations.notifications.event_short_row.#{project_ticket_key}") if project_ticket_key
+
+      I18n.t("views.organisations.notifications.pane.event_card.#{@notification.payload['action']}.title") if worded_project_event?
+    end
+
     # The title of the object a project's event is about, or nil.
     def object_title
       project_parameters&.values_at(*OBJECT_TITLE_KEYS)&.find(&:present?)

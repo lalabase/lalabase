@@ -24,6 +24,10 @@ module Notifications
   class FanoutService
     include Notifications::Constants
 
+    # The parameters of a ticket's activity that is told in the inbox and by no mail
+    # (#determine_channels_for_recipient). Whoever writes such an activity hands these in.
+    INBOX_ONLY = { 'skip_email' => true }.freeze
+
     def initialize(outbox_event)
       @outbox_event = outbox_event
       @activity = outbox_event.activity
@@ -336,7 +340,9 @@ module Notifications
       if @activity.trackable.is_a?(Ticket)
         # In-app-only escape hatch (mirrors the skip_notifications parameter in
         # should_create_notifications?): system-generated activities such as the
-        # onboarding seed assignments must reach the inbox but never send mail.
+        # onboarding seed assignments must reach the inbox but never send mail,
+        # and so must the tickets a merge of two field values rewrites
+        # (Actors::MergeTicketAttributeOption), one mail per ticket otherwise.
         # Cutting the channel HERE (before notification creation) guarantees no
         # email Notification row exists that a later retry/job could deliver.
         return [:in_app] if @activity.parameters&.dig('skip_email')

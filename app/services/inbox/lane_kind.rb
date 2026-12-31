@@ -67,7 +67,7 @@ module Inbox
     # the default card.
     WORDED_CARDS = %w[
       member_added member_removed permission_changed updated
-      note_created document_created meeting_created meeting_deleted
+      note_created document_created meeting_created meeting_deleted meeting_moved_in meeting_moved_out
     ].freeze
     DEFAULT_CARD = 'default'
     # A bulk run over several tickets (changed, undone, moved, moved in, deleted): one card,

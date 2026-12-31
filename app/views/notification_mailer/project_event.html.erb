@@ -1,0 +1,11 @@
+<div class="actor-info">
+  <%= @sentence %><% if @object_title %>: <strong><%= @object_title %></strong><% end %>
+</div>
+
+<% if @project %>
+  <p>
+    <strong><%= t('notification_mailer.shared.project') %>:</strong> <%= @project.name %>
+  </p>
+<% end %>
+
+<a href="<%= @action_url %>" class="action-button"><%= t('notification_mailer.shared.view_project') %></a>

@@ -1,4 +1,4 @@
-# Map: app/services/notifications (as of 2026-12-12)
+# Map: app/services/notifications (as of 2026-12-31)
 
 Processes OutboxEvents into Notifications. The full chain (Trackable → Activity → OutboxEvent →
 OutboxConsumeJob → here) is mapped in `docs/architektur/seiteneffekt_ketten.md`.
@@ -450,6 +450,23 @@ Important:
    Every OTHER mailer (invitations, Devise, data export, founder request) is logged by the
    delivery callback in `config/initializers/email_log.rb` through `EmailLogs::RecordDelivery`
    (since 2026-12-04): a row with `source` instead of a notification, never a body.
+   * **Which email row is sent** says `Notification#should_send_immediately?`, asked by the fanout
+     when it wrote the row: a score of 80 or more, or an event of `IMMEDIATE_DELIVERY_EVENTS` (a
+     comment, an assignment, a changed status or priority of a ticket; a mention as well, which
+     nothing writes today) that is no quiet edit (`RowLine`: a generic edit of a ticket is stored as
+     `ticket_status_changed` as well). Any other email row stays `queued` for good, nobody comes
+     back to it. A write that touches many tickets sends no mail per ticket: a bulk run is one event
+     of the project, and a merge of two field values keeps to the inbox (`skip_email`,
+     `Actors::MergeTicketAttributeOption`). A new write of that kind has to say so itself.
+   * **Which mail it is** says `EVENT_TYPE_TO_MAILER_ACTION`; the mailer has every action named
+     there (guard: `spec/mailers/mailer_template_guard_spec.rb`). The event types are coarse, so
+     two mails serve several: `ticket_field_changed` for a changed status and a changed priority
+     (`ticket_blocker` is ANY changed priority, not a blocked ticket), `project_event` for every
+     event of a project, in the words of the inbox row (`Inbox::ActivityLine`).
+   * ⚠️ **A spec about a notification mail stubs nothing**: it runs a write through outbox, fanout
+     and job to the delivery (`spec/support/notification_mail_chain.rb`). Until 2026-12-31 the
+     mail about a priority asked its notification for a method it does not have and failed at every
+     delivery, while its specs gave the record that method themselves.
 3. User preference checks go through the User facades (`app/models/user/notification_settings.rb`,
    via `delegate` in `user.rb`) — hot path; do not change signatures without checking fanout.
    **Two rules of the settings have one owner each** (since 2026-12-12):

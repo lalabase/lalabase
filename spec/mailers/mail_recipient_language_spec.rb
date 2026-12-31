@@ -32,8 +32,6 @@ RSpec.describe 'The language of a mail', type: :mailer do
       row = create(:notification, recipient: recipient, organisation: organisation, project: project,
                                   notifiable: ticket, event_type: 'system_message', channel: 'email',
                                   payload: { 'message' => 'Maintenance tonight.' })
-      # The mail asks the row for a reader it lacks (see notification_mailer_wording_spec).
-      row.define_singleton_method(:action_url) { nil } unless row.respond_to?(:action_url)
 
       words = I18n.with_locale(around) { words_of(NotificationMailer.system_message(row)) }
 

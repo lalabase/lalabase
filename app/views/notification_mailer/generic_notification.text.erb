@@ -9,7 +9,7 @@
 <%= presenter.message %>
 
 <% if @notification.notifiable %>
-<%= t('notification_mailer.generic_notification.item') %>: <%= @notification.notifiable_display_name %>
+<%= t('notification_mailer.generic_notification.item') %>: <%= presenter.notifiable_display_name %>
 
 <% end %>
 <%= t('notification_mailer.shared.view_details') %>: <%= @action_url %>

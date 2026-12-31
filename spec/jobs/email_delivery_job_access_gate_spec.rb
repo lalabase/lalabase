@@ -100,21 +100,11 @@ RSpec.describe EmailDeliveryJob, 'project access gate', type: :job do
       end
     end
 
-    # Asserted at the gate's own boundary (the job writes the EmailLog right after the
-    # gate, before it hands over to the mailer) rather than at delivery, because
-    # NotificationMailer#system_message reads notification.action_url, which exists
-    # neither as a method nor as a column. That defect predates this branch and is
-    # reported separately; tying this example to it would only make it flap.
     it 'is not blocked' do
-      expect { perform_swallowing_mailer_defect(system_notification) }
-        .to change(EmailLog, :count).by(1)
-    end
+      expect { described_class.new.perform(system_notification.id) }
+        .to change { ActionMailer::Base.deliveries.size }.by(1)
 
-    def perform_swallowing_mailer_defect(notification)
-      described_class.new.perform(notification.id)
-    rescue NoMethodError
-      # See the comment above: the mailer defect is not what this example measures.
-      nil
+      expect(EmailLog.where(notification: system_notification).pluck(:status)).to eq(['sent'])
     end
   end
 end

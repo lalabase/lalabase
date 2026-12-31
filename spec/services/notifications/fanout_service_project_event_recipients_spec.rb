@@ -249,7 +249,7 @@ RSpec.describe Notifications::FanoutService, 'recipients of a project event', :c
 
   # Through the real write, not a hand-built activity. The event type decides the mail, and
   # a project's "created" used to fall back on the action alone: a system message, score
-  # 80 and more, a mail at once to every admin, and that mail does not even render.
+  # 80 and more, a mail at once to every admin.
   describe 'a new project' do
     let!(:admin) { account_admin }
 

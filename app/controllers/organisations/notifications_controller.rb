@@ -95,12 +95,8 @@ class Organisations::NotificationsController < Organisations::BaseController
     # row): an archive that committed after the lookup stays archived.
     @notification.with_lock { @notification.mark_as_read! } if @notification.unread?
 
-    # Redirect to the actual content if applicable
-    if @notification.action_url.present?
-      redirect_to @notification.action_url
-    else
-      render :show
-    end
+    # A row has no page of its own: this address leads where its open address does.
+    redirect_to notification_redirect_target_with_params(@notification), allow_other_host: false, status: :see_other
   end
 
   def open

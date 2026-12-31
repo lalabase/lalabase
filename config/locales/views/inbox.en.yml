@@ -195,6 +195,12 @@ en:
             meeting_deleted:
               title: Meeting deleted
               what: deleted a meeting
+            meeting_moved_in:
+              title: Meeting moved
+              what: moved a meeting
+            meeting_moved_out:
+              title: Meeting moved
+              what: moved a meeting
           close: Close
         preferences:
           page_title: Settings

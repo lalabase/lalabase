@@ -106,7 +106,7 @@ module Actors
             ticket: ticket,
             assignee_ids: [@current_user.id],
             is_new_ticket: true,
-            extra_activity_parameters: { 'skip_email' => true }
+            extra_activity_parameters: Notifications::FanoutService::INBOX_ONLY
           )
         end
       end

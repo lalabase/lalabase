@@ -767,6 +767,7 @@ jobs:
           spec/requests/ticket_list_view_columns_spec.rb
           spec/requests/ticket_column_pins_spec.rb
           spec/models/activity_spec.rb
+          spec/models/notification_immediate_mail_spec.rb
           spec/models/notification_scopes_spec.rb
           spec/models/notification_subscription_source_spec.rb
           spec/models/ticket_assignment_spec.rb

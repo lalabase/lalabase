@@ -1,0 +1,20 @@
+<% if @actor %>
+  <div class="actor-info">
+    <%= t("notification_mailer.ticket_#{@field}_changed.headline_html",
+          actor: tag.span(@actor.display_name, class: 'actor-name'),
+          title: tag.strong(@ticket&.title.presence || t('notification_mailer.shared.untitled'))) %>
+  </div>
+<% end %>
+
+<% if @ticket %>
+  <p>
+    <strong><%= t('notification_mailer.shared.ticket') %>:</strong> #<%= @ticket.number %> <%= @ticket.title %><br>
+    <strong><%= t('notification_mailer.shared.project') %>:</strong> <%= @ticket.project.name %><br>
+    <% if @before.present? || @after.present? %>
+      <% change = timeline_value_change(@ticket, @field, @before, @after) %>
+      <strong><%= change.label %>:</strong> <%= timeline_change_texts(change).join(' → ') %>
+    <% end %>
+  </p>
+<% end %>
+
+<a href="<%= @action_url %>" class="action-button"><%= t('notification_mailer.shared.view_ticket') %></a>

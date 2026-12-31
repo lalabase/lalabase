@@ -54,11 +54,13 @@ module Notifications
     ].freeze
 
     # Defines which events should be delivered immediately by default
+    # (Notification#should_send_immediately?, which leaves out the quiet edits of a ticket)
     IMMEDIATE_DELIVERY_EVENTS = [
       EVENT_TYPE_MENTION,
       EVENT_TYPE_TICKET_ASSIGNED,
       EVENT_TYPE_TICKET_BLOCKER,
-      EVENT_TYPE_TICKET_COMMENTED
+      EVENT_TYPE_TICKET_COMMENTED,
+      EVENT_TYPE_TICKET_STATUS_CHANGED
     ].freeze
 
     # Defines which activity keys and actions lead to which notification event type.
@@ -137,15 +139,16 @@ module Notifications
       %w[assignment] => 'ticket_assigned'
     }.freeze
 
-    # Event type to mailer action mappings for EmailDeliveryJob
+    # Event type to mailer action mappings for EmailDeliveryJob. A type without a line here
+    # gets DEFAULT_MAILER_ACTION. Every action named here has to exist in NotificationMailer
+    # (guard: spec/mailers/mailer_template_guard_spec.rb).
     EVENT_TYPE_TO_MAILER_ACTION = {
       EVENT_TYPE_TICKET_COMMENTED => 'ticket_comment',
       EVENT_TYPE_TICKET_ASSIGNED => 'ticket_assignment',
-      EVENT_TYPE_TICKET_UNASSIGNED => 'ticket_unassignment',
-      EVENT_TYPE_TICKET_STATUS_CHANGED => 'ticket_status_changed',
-      EVENT_TYPE_TICKET_BLOCKER => 'ticket_blocker',
-      EVENT_TYPE_PROJECT_ANNOUNCEMENT => 'project_announcement',
-      EVENT_TYPE_DOCUMENT_ADDED => 'document_added',
+      EVENT_TYPE_TICKET_STATUS_CHANGED => 'ticket_field_changed',
+      EVENT_TYPE_TICKET_BLOCKER => 'ticket_field_changed',
+      EVENT_TYPE_PROJECT_ANNOUNCEMENT => 'project_event',
+      EVENT_TYPE_DOCUMENT_ADDED => 'project_event',
       EVENT_TYPE_MENTION => 'mention',
       EVENT_TYPE_SYSTEM_MESSAGE => 'system_message',
       EVENT_TYPE_INDEX_COMPLETED => 'index_completed',

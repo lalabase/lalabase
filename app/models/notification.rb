@@ -546,8 +546,16 @@ class Notification < ApplicationRecord
     priority_high? || priority_critical?
   end
 
+  # Whether the fanout sends the mail of this row at once. It never comes back to one it left
+  # waiting, so every other mail row stays queued for good.
+  #
+  # A generic edit of a ticket is stored as `ticket_status_changed` as well, though it changed
+  # no status. It is one of the quiet edits (Notifications::RowLine owns their list), and a
+  # quiet edit sends no mail.
   def should_send_immediately?
-    high_priority? || IMMEDIATE_DELIVERY_EVENTS.include?(event_type)
+    return true if high_priority?
+
+    IMMEDIATE_DELIVERY_EVENTS.include?(event_type) && !Notifications::RowLine.new(self, viewer: nil).quiet?
   end
 
   private

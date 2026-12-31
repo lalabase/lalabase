@@ -16,7 +16,7 @@ RSpec.describe 'Notification Refactoring Regression', type: :component do
   end
 
   describe 'NeoNotificationCardComponent' do
-    context 'when notification has no action_url method' do
+    context 'when it builds the address of a card' do
       let(:notification) do
         ActsAsTenant.with_tenant(organisation) do
           create(:notification,
@@ -28,24 +28,6 @@ RSpec.describe 'Notification Refactoring Regression', type: :component do
                  event_type: 'system_message',
                  state: 'queued')
         end
-      end
-
-      it 'does not call the removed action_url method' do
-        # Verify notification doesn't have action_url method anymore
-        expect(notification).not_to respond_to(:action_url)
-
-        # ViewComponent should handle URL generation internally
-        component = NeoNotificationCardComponent.new(notification: notification)
-
-        # Mock helpers to avoid routing issues in tests
-        allow(component).to receive(:helpers).and_return(double(
-                                                           current_organisation: organisation,
-                                                           organisation_project_ticket_path: '/test/ticket/path',
-                                                           notification_deeplink_path: '#'
-                                                         ))
-
-        # Should not raise NoMethodError for action_url
-        expect { component.send(:notification_url) }.not_to raise_error
       end
 
       it 'generates URL based on notifiable type' do

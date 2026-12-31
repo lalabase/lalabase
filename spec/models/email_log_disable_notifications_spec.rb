@@ -88,6 +88,68 @@ RSpec.describe EmailLog, type: :model do
     end
   end
 
+  # A row of an organisation is stronger than the one for every organisation
+  # (NotificationPreference.deciding_row), and a save of the settings stores every box of its
+  # section, the untouched ones as on. The address is the same in every organisation.
+  describe 'a person who saved their settings before' do
+    let(:elsewhere) { create(:organisation) }
+
+    def saved(organisation, event_type, channel: 'email')
+      create(:notification_preference, user: user, organisation: organisation, event_type: event_type, channel: channel,
+                                       enabled: true, frequency: 'immediate')
+    end
+
+    def delivered(organisation)
+      NotificationPreference.delivered_without_scope(user: user, organisation: organisation, channels: %w[in_app email],
+                                                     event_types: %w[ticket_assigned ticket_commented])
+    end
+
+    before do
+      Prosopite.pause
+      [organisation, elsewhere].product(%w[ticket_assigned ticket_commented]).each { |org, event| saved(org, event) }
+      saved(organisation, 'ticket_assigned', channel: 'in_app')
+    end
+
+    it 'gets no mail in any organisation after the stop for every event, and the list goes on' do
+      with_tenant(organisation) { email_log.disable_all_email_notifications! }
+
+      off = { 'in_app' => true, 'email' => false }
+      expect([delivered(organisation), delivered(elsewhere)])
+        .to all(eq('ticket_assigned' => off, 'ticket_commented' => off))
+    end
+
+    it 'gets no mail of that one kind in any organisation after the stop for one event' do
+      with_tenant(organisation) { email_log.disable_single_event_email_notification! }
+
+      expect([delivered(organisation), delivered(elsewhere)])
+        .to all(eq('ticket_assigned' => { 'in_app' => true, 'email' => false },
+                   'ticket_commented' => { 'in_app' => true, 'email' => true }))
+    end
+
+    it 'leaves the rows of everybody else as they are' do
+      other = create(:notification_preference, user: create(:user), organisation: organisation, event_type: 'ticket_assigned',
+                                               channel: 'email', enabled: true, frequency: 'immediate')
+
+      with_tenant(organisation) do
+        email_log.disable_all_email_notifications!
+        email_log.disable_single_event_email_notification!
+      end
+
+      expect(other.reload).to have_attributes(enabled: true, frequency: 'immediate')
+    end
+
+    it 'gets the mail again where they turn it on after the stop' do
+      with_tenant(organisation) { email_log.disable_all_email_notifications! }
+      Notifications::UpdatePreferencesService.call(
+        user: user, organisation: organisation, preference_params: { 'ticket_assigned' => { 'email' => { 'enabled' => '1' } } },
+        submitted_scope: { events: ['ticket_assigned'], channels: ['email'] }
+      )
+
+      expect(delivered(organisation).dig('ticket_assigned', 'email')).to be(true)
+      expect(delivered(elsewhere).dig('ticket_assigned', 'email')).to be(false)
+    end
+  end
+
   describe '#disable_single_event_email_notification!' do
     it 'creates only one preference record for the notification event type' do
       with_tenant(organisation) do
@@ -179,51 +241,53 @@ RSpec.describe EmailLog, type: :model do
     end
   end
 
-  describe 'integration: check_and_disable_notifications after 3+ failures' do
-    it 'disables all event types when failure threshold is reached' do
-      with_tenant(organisation) do
-        # Pause Prosopite during factory setup — independent record creation is not N+1
-        Prosopite.pause
-        # Create 2 additional failed email logs for the same recipient
-        2.times do
-          other_notification = create(:notification,
-                                      recipient: user,
-                                      organisation: organisation,
-                                      event_type: 'ticket_commented',
-                                      channel: 'email')
-          create(:email_log,
-                 notification: other_notification,
-                 organisation: organisation,
-                 status: 'failed')
-        end
+  # What the provider says about the address counts, a mail this instance failed to send does
+  # not: until 2026-12-31 the mail about a changed priority failed at each of its three attempts,
+  # and one full mailbox beside them stopped every mail of the person.
+  describe 'the stop after several bounces within 30 days' do
+    # A mail to the person that ended this way.
+    def mail(status, **attributes)
+      about = create(:notification, recipient: user, organisation: organisation, event_type: 'ticket_commented', channel: 'email')
+      create(:email_log, notification: about, organisation: organisation, status: status, provider_message_id: SecureRandom.uuid,
+                         **attributes)
+    end
 
-        # The third failure (our email_log) is already bounced.
-        # Trigger handle_status_change by updating status to bounced again
-        # (simulating a fresh bounce).
-        fresh_notification = create(:notification,
-                                    recipient: user,
-                                    organisation: organisation,
-                                    event_type: 'ticket_assigned',
-                                    channel: 'email')
-        fresh_log = create(:email_log,
-                           notification: fresh_notification,
-                           organisation: organisation,
-                           status: 'sent',
-                           provider_message_id: SecureRandom.uuid)
-        Prosopite.resume
+    def bounce(type: 'Temporary')
+      EmailLog.record_bounce!(mail('sent').provider_message_id, { type: type, reason: 'Mailbox full', diagnostic_code: '452' })
+    end
 
-        # Update to bounced triggers handle_status_change → check_and_disable_notifications
-        fresh_log.update!(status: 'bounced')
+    def stopped = NotificationPreference.where(user: user, channel: 'email', enabled: false, organisation_id: nil).count
 
-        disabled_count = NotificationPreference.where(
-          user: user,
-          channel: 'email',
-          enabled: false,
-          organisation_id: nil
-        ).count
+    before do
+      Prosopite.pause
+      ActsAsTenant.current_tenant = organisation
+    end
 
-        expect(disabled_count).to eq(Notifications::Constants::VALID_EVENT_TYPES.size)
-      end
+    it 'comes with the third one, also when each was temporary' do
+      2.times { bounce }
+      expect(stopped).to eq(0)
+
+      bounce
+
+      expect(stopped).to eq(Notifications::Constants::VALID_EVENT_TYPES.size)
+    end
+
+    it 'does not count a mail that failed here' do
+      5.times { mail('failed') }
+
+      bounce
+
+      expect(stopped).to eq(0)
+    end
+
+    it 'does not count a bounce that is older or of somebody else' do
+      2.times { mail('bounced', created_at: 31.days.ago) }
+      others = create(:notification, recipient: create(:user), organisation: organisation, channel: 'email')
+      2.times { create(:email_log, notification: others, organisation: organisation, status: 'bounced') }
+
+      bounce
+
+      expect(stopped).to eq(0)
     end
   end
 end

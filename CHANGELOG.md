@@ -41,7 +41,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - Unsubscribing from a mail about a ticket stops these mails. The page behind the link said so,
   and the next one came all the same. It counts for that kind of mail in that organisation; the
   list of the notifications goes on. The stop after a mail bounced or was marked as spam now
-  covers the mails about tickets as well (#574).
+  covers the mails about tickets as well, in every organisation, also for somebody who saved
+  their notification settings before (#574).
+- A mail this instance failed to send no longer counts towards that stop. Three attempts at one
+  mail and a single full mailbox could end every mail to a person (#574).
 
 ### Upgrade notes
 
@@ -50,8 +53,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   a retry succeeds after the update and would send a mail about a change that is long past
   (#573).
 - Earlier answers count from now on: somebody who once unsubscribed from a mail about a ticket, or
-  whose address once bounced for good, gets no more of these mails. Each person can turn them on
-  again in the notification settings, under "Ticket emails" (#574).
+  whose mails were stopped after a bounce, a complaint or several failed deliveries, gets no more
+  of these mails. Each person can turn them on again in the notification settings, under "Ticket
+  emails", in each of their organisations (#574).
 
 ## [2026.12.3] - 2026-12-31
 

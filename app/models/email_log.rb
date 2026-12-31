@@ -175,6 +175,9 @@ class EmailLog < ApplicationRecord
 
   # A mail that did not arrive, and nothing is under way any more.
   FAILED_STATUSES = %w[bounced complaint failed].freeze
+  # The part of them the provider reported: the address did not take the mail, or its owner
+  # called it spam.
+  ADDRESS_REFUSED_STATUSES = %w[bounced complaint].freeze
 
   # Validations
   validates :status, presence: true
@@ -378,72 +381,20 @@ class EmailLog < ApplicationRecord
     opened_time - sent_time
   end
 
+  # Preferences belong to a notification's recipient; a mail of another kind (an invitation, an
+  # account mail) has none to switch off. That holds for both stops.
   def disable_all_email_notifications!
-    # Preferences belong to a notification's recipient; a mail of another kind
-    # (an invitation, an account mail) has none to switch off.
     return unless notification
 
-    user = notification.recipient
-    event_types = Notifications::Constants::VALID_EVENT_TYPES
-
-    # Batch: load existing preferences in one query
-    existing = NotificationPreference.where(
-      user_id: user.id,
-      organisation_id: nil,
-      scope_type: nil,
-      scope_id: nil,
-      event_type: event_types,
-      channel: 'email'
-    ).index_by(&:event_type)
-
-    # Bulk update existing preferences
-    if existing.any?
-      NotificationPreference.where(id: existing.values.map(&:id))
-                            .update_all(enabled: false, frequency: 'never')
-    end
-
-    # Bulk insert missing preferences
-    missing_types = event_types - existing.keys
-    if missing_types.any?
-      now = Time.current
-      records = missing_types.map do |event_type|
-        {
-          user_id: user.id,
-          organisation_id: nil,
-          scope_type: nil,
-          scope_id: nil,
-          event_type: event_type,
-          channel: 'email',
-          enabled: false,
-          frequency: 'never',
-          created_at: now,
-          updated_at: now
-        }
-      end
-      NotificationPreference.insert_all(records)
-    end
-
-    Rails.logger.warn "Disabled ALL email notifications for user #{user.id} due to #{status}"
+    stop_emails!(Notifications::Constants::VALID_EVENT_TYPES)
+    Rails.logger.warn "Disabled ALL email notifications for user #{notification.recipient_id} due to #{status}"
   end
 
   def disable_single_event_email_notification!
     return unless notification
 
-    user = notification.recipient
-
-    NotificationPreference.find_or_create_by(
-      user: user,
-      organisation_id: nil,
-      scope_type: nil,
-      scope_id: nil,
-      event_type: notification.event_type,
-      channel: 'email'
-    ).update!(
-      enabled: false,
-      frequency: 'never'
-    )
-
-    Rails.logger.warn "Disabled email notifications for user #{user.id} " \
+    stop_emails!([notification.event_type])
+    Rails.logger.warn "Disabled email notifications for user #{notification.recipient_id} " \
                       "event_type=#{notification.event_type} due to #{status}"
   end
 
@@ -632,18 +583,40 @@ class EmailLog < ApplicationRecord
     errors.add(:base, :notification_or_source)
   end
 
+  # Counts what the provider said about the address. A mail this instance failed to send
+  # (`failed`, one log per attempt) says nothing about it: three attempts at one mail and a
+  # single full mailbox would stop every mail of the person.
   def check_and_disable_notifications
-    # Check if we should disable notifications based on bounce/complaint patterns
-    recent_failures = EmailLog
-                      .joins(:notification)
-                      .where(notification: { recipient_id: notification.recipient_id })
-                      .failed_delivery
-                      .within_days(30)
-                      .count
+    refused = EmailLog
+              .joins(:notification)
+              .where(notification: { recipient_id: notification.recipient_id })
+              .where(status: ADDRESS_REFUSED_STATUSES)
+              .within_days(30)
+              .count
 
-    # Disable if too many recent failures
-    return unless recent_failures >= 3
+    disable_all_email_notifications! if refused >= 3
+  end
 
-    disable_all_email_notifications!
+  # No mail about these events to this person any more, whatever organisation it comes from: the
+  # address is the same in all of them. The row for every organisation alone does not do it. A
+  # row of an organisation, a project or an item decides before it
+  # (NotificationPreference.deciding_row), and a save of the settings writes one that says on for
+  # every box of its section. So every row there is goes off, and the one for every organisation
+  # is added where it is missing. A box ticked afterwards brings the mail of that organisation back.
+  def stop_emails!(event_types)
+    now = Time.current
+    rows = NotificationPreference.where(user_id: notification.recipient_id, event_type: event_types, channel: 'email')
+    everywhere = { organisation_id: nil, scope_type: nil, scope_id: nil }
+    off = { enabled: false, frequency: 'never', updated_at: now }
+
+    transaction do
+      rows.update_all(off)
+      missing = event_types - rows.where(everywhere).pluck(:event_type)
+      next if missing.empty?
+
+      NotificationPreference.insert_all(missing.map do |event_type|
+        { user_id: notification.recipient_id, event_type: event_type, channel: 'email', created_at: now, **everywhere, **off }
+      end)
+    end
   end
 end

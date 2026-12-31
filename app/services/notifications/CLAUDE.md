@@ -508,8 +508,11 @@ Important:
      write of the settings (`UpdatePreferencesService`, which the button of that page calls
      for its one box), so a save changes the row the page shows. ⚠️ The schema still lets
      such twins stand; an index that takes NULL for equal, with a cleanup of the rows there
-     are, is open. One writer does not go by it yet: the stop after a bounce (`EmailLog`)
-     switches off one row of the level and leaves its time. Guards:
+     are, is open. The stop after a bounce, a complaint or an unsubscribe at the provider
+     (`EmailLog#stop_emails!`) goes past the order: it switches off EVERY mail row the person has
+     for the event, in every organisation, and adds the one for all of them, because a save of the
+     settings leaves a row that says on for each box of its section, and that row decides first.
+     Guards: `spec/models/email_log_disable_notifications_spec.rb`,
      `spec/models/notification_preference_order_spec.rb` (the three readers, the same
      questions), `spec/models/user/notification_settings_spec.rb`,
      `spec/requests/notification_unsubscribes_spec.rb`.

@@ -92,8 +92,8 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
   # The actor saves the billing twice in one transaction, the transition and then the other
   # fields. The history only knew the second save: nobody could see who had marked a billing.
   describe 'the history of the billing' do
-    # What a call leaves in the history, with what the page reads of it: the invoice number of a
-    # transition, the old and new values of any other change.
+    # What a call leaves in the history: the invoice number a transition set or took back, the old
+    # and new values of any other change.
     def told(target, params)
       known = target.activities.pluck(:id)
       expect(call_actor(target, params)).to be_success
@@ -128,6 +128,19 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
       expect(told(billed_group, { billed: '0', name: 'Sprint Juli' }))
         .to contain_exactly(['marked_as_unbilled', user, { 'previous_invoice_number' => number }],
                             ['updated', user, { 'name' => [name, 'Sprint Juli'] }])
+    end
+
+    # The page warns about these: the invoice is out already.
+    { name: 'Sprint Juli', description: 'Mit Nachtrag', invoice_number: 'INV-83' }.each do |field, value|
+      it "says that the #{field} of a billed billing was changed after it was billed" do
+        before = billed_group[field]
+
+        expect(told(billed_group, { field => value })).to eq([['billed_data_changed', user, { field.to_s => [before, value] }]])
+      end
+    end
+
+    it 'tells the new name of an open billing as an ordinary change' do
+      expect(told(group, { name: 'Sprint Juli' })).to eq([['updated', user, { 'name' => ['Sprint Mai', 'Sprint Juli'] }]])
     end
 
     it 'says nothing when nothing changed' do

@@ -155,6 +155,15 @@ RSpec.describe 'Ticket update tracking' do
       end.map(&:first)).to contain_exactly('description_changed', 'status_changed')
     end
 
+    it 'tells a description once that was written twice in one transaction' do
+      expect(told do
+        Ticket.transaction do
+          ticket.update!(content: 'Zweite Fassung')
+          ticket.update!(content: 'Dritte Fassung')
+        end
+      end).to eq([['description_changed', {}]])
+    end
+
     it 'tells a change when the ticket is touched after it' do
       expect(told do
         Ticket.transaction do
@@ -183,6 +192,24 @@ RSpec.describe 'Ticket update tracking' do
           undo
         end
         ticket.reload
+        set('status' => 'wip')
+      end).to eq([['status_changed', { 'status' => %w[open wip] }]])
+    end
+
+    # An edit without a person (a job) has no entry. Kept for later, it would stand in the history
+    # under the name of whoever writes next.
+    it 'never tells an edit made for nobody as the edit of the next person' do
+      expect(told do
+        Current.set(user: nil) { ticket.update!(title: 'Regal steht') }
+        set('status' => 'wip')
+      end).to eq([['status_changed', { 'status' => %w[open wip] }]])
+    end
+
+    it 'tells nothing of an edit made while the tracking was off, not once it is on again either' do
+      expect(told do
+        ticket.define_singleton_method(:track_activities?) { false }
+        ticket.update!(title: 'Regal steht', content: 'Zweite Fassung')
+        ticket.define_singleton_method(:track_activities?) { true }
         set('status' => 'wip')
       end).to eq([['status_changed', { 'status' => %w[open wip] }]])
     end

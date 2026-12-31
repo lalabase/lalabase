@@ -35,4 +35,16 @@ RSpec.describe 'The mail about an assignment', type: :mailer do
       end
     end
   end
+
+  # The history keeps the reference only. An account that is gone when the mail is drawn has no name.
+  it 'says "Unbekannt" in both parts when the account is gone before the mail leaves' do
+    change_tickets({ 'field' => 'assignees', 'add' => [colleague.id] })
+    fan_out
+    colleague.update_columns(deleted_at: Time.current)
+    perform_enqueued_jobs(only: EmailDeliveryJob)
+
+    html, text = words_of(mail_to(reader))
+    expect(html).to include('Ada Autorin hat Unbekannt dem Ticket Regal wackelt zugewiesen.')
+    expect(text).to include('Ada Autorin hat Unbekannt dem Ticket „Regal wackelt“ zugewiesen.')
+  end
 end

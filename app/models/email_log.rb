@@ -585,16 +585,27 @@ class EmailLog < ApplicationRecord
 
   # Counts what the provider said about the address. A mail this instance failed to send
   # (`failed`, one log per attempt) says nothing about it: three attempts at one mail and a
-  # single full mailbox would stop every mail of the person.
+  # single full mailbox would stop every mail of the person. Nor does a mail from before the
+  # last stop count: a mail leaves after it only where the person turned it on again, and one
+  # more temporary bounce must not take that back.
   def check_and_disable_notifications
     refused = EmailLog
               .joins(:notification)
               .where(notification: { recipient_id: notification.recipient_id })
               .where(status: ADDRESS_REFUSED_STATUSES)
               .within_days(30)
-              .count
+    stopped_at = last_stop
+    refused = refused.where('email_logs.created_at > ?', stopped_at) if stopped_at
 
-    disable_all_email_notifications! if refused >= 3
+    disable_all_email_notifications! if refused.count >= 3
+  end
+
+  # When the mails of the person were last stopped: only a stop writes the rows for every
+  # organisation, and it stamps them.
+  def last_stop
+    NotificationPreference.global.disabled
+                          .where(user_id: notification.recipient_id, organisation_id: nil, channel: 'email')
+                          .maximum(:updated_at)
   end
 
   # No mail about these events to this person any more, whatever organisation it comes from: the

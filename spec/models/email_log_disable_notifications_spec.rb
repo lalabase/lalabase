@@ -280,6 +280,20 @@ RSpec.describe EmailLog, type: :model do
       expect(stopped).to eq(0)
     end
 
+    # A mail that leaves after a stop means that the person turned it on again.
+    it 'counts from nothing again for somebody who turned a mail on after a stop' do
+      3.times { bounce }
+      again = NotificationPreference.create!(user: user, organisation: organisation, event_type: 'ticket_commented',
+                                             channel: 'email', enabled: true, frequency: 'immediate')
+
+      2.times { bounce }
+      expect(again.reload).to be_enabled
+
+      bounce
+
+      expect(again.reload).not_to be_enabled
+    end
+
     it 'does not count a bounce that is older or of somebody else' do
       2.times { mail('bounced', created_at: 31.days.ago) }
       others = create(:notification, recipient: create(:user), organisation: organisation, channel: 'email')

@@ -7,8 +7,8 @@
 
     Sections, each saving a change at once (_settings_section): the ticket settings and
     the mail about messages are the person's own and apply to every organisation
-    (User#preferences), the table of events is kept per organisation
-    (NotificationPreference). Each section says which, under its heading.
+    (User#preferences), the mails about tickets and the table of events are kept per
+    organisation (NotificationPreference). Each section says which, under its heading.
 
     The ivars come from NotificationsController#load_notification_settings. %>
 <% scope = 'views.organisations.notifications.preferences' %>
@@ -32,6 +32,28 @@
     <p class="mt-1 text-xs text-muted width-text">
       <%= t("#{scope}.assigned_auto_follow") %> <%= t("#{scope}.per_ticket_toggle") %>
     </p>
+  <% end %>
+
+  <%# Which of them come as a mail as well: the same row the unsubscribe link of such a mail
+      writes (NotificationUnsubscribesController), so this is the way back from it. A box is
+      named as that page names the mail. The section has the mail alone, no box for the list,
+      and says so to the save: a channel of an event it was not told about is written as off. %>
+  <%= render layout: 'organisations/notifications/settings_section',
+             locals: { key: 'ticket_mails', title: t("#{scope}.ticket_mails"), intro: t("#{scope}.ticket_mails_desc"),
+                       scope: t("#{scope}.scope_organisation", organisation: current_organisation.name),
+                       return_to: return_to } do %>
+    <%= hidden_field_tag 'submitted_channels[]', Notifications::Constants::CHANNEL_EMAIL, id: nil %>
+    <ul class="divide-y divide-divider">
+      <% Notifications::Constants::TICKET_MAIL_EVENT_TYPES.each do |event_type| %>
+        <li class="py-2.5">
+          <%= hidden_field_tag 'submitted_event_types[]', event_type, id: nil %>
+          <%= render NeoCheckboxComponent.new(name: "preferences[#{event_type}][#{Notifications::Constants::CHANNEL_EMAIL}][enabled]",
+                                              label: t("notifications.titles.#{event_type}"),
+                                              description: event_description(event_type),
+                                              checked: @event_settings.dig(event_type, Notifications::Constants::CHANNEL_EMAIL)) %>
+        </li>
+      <% end %>
+    </ul>
   <% end %>
 
   <%= render 'organisations/notifications/conversation_mail_setting', current: @conversation_mail, return_to: return_to %>

@@ -450,6 +450,17 @@ Important:
    Every OTHER mailer (invitations, Devise, data export, founder request) is logged by the
    delivery callback in `config/initializers/email_log.rb` through `EmailLogs::RecordDelivery`
    (since 2026-12-04): a row with `source` instead of a notification, never a body.
+   * **Whether a recipient gets an email row at all** is one rule for every event, a ticket's too
+     (`FanoutService#determine_channels_for_recipient`): on, unless the row of
+     `NotificationPreference` that decides is off. The button behind the unsubscribe link of a mail
+     writes that row (`NotificationUnsubscribesController`), the settings do, and so does the stop
+     after a bounce or a complaint (`EmailLog`). Until 2026-12-31 a ticket never asked for it: the
+     page said "no more mails", and the next one went out. A mail about a ticket that leaves at once
+     has a box in the settings, section `ticket_mails` (`TICKET_MAIL_EVENT_TYPES`, every event of
+     `IMMEDIATE_DELIVERY_EVENTS` but the mention); it writes the same row and is the way back from
+     the button. Guards: "the mail about a ticket" in
+     `spec/requests/notification_unsubscribes_spec.rb` (from the mail over the button to the next
+     event and back), "the mail beside the notification" in `fanout_service_ticket_simple_spec.rb`.
    * **Which email row is sent** says `Notification#should_send_immediately?`, asked by the fanout
      when it wrote the row: a score of 80 or more, or an event of `IMMEDIATE_DELIVERY_EVENTS` (a
      comment, an assignment, a changed status or priority of a ticket; a mention as well, which
@@ -480,6 +491,8 @@ Important:
      write asked a section that was no hash for its boxes (a 500). A slot that is no hash
      (the column is free JSON) reads as no setting and is written over by the next save;
      that holds for the slot of the conversations' mail as well (one reader, `#slot`).
+     A switch says whether the person is told at all, in every organisation, and turns the
+     notification and its mail off together; whether a mail comes along is the row of point 2.
    * The order in which a row of `NotificationPreference` decides is
      `NotificationPreference.deciding_row`: the item, its project, the organisation, the
      person's row for every organisation (a bounce writes one), else the default, which is on

@@ -25,6 +25,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   of a ticket still sends no mail, and a change of several tickets at once none per ticket. "On
   status change" in the notification settings turns off the notification and its mail together
   (#573).
+- The notification settings have a section "Ticket emails": one box each for a changed status, a
+  changed priority, a comment and an assignment. It turns off the mail alone, for one
+  organisation, and is the way back for somebody who unsubscribed from such a mail (#574).
 
 ### Fixed
 
@@ -35,6 +38,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 - A mail about a project says what happened: a new meeting, a moved ticket, a new member, a
   changed right. Before, every one of them spoke of an announcement. A meeting that was moved to
   another project is called that in the list of the notifications as well (#573).
+- Unsubscribing from a mail about a ticket stops these mails. The page behind the link said so,
+  and the next one came all the same. It counts for that kind of mail in that organisation; the
+  list of the notifications goes on. The stop after a mail bounced or was marked as spam now
+  covers the mails about tickets as well (#574).
 
 ### Upgrade notes
 
@@ -42,6 +49,9 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   about priorities. Discard them in the job queue of the admin area (`/admin/jobs`, failed jobs):
   a retry succeeds after the update and would send a mail about a change that is long past
   (#573).
+- Earlier answers count from now on: somebody who once unsubscribed from a mail about a ticket, or
+  whose address once bounced for good, gets no more of these mails. Each person can turn them on
+  again in the notification settings, under "Ticket emails" (#574).
 
 ## [2026.12.3] - 2026-12-31
 

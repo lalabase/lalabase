@@ -92,12 +92,13 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
   # The actor saves the billing twice in one transaction, the transition and then the other
   # fields. The history only knew the second save: nobody could see who had marked a billing.
   describe 'the history of the billing' do
-    # What a call leaves in the history, with the parameters the page reads.
+    # What a call leaves in the history, with what the page reads of it: the invoice number of a
+    # transition, the old and new values of any other change.
     def told(target, params)
       known = target.activities.pluck(:id)
       expect(call_actor(target, params)).to be_success
-      target.activities.where.not(id: known).map do |entry|
-        [entry.action, entry.actor, entry.parameters.slice('invoice_number', 'previous_invoice_number')]
+      target.activities.where.not(id: known).includes(:actor).map do |entry|
+        [entry.action, entry.actor, entry.parameters.slice('invoice_number', 'previous_invoice_number').merge(entry.attribute_changes)]
       end
     end
 
@@ -110,6 +111,23 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
       number = billed_group.invoice_number
 
       expect(told(billed_group, { billed: '0' })).to eq([['marked_as_unbilled', user, { 'previous_invoice_number' => number }]])
+    end
+
+    # The commit hands over the transition and the other fields together. The history named the
+    # transition alone then, and nobody could see the new name.
+    it 'also says that the billing was renamed in the step that marked it as billed' do
+      expect(told(group, { billed: '1', invoice_number: 'INV-82', name: 'Sprint Juni' }))
+        .to contain_exactly(['marked_as_billed', user, { 'invoice_number' => 'INV-82' }],
+                            ['updated', user, { 'name' => ['Sprint Mai', 'Sprint Juni'] }])
+    end
+
+    it 'also says that the billing was renamed in the step that marked it as not billed' do
+      number = billed_group.invoice_number
+      name = billed_group.name
+
+      expect(told(billed_group, { billed: '0', name: 'Sprint Juli' }))
+        .to contain_exactly(['marked_as_unbilled', user, { 'previous_invoice_number' => number }],
+                            ['updated', user, { 'name' => [name, 'Sprint Juli'] }])
     end
 
     it 'says nothing when nothing changed' do

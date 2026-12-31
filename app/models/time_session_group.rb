@@ -82,28 +82,17 @@ class TimeSessionGroup < ApplicationRecord
 
   private
 
-  # Override from Trackable concern
+  # The fields a transition writes. Its entry carries the invoice number itself.
+  TRANSITION_FIELDS = %w[billed billed_at invoice_number].freeze
+  private_constant :TRANSITION_FIELDS
+
+  # Override from Trackable concern: what one transaction changed, so a transition can come
+  # together with other fields (Actors::UpdateTimeSessionGroupBilling saves both).
   def track_specific_changes(changed_attrs)
-    # Track billing status changes specially
     if changed_attrs.key?('billed')
-      if billed?
-        create_activity(
-          action: 'marked_as_billed',
-          parameters: {
-            invoice_number: invoice_number,
-            billed_at: billed_at,
-            display_name: name
-          }
-        )
-      else
-        create_activity(
-          action: 'marked_as_unbilled',
-          parameters: {
-            display_name: name,
-            previous_invoice_number: changed_attrs['invoice_number']&.first
-          }
-        )
-      end
+      track_billing_transition(previous_invoice_number: changed_attrs['invoice_number']&.first)
+      other_changes = changed_attrs.except(*TRANSITION_FIELDS)
+      track_plain_update(other_changes) if other_changes.any?
     elsif billed? && (changed_attrs.key?('invoice_number') || changed_attrs.key?('name') || changed_attrs.key?('description'))
       # Track changes to billed groups separately
       create_activity(
@@ -115,13 +104,37 @@ class TimeSessionGroup < ApplicationRecord
         }
       )
     else
-      # Default update tracking
+      track_plain_update(changed_attrs)
+    end
+  end
+
+  def track_billing_transition(previous_invoice_number:)
+    if billed?
       create_activity(
-        action: 'updated',
-        attribute_changes: changed_attrs,
-        parameters: activity_parameters_for_update
+        action: 'marked_as_billed',
+        parameters: {
+          invoice_number: invoice_number,
+          billed_at: billed_at,
+          display_name: name
+        }
+      )
+    else
+      create_activity(
+        action: 'marked_as_unbilled',
+        parameters: {
+          display_name: name,
+          previous_invoice_number: previous_invoice_number
+        }
       )
     end
+  end
+
+  def track_plain_update(changed_attrs)
+    create_activity(
+      action: 'updated',
+      attribute_changes: changed_attrs,
+      parameters: activity_parameters_for_update
+    )
   end
 
   def activity_parameters_for_create

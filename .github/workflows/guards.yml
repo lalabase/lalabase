@@ -805,6 +805,7 @@ jobs:
           spec/requests/organisations/time_session_groups_index_filters_spec.rb
           spec/requests/organisations/time_session_groups_query_count_spec.rb
           spec/requests/organisations/time_session_groups_spec.rb
+          spec/services/actors/update_time_session_group_billing_spec.rb
           spec/requests/organisations/times_subnav_spec.rb
           spec/requests/organisations/time_sessions_overview_view_spec.rb
           spec/requests/organisations/time_sessions_project_redirect_spec.rb

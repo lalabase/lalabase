@@ -53,7 +53,7 @@ RSpec.describe EmbeddingReviewHelper do
       Embeddings::Lifecycle::Review::Way.new(stamp: nil, package_id: nil, reason:, recipient: nil)
     end
 
-    let(:closed) { 'Semantic search does not answer at the moment.' }
+    let(:closed) { 'The AI cannot look things up in your content at the moment.' }
 
     it 'adds the reason the state has not named yet' do
       expect(helper.embedding_review_closed(:search, way(:quota), named: [:access]))
@@ -67,7 +67,7 @@ RSpec.describe EmbeddingReviewHelper do
 
     it 'says the task the way is for' do
       expect(helper.embedding_review_closed(:indexing, way(:quota), named: []))
-        .to start_with('New content is currently not being prepared for semantic search.')
+        .to eq('New content is currently not being prepared. The monthly AI quota is used up.')
     end
   end
 

@@ -282,10 +282,12 @@ RSpec.describe Subscriptions::SeatSnapshotWriter do
 
     # The state at a future boundary does not exist yet; a row written early
     # would freeze "so far" under a date that promises the boundary.
+    # The clock is one minute before midnight in Berlin (CET).
     it 'refuses a future boundary' do
-      expect do
-        described_class.call(period_start: Date.current.next_month.beginning_of_month)
-      end.to raise_error(ArgumentError, /future boundary/)
+      travel_to(Time.utc(2026, 12, 31, 22, 59)) do
+        expect { described_class.call(period_start: Date.new(2027, 1, 1)) }
+          .to raise_error(ArgumentError, /future boundary/)
+      end
     end
   end
 

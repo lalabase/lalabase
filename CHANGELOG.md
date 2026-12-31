@@ -18,6 +18,30 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ## [Unreleased]
 
+### Changed
+
+- Somebody who follows a ticket gets a mail when its status changes, as for a comment, an
+  assignment and a priority. It says who changed the status, from what to what. Any other edit
+  of a ticket still sends no mail, and a change of several tickets at once none per ticket. "On
+  status change" in the notification settings turns off the notification and its mail together
+  (#573).
+
+### Fixed
+
+- The mail about a changed priority arrives. Every delivery of it failed, and the e-mail log of
+  the admin area said so; the notification in the app was right. The mail says who changed the
+  priority, from what to what, in the words of the project's field, and no longer calls the
+  ticket blocked (#573).
+- A mail about a project says what happened: a new meeting, a moved ticket, a new member, a
+  changed right. Before, every one of them spoke of an announcement. A meeting that was moved to
+  another project is called that in the list of the notifications as well (#573).
+
+### Upgrade notes
+
+- Failed jobs of the class `EmailDeliveryJob` whose error names `action_url` belong to the mails
+  about priorities. Discard them: a retry succeeds after the update and would send a mail about
+  a change that is long past.
+
 ## [2026.12.3] - 2026-12-31
 
 <!-- drafted from 892765c2f3053b6b0bee4ac0e9c408dcfececb06 -->

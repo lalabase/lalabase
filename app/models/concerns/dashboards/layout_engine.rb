@@ -338,6 +338,15 @@ module Dashboards
         result
       end
 
+      # The stored entry as a widget hash (a legacy string normalized), or nil where this surface has no
+      # such widget: a blank or malformed entry, or a widget that left the catalogue after the layout
+      # was stored. The page (component_for_widget) and the editor (dashboard_edit_widgets) both ask
+      # here, so they leave out the same entries.
+      def known_widget(stored, registry: WIDGET_REGISTRY)
+        widget = stored.is_a?(String) ? normalize_widget(stored, registry: registry) : stored
+        widget if registry.key?(base_widget_key(widget))
+      end
+
       # Creates a component instance for a widget key or widget hash. `registry` selects the surface's
       # widget catalogue; `base_params` is the surface's constructor context, forwarded verbatim to
       # the component — { project:, user: } for the project dashboard, { organisation:, user:,
@@ -345,14 +354,10 @@ module Dashboards
       # (component_for_widget(widget, project:, user:)) unchanged while letting the overview pass its
       # own context. Returns nil if the widget is unknown or its component class is missing.
       def component_for_widget(widget_data, registry: WIDGET_REGISTRY, **base_params)
-        widget_data = normalize_widget(widget_data, registry: registry) if widget_data.is_a?(String)
-        return nil unless widget_data.is_a?(Hash)
+        widget_data = known_widget(widget_data, registry: registry)
+        return nil unless widget_data
 
-        key = widget_data['key']
-        return nil if key.blank?
-
-        registry_entry = registry[key]
-        return nil unless registry_entry
+        registry_entry = registry[widget_data['key']]
 
         # D3: only a MISSING component class is swallowed (config drift -> skip widget). The .new
         # is OUTSIDE the rescue, so a bug inside a component's initializer (which can itself raise

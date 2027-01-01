@@ -30,7 +30,6 @@
 module Overview
   class Today
     TICKET_GROUP_KEYS = %w[overdue due_today due_this_week high_priority].freeze
-    GROUP_KEYS = (TICKET_GROUP_KEYS + %w[meetings todos other_open]).freeze
     # Without the days a suggestion nobody wants would stand here for ever.
     MEETING_DAYS = 14
     # The organisation's other open tickets fill a quiet list, never a busy one.
@@ -47,7 +46,7 @@ module Overview
       @user = user
     end
 
-    # The groups that hold a row, in GROUP_KEYS order, each cut to `limit` rows.
+    # The groups that hold a row, in the order of the list above, each cut to `limit` rows.
     def groups(limit:)
       @groups ||= {}
       @groups[limit] ||= begin

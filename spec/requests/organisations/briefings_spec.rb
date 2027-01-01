@@ -280,7 +280,8 @@ RSpec.describe 'Organisations::Briefings', type: :request do
 
       page = Nokogiri::HTML(response.body).at_css('turbo-frame#overview')
       expect(page.css('h2').map { |node| node.text.strip }).to eq([I18n.t('overview.widgets.my_open_tickets')])
-      expect(page.css('[class*="lg:flex-["]').map { |slot| slot['class'][/lg:flex-\[\d/] }).to eq(['lg:flex-[6'])
+      expect(page.css('[class*="lg:flex-["]').flat_map { |slot| slot['class'].split.grep(/\Alg:flex-\[/) })
+        .to eq([DashboardHelper::DASHBOARD_UNIT_FLEX.fetch(Dashboards::LayoutEngine::ROW_UNITS)])
     end
 
     # Regression: the per-project portfolio table sums billing hours over ALL time (no occurred_on

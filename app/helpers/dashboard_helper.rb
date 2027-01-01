@@ -88,15 +88,11 @@ module DashboardHelper
 
   # The widget hashes of a row for the editor: each widget normalized to a hash (legacy string
   # entries included), in order. The editor renders one slot per entry plus a trailing "+".
-  # A widget the surface has no entry for is left out, as the page leaves it out
-  # (component_for_widget): a layout stored before a widget was removed still names it, and the next
-  # save stores the row without it. `registry` selects the surface catalogue; it defaults to the
+  # A widget the surface does not know is left out, as on the page (LayoutEngine.known_widget), and the
+  # next save stores the row without it. `registry` selects the surface catalogue; it defaults to the
   # project dashboard so existing call sites stay untouched.
   def dashboard_edit_widgets(widgets, registry: Dashboards::LayoutEngine::WIDGET_REGISTRY)
-    Array(widgets).filter_map do |raw|
-      widget = raw.is_a?(String) ? Dashboards::LayoutEngine.normalize_widget(raw, registry: registry) : raw
-      widget if registry.key?(Dashboards::LayoutEngine.base_widget_key(widget))
-    end
+    Array(widgets).filter_map { |stored| Dashboards::LayoutEngine.known_widget(stored, registry: registry) }
   end
 
   # The form field-name prefix for one widget slot — the load-bearing serialization shape the

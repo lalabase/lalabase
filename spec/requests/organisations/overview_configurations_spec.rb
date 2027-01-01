@@ -43,6 +43,12 @@ RSpec.describe 'Organisations::OverviewConfigurations', type: :request do
     ActsAsTenant.without_tenant { OverviewConfiguration.count }
   end
 
+  def saved_layout(viewer, layout)
+    ActsAsTenant.with_tenant(organisation) do
+      create(:overview_configuration, user: viewer, organisation: organisation, layout: layout)
+    end
+  end
+
   describe 'PATCH #update' do
     context 'as a member (personal scope)' do
       before { sign_in member }
@@ -336,11 +342,8 @@ RSpec.describe 'Organisations::OverviewConfigurations', type: :request do
   describe 'GET #edit with a stored layout that names a widget that is gone' do
     before do
       sign_in member
-      ActsAsTenant.with_tenant(organisation) do
-        create(:overview_configuration, user: member, organisation: organisation,
-                                        layout: [{ 'widgets' => [{ 'key' => 'org_activity_feed', 'units' => 4 },
-                                                                 { 'key' => 'my_mentions', 'limit' => 10 }] }])
-      end
+      saved_layout(member, [{ 'widgets' => [{ 'key' => 'org_activity_feed', 'units' => 4 },
+                                            { 'key' => 'my_mentions', 'limit' => 10 }] }])
     end
 
     it 'draws no card for it, and its neighbour takes the whole row' do
@@ -361,12 +364,6 @@ RSpec.describe 'Organisations::OverviewConfigurations', type: :request do
     def live_projects_table_slot(body)
       rows = Nokogiri::HTML(body).at_css('[data-dashboard-inline-edit-target="rows"]')
       rows&.css('[data-widget-key="projects_table"]')&.first
-    end
-
-    def saved_layout(viewer, layout)
-      ActsAsTenant.with_tenant(organisation) do
-        create(:overview_configuration, user: viewer, organisation: organisation, layout: layout)
-      end
     end
 
     context 'as a member (mode-only, no project access needed)' do

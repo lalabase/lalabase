@@ -283,6 +283,11 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
   describe 'the sentence above the rows' do
     def sentence
       today_widget
+      sentence_beside_widget
+    end
+
+    # On the page today_widget fetched last.
+    def sentence_beside_widget
       Nokogiri::HTML(response.body).at_css('p[data-overview-sentence]').text.squish
     end
 
@@ -292,8 +297,8 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       ticket('Heute faellig', due_date: Date.current)
       ticket('Im geschlossenen Projekt', due_date: Date.current - 1, in_project: closed_project)
 
-      expect(sentence).to include(I18n.t('overview.sentence.overdue', count: 2))
       expect(today_widget.text.squish).to include("#{label('overdue')} (2)")
+      expect(sentence_beside_widget).to include(I18n.t('overview.sentence.overdue', count: 2))
     end
 
     it 'reads them from the same Overview::Today as the widget, once per request' do
@@ -318,29 +323,21 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       expect(Overview::Today).to have_received(:new).once
     end
 
-    it 'says that nothing presses, with the number of my open tickets' do
-      ticket('Irgendwann')
+    # A ticket of mine without a due date and of no high priority is in no group. Until 2027-01-01 the
+    # widget then said "no open tickets", below the sentence that counts that very ticket.
+    { 'de' => ['Nichts drängt. 1 offenes Ticket bei dir.',
+               'Heute Nichts steht an. Kein Ticket ist fällig und kein To-do offen.'],
+      'en' => ['Nothing is pressing. 1 open ticket assigned to you.',
+               'Today Nothing is waiting. No ticket is due and no to-do is open.'] }.each do |language, (calm, empty)|
+      it "says that nothing presses, and the widget does not deny the ticket it counts (#{language})" do
+        reader.update!(language_preference: language)
+        ticket('Irgendwann')
 
-      expect(sentence).to end_with("#{I18n.t('overview.sentence.calm')} #{I18n.t('overview.sentence.open_tickets', count: 1)}")
-    end
-  end
+        widget = I18n.with_locale(language) { today_widget }
 
-  it 'says once that nothing is waiting' do
-    expect(today_widget.text.squish).to eq("#{I18n.t('overview.widgets.today')} #{I18n.t('overview.today.empty')}")
-  end
-
-  # A ticket of mine without a due date and of no high priority is in no group. Until 2027-01-01 the
-  # widget then said "no open tickets", below the sentence that counts that very ticket.
-  { 'de' => ['1 offenes Ticket bei dir.', 'Nichts steht an. Kein Ticket ist fällig und kein To-do offen.'],
-    'en' => ['1 open ticket assigned to you.', 'Nothing is waiting. No ticket is due and no to-do is open.'] }.each do |language, lines|
-    it "does not deny my open ticket that no group holds (#{language})" do
-      reader.update!(language_preference: language)
-      ticket('Irgendwann')
-
-      sign_in reader
-      get organisation_root_path(organisation)
-
-      expect(Nokogiri::HTML(response.body).at_css('turbo-frame#overview').text.squish).to include(*lines)
+        expect(widget.text.squish).to eq(empty)
+        expect(sentence_beside_widget).to end_with(calm)
+      end
     end
   end
 end

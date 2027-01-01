@@ -28,6 +28,10 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Fixed
 
+- The mail about a changed priority arrives. Every delivery of it failed, and the e-mail log of
+  the admin area said so; the notification in the app was right. The mail says who changed the
+  priority, from what to what, in the words of the project's field, and no longer calls the
+  ticket blocked (#573).
 - A ticket that is saved with a file is told and mailed once. The history took the stored file for
   a second edit: a new ticket with a file and an assignee sent three mails, a changed status with
   a file two (#575).
@@ -39,10 +43,6 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   that back. Neither was ever written (#575).
 - The text part of the mail about an assignment names who was assigned. It said "you" to everybody
   who follows the ticket (#575).
-- The mail about a changed priority arrives. Every delivery of it failed, and the e-mail log of
-  the admin area said so; the notification in the app was right. The mail says who changed the
-  priority, from what to what, in the words of the project's field, and no longer calls the
-  ticket blocked (#573).
 - A mail about a project says what happened: a new meeting, a moved ticket, a new member, a
   changed right. Before, every one of them spoke of an announcement. A meeting that was moved to
   another project is called that in the list of the notifications as well (#573).

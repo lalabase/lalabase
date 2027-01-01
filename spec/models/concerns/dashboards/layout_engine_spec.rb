@@ -522,6 +522,43 @@ RSpec.describe Dashboards::LayoutEngine do
     end
   end
 
+  # A layout stored before its widgets left the catalogue draws nothing. Taken for a preference it
+  # would hide the default behind a page that stays empty.
+  describe '.resolve_layout_with_source with a stored layout of which no widget is left' do
+    let(:gone) { [{ 'widgets' => [{ 'key' => 'long_gone', 'units' => 4 }] }, { 'widgets' => ['long_gone:param'] }] }
+    let(:default_layout) { [{ 'widgets' => ['stats_cards'] }] }
+
+    def stored(layout, user: nil)
+      create(:dashboard_configuration, user: user, project: project, organisation: organisation, layout: layout)
+    end
+
+    def resolved
+      described_class.resolve_layout_with_source(user, project).to_a
+    end
+
+    it 'goes on to the project default, no longer as the own layout' do
+      stored(gone, user: user)
+      stored(default_layout)
+
+      expect(resolved).to eq([default_layout, false])
+    end
+
+    it 'goes on to the system default when nothing is left of the project default either' do
+      stored(gone, user: user)
+      stored(gone)
+
+      expect(resolved).to eq([described_class::SYSTEM_DEFAULT_LAYOUT, false])
+    end
+
+    it 'keeps the own layout, as it was stored, while one of its widgets is left' do
+      own = gone + [{ 'widgets' => ['long_gone', { 'key' => 'recent_notes' }] }]
+      stored(own, user: user)
+      stored(default_layout)
+
+      expect(resolved).to eq([own, true])
+    end
+  end
+
   # D3: a missing component class is swallowed (config drift -> skip), but a bug *inside* a
   # component initializer must crash loudly instead of silently dropping the widget.
   describe '.component_for_widget error policy' do

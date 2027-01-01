@@ -284,6 +284,23 @@ RSpec.describe 'Organisations::Briefings', type: :request do
         .to eq([DashboardHelper::DASHBOARD_UNIT_FLEX.fetch(Dashboards::LayoutEngine::ROW_UNITS)])
     end
 
+    # With nothing else in it the layout draws no widget at all, and a page that says "nothing here for
+    # you" for good would hide the overview everybody else has.
+    it 'draws the layout of the organisation for somebody whose stored layout holds only that widget' do
+      ActsAsTenant.with_tenant(organisation) do
+        create(:overview_configuration, user: admin, organisation: organisation,
+                                        layout: [{ 'widgets' => [{ 'key' => 'my_mentions', 'units' => 6 }] }])
+        create(:overview_configuration, user: nil, organisation: organisation,
+                                        layout: [{ 'widgets' => ['my_open_tickets'] }])
+      end
+
+      sign_in admin
+      get organisation_root_path(organisation)
+
+      headings = Nokogiri::HTML(response.body).css('turbo-frame#overview h2').map { |node| node.text.strip }
+      expect(headings).to eq([I18n.t('overview.widgets.my_open_tickets')])
+    end
+
     # Regression: the per-project portfolio table sums billing hours over ALL time (no occurred_on
     # filter — see DailyBriefing#projects_overview). The drill-down links into "Zeiten" must
     # therefore carry date_range=all, otherwise the controller defaults to 'this_month' and the

@@ -112,17 +112,26 @@ module Dashboards
       # the viewer's OWN config (owned: true) -> the surface DEFAULT (user_id NULL, owned: false) ->
       # the system default (owned: false). Each level is checked independently so an empty STORED
       # layout correctly falls through to the next (a saved [] means "no preference", not "blank
-      # dashboard"). `scope` is the surface key the config is found by ({ project: } or
-      # { organisation: }); it is merged with the viewer (or nil) to locate the personal/default rows.
+      # dashboard"). The same holds for a stored layout of which no widget is left in the catalogue: it
+      # would draw an empty page for good, in the place of the default. `scope` is the surface key the
+      # config is found by ({ project: } or { organisation: }); it is merged with the viewer (or nil) to
+      # locate the personal/default rows.
       # Kept generic so the org overview reuses the EXACT cascade instead of re-implementing it.
       def resolve_cascade(config_class:, scope:, user:, system_default:)
         own = config_class.find_by(scope.merge(user: user))
-        return LayoutResolution.new(own.layout, true) if own&.layout.present?
+        return LayoutResolution.new(own.layout, true) if known_widget_left?(own)
 
         default = config_class.find_by(scope.merge(user: nil))
-        return LayoutResolution.new(default.layout, false) if default&.layout.present?
+        return LayoutResolution.new(default.layout, false) if known_widget_left?(default)
 
         LayoutResolution.new(system_default, false)
+      end
+
+      # Whether a stored config (or nil) names at least one widget its surface still has.
+      def known_widget_left?(config)
+        Array(config&.layout).any? do |row|
+          Array(row['widgets']).any? { |stored| known_widget(stored, registry: config.class.widget_registry) }
+        end
       end
 
       # Project-surface binding (unchanged signature): the widgets a viewer may add to a PROJECT

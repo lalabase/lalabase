@@ -355,6 +355,20 @@ RSpec.describe 'Organisations::OverviewConfigurations', type: :request do
     end
   end
 
+  # The page draws the default then (LayoutEngine.resolve_cascade); an editor with one empty row would
+  # replace all of it with whatever is added first.
+  it 'opens the editor with the default when the stored layout held nothing but a widget that is gone' do
+    sign_in member
+    saved_layout(member, [{ 'widgets' => [{ 'key' => 'my_mentions', 'units' => 6 }] }])
+
+    get edit_organisation_overview_configuration_path(organisation)
+
+    slots = Nokogiri::HTML(response.body).css('[data-dashboard-inline-edit-target="rows"] [data-slot]')
+    default_keys = Overview::WidgetRegistry::SYSTEM_DEFAULT_LAYOUT.flat_map { |row| row['widgets'] }
+                                                                  .map { |widget| Dashboards::LayoutEngine.base_widget_key(widget) }
+    expect(slots.map { |slot| slot['data-widget-key'] }).to eq(default_keys)
+  end
+
   # Persisted projects_table settings must round-trip into the editor markup: the saved mode
   # pre-checks its radio, the picker is shown only for "selected", and the saved project_ids are
   # pre-checked. Scoped to the LIVE slot (inside the rows container) so the hidden <template> clones

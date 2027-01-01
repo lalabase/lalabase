@@ -140,5 +140,25 @@ RSpec.describe OverviewConfiguration, type: :model do
       existing = create(:overview_configuration, user: user, organisation: organisation, layout: [])
       expect(OverviewConfiguration.for_user_organisation(user, organisation)).to eq(existing)
     end
+
+    # The page takes such a layout for no preference (LayoutEngine.resolve_cascade). With its empty row
+    # in the editor, one widget added and saved would replace the whole page the person saw.
+    it 'starts from the system default when no widget is left of the stored layout, and stores nothing' do
+      gone = [{ 'widgets' => [{ 'key' => 'my_mentions', 'units' => 6 }] }]
+      existing = create(:overview_configuration, user: user, organisation: organisation, layout: gone)
+
+      config = OverviewConfiguration.for_user_organisation(user, organisation)
+
+      expect(config).to eq(existing)
+      expect(config.layout).to eq(Overview::WidgetRegistry::SYSTEM_DEFAULT_LAYOUT)
+      expect(existing.reload.layout).to eq(gone)
+    end
+
+    it 'keeps the stored layout while one of its widgets is left' do
+      stored = [{ 'widgets' => ['my_mentions', { 'key' => 'my_open_tickets' }] }]
+      create(:overview_configuration, user: user, organisation: organisation, layout: stored)
+
+      expect(OverviewConfiguration.for_user_organisation(user, organisation).layout).to eq(stored)
+    end
   end
 end

@@ -465,6 +465,22 @@ RSpec.describe 'Organisations::DashboardConfigurations', type: :request do
         expect(slot.at_css("input[name='rows[0][widgets][1][key]'][value='recent_notes']")).to be_present
       end
 
+      # The twin of the overview's example (overview_configurations_spec.rb): both surfaces share the
+      # editor, each with a factory of its own that decides what it opens with.
+      it 'opens with the default when no widget is left of the stored layout' do
+        ActsAsTenant.with_tenant(organisation) do
+          create(:dashboard_configuration, user: member, project: project_a, organisation: organisation,
+                                           layout: [{ 'widgets' => [{ 'key' => 'long_gone', 'units' => 4 }] }])
+        end
+
+        get edit_organisation_project_dashboard_configuration_path(organisation, project_a)
+
+        slots = Nokogiri::HTML(response.body).css('[data-dashboard-inline-edit-target="rows"] [data-slot]')
+        default_keys = Dashboards::LayoutEngine::SYSTEM_DEFAULT_LAYOUT.flat_map { |row| row['widgets'] }
+                                                                      .map { |widget| Dashboards::LayoutEngine.base_widget_key(widget) }
+        expect(slots.map { |slot| slot['data-widget-key'] }).to eq(default_keys)
+      end
+
       it 'renders an add-widget affordance' do
         ActsAsTenant.with_tenant(organisation) do
           DashboardConfiguration.create!(

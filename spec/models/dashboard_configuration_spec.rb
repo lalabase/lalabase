@@ -352,14 +352,15 @@ RSpec.describe DashboardConfiguration, type: :model do
       expect(result.project).to eq(project)
     end
 
-    it 'starts from the system default when no widget is left of the stored layout' do
-      existing = create(:dashboard_configuration, user: user, project: project, organisation: organisation,
-                                                  layout: [{ 'widgets' => ['long_gone'] }])
+    it 'starts from the system default when no widget is left of the stored layout, and stores nothing' do
+      gone = [{ 'widgets' => ['long_gone'] }]
+      existing = create(:dashboard_configuration, user: user, project: project, organisation: organisation, layout: gone)
 
       result = DashboardConfiguration.for_user_project(user, project)
 
       expect(result).to eq(existing)
       expect(result.layout).to eq(Dashboards::LayoutEngine::SYSTEM_DEFAULT_LAYOUT)
+      expect(existing.reload.layout).to eq(gone)
     end
 
     it 'keeps the stored layout while one of its widgets is left' do

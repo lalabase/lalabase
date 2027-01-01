@@ -114,15 +114,19 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
   end
 
   # What is unread has its places: "Mitteilungen" and "Nachrichten", each with its count.
-  it 'holds no unread row, neither a notification nor a message' do
+  # A mention is a row no code writes; one that stands in the table all the same has no group here.
+  it 'holds no unread row, neither a notification nor a message nor a mention' do
     Prosopite.pause do
+      create(:notification, recipient: reader, actor: colleague, organisation: organisation, project: project,
+                            notifiable: project, channel: 'in_app', event_type: 'mention', state: 'queued')
       create(:notification, recipient: reader, actor: colleague, organisation: organisation, project: project,
                             notifiable: project, channel: 'in_app', event_type: 'project_announcement', state: 'queued')
       unread_conversation_rows(organisation: organisation, recipient: reader, author: colleague)
     end
-    expect(reader.unread_notifications_count(organisation)).to eq(2)
+    expect(reader.unread_notifications_count(organisation)).to eq(3)
 
     expect(today_widget.text.squish).to eq("#{I18n.t('overview.widgets.today')} #{I18n.t('overview.today.empty')}")
+    expect(Nokogiri::HTML(response.body).at_css('turbo-frame#overview').text).not_to include(I18n.t('notifications.titles.mention'))
   end
 
   describe 'meetings with open ticket suggestions' do
@@ -271,13 +275,29 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
     ticket('Von jemand anderem', assignee: colleague)
     ticket('Im geschlossenen Projekt', assignee: colleague, in_project: closed_project)
 
-    expect(group_names(today_widget)).to eq([label('other_open')])
-    expect(today_widget.text).to include('Von jemand anderem')
-    expect(today_widget.text).not_to include('Im geschlossenen Projekt')
+    widget = today_widget
+    expect(group_names(widget)).to eq([label('other_open')])
+    expect(widget.text).to include('Von jemand anderem')
+    expect(widget.text).not_to include('Im geschlossenen Projekt')
 
-    5.times { |i| ticket("Mein Termin #{i}", due_date: Date.current - 1) }
+    (Overview::Today::OTHER_OPEN_BELOW - 1).times { |i| ticket("Mein Termin #{i}", due_date: Date.current - 1) }
+    expect(group_names(today_widget)).to eq([label('overdue'), label('other_open')])
 
+    ticket('Mein letzter Termin', due_date: Date.current - 1)
     expect(group_names(today_widget)).to eq([label('overdue')])
+  end
+
+  it 'draws the groups that are no tickets of mine behind them: meetings, to-dos, then what others have' do
+    Prosopite.pause do
+      ProjectPermission.find_by!(user: reader, project: project).update!(meetings_access: 'read_write')
+      meeting = create(:meeting, organisation: organisation, project: project, creator: reader, occurred_at: 1.day.ago)
+      create(:meeting_ticket_suggestion, meeting: meeting, status: :open)
+      create(:personal_task, organisation: organisation, user: reader, title: 'Angebot schreiben')
+    end
+    ticket('Von jemand anderem', assignee: colleague)
+    ticket('Heute faellig', due_date: Date.current)
+
+    expect(group_names(today_widget)).to eq(%w[due_today meetings todos other_open].map { |key| label(key) })
   end
 
   describe 'the sentence above the rows' do

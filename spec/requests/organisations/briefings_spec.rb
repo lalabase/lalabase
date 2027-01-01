@@ -58,17 +58,15 @@ RSpec.describe 'Organisations::Briefings', type: :request do
     end
 
     # The portfolio widgets (Lane C) render in the default layout. This pins the route-bearing list
-    # renders end-to-end (the ticket path + the address of an unread row in "today"), which the
-    # component specs deliberately skip (render_inline has no working routes).
-    it 'renders the portfolio widgets incl. the route-bearing ticket + mention rows for an admin' do
+    # renders end-to-end (the ticket path), which the component specs deliberately skip
+    # (render_inline has no working routes).
+    it 'renders the portfolio widgets incl. the route-bearing ticket rows for an admin' do
       ActsAsTenant.with_tenant(organisation) do
         ticket = create(:ticket, project: project, title: 'Mein offenes Ticket')
         ticket.assignees << admin
         # Priority/status come from the per-project custom attributes; set raw values (no definition
         # needed for display) via update_columns to bypass attribute validation in this render test.
         ticket.update_columns(custom_attributes: ticket.custom_attributes.merge('status' => 'In Arbeit', 'priority' => 'Hoch'))
-        create(:notification, recipient: admin, actor: member, organisation: organisation,
-                              notifiable: ticket, channel: 'in_app', event_type: 'mention')
       end
 
       sign_in admin
@@ -81,7 +79,6 @@ RSpec.describe 'Organisations::Briefings', type: :request do
       expect(response.body).to include('Mein offenes Ticket')                           # today: high priority row (ticket route resolves)
       expect(response.body).to include('In Arbeit')                                     # ticket sub-line: status value
       expect(response.body).to include('Hoch')                                          # ticket sub-line: priority value
-      expect(response.body).to include(member.display_name)                             # today: unread mention row (its address resolves)
     end
 
     it 'gates the time-tracking billing widget for a member without time access, and the rest of the page stays' do
@@ -202,8 +199,7 @@ RSpec.describe 'Organisations::Briefings', type: :request do
 
         headings = Nokogiri::HTML(response.body).css('turbo-frame#overview h2').map { |node| node.text.strip }
         expect(headings).to include(I18n.t('overview.widgets.today'))
-        # "Today" holds the unread mentions; a widget of its own for them stood empty on most days.
-        expect(headings).not_to include(I18n.t('overview.widgets.my_mentions'), I18n.t('overview.widgets.my_open_tickets'))
+        expect(headings).not_to include(I18n.t('overview.widgets.my_open_tickets'))
         expect(headings).not_to include(I18n.t('overview.widgets.recent_notifications'))
         # "Time and billing" holds my week and the hours not billed yet; the week figure, the chart and
         # the billing stages stood beside it until 2026-12-08.
@@ -269,6 +265,22 @@ RSpec.describe 'Organisations::Briefings', type: :request do
         expect(text).to include('Seit gestern faellig')
         expect(text).not_to include(I18n.t('overview.my_open_tickets.group_overdue'))
       end
+    end
+
+    # Until 2027-01-01 the overview had a widget "Mentions". Nothing in Lalabase mentions a person, so
+    # it was empty for everybody; who stored a layout with it gets the rest of the row.
+    it 'draws a stored layout that names the widget that is gone without it, across the whole row' do
+      ActsAsTenant.with_tenant(organisation) do
+        create(:overview_configuration, user: admin, organisation: organisation,
+                                        layout: [{ 'widgets' => [{ 'key' => 'my_open_tickets', 'units' => 4 }, 'my_mentions'] }])
+      end
+
+      sign_in admin
+      get organisation_root_path(organisation)
+
+      page = Nokogiri::HTML(response.body).at_css('turbo-frame#overview')
+      expect(page.css('h2').map { |node| node.text.strip }).to eq([I18n.t('overview.widgets.my_open_tickets')])
+      expect(page.css('[class*="lg:flex-["]').map { |slot| slot['class'][/lg:flex-\[\d/] }).to eq(['lg:flex-[6'])
     end
 
     # Regression: the per-project portfolio table sums billing hours over ALL time (no occurred_on

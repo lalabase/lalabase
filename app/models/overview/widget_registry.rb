@@ -7,7 +7,7 @@ module Overview
   # to the one shared engine via the registry parameter (no duplicated logic).
   #
   # 5 converted briefing sections (org_activity_feed / projects_table / my_week_* / unread_summary)
-  # plus the 4 portfolio widgets (org_stats_cards / my_open_tickets / my_mentions / billing_overview)
+  # plus the 3 portfolio widgets (org_stats_cards / my_open_tickets / billing_overview)
   # backed by Overview::PortfolioStats.
   #
   # NOTE on permissions: overview widgets aggregate across ALL the viewer's projects, so
@@ -17,8 +17,8 @@ module Overview
   # are declarative intent; the render path maps them through the org primitive.
   module WidgetRegistry
     WIDGETS = {
-      # What needs the viewer today, in groups (Overview::Today). Always renders: its unread group
-      # needs no area, and its ticket groups are empty without the ticket area.
+      # What needs the viewer today, in groups (Overview::Today). Always renders: its to-dos need no
+      # area, and its ticket groups are empty without the ticket area.
       'today' => {
         label_key: 'overview.widgets.today',
         component: 'Overview::TodayComponent',
@@ -156,14 +156,6 @@ module Overview
           parsed
         }
       },
-      'my_mentions' => {
-        label_key: 'overview.widgets.my_mentions',
-        component: 'Overview::MyMentionsComponent',
-        units: 2,
-        permission: nil,
-        extra_params: ->(data) { { limit: data['limit'] } },
-        parse: ->(w) { (limit = Dashboards::LayoutEngine.sanitized_item_limit(w[:limit])) ? { 'limit' => limit } : {} }
-      },
       'billing_overview' => {
         label_key: 'overview.widgets.billing_overview',
         component: 'Overview::BillingOverviewComponent',
@@ -192,9 +184,9 @@ module Overview
     # Default overview layout, the page of nearly everybody: the editor is rarely opened. Ordered by
     # urgency: act, then watch, then know.
     #
-    # * "Today" (slice 2 of the overview plan) holds what "my open tickets" with its due buckets and
-    #   "mentions" held until 2026-12-07, in one list: a widget of its own for mentions stood empty on
-    #   most days. Both stay in the picker, and a stored layout that names them keeps them.
+    # * "Today" (slice 2 of the overview plan) holds what "my open tickets" with its due buckets held
+    #   until 2026-12-07, in one list. That widget stays in the picker, and a stored layout that names
+    #   it keeps it.
     # * "Time and billing" (slice 6) holds my week and the hours not billed yet, which "my week",
     #   the chart and the billing stages held until 2026-12-08. A person without the time area gets
     #   "today" across the row.

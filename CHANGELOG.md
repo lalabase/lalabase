@@ -20,6 +20,11 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
 
 ### Changed
 
+- The overview no longer keeps places for mentions. Nothing in Lalabase mentions a person, so the
+  widget "Mentions", the group "Unread for you" in "Today" and the words "unread for you" in the
+  sentence at the top stayed empty. A saved overview that holds the widget shows without it, and
+  its neighbours take the room. When nothing is due, "Today" says just that: it said "no open
+  tickets", also to somebody with an open ticket that has no due date (#576).
 - Somebody who follows a ticket gets a mail when its status changes, as for a comment, an
   assignment and a priority. It says who changed the status, from what to what. Any other edit
   of a ticket still sends no mail, and a change of several tickets at once none per ticket. "On

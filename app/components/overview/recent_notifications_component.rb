@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# Overview widget: the viewer's latest in-app notifications (newest first, all event types — not just
-# mentions), each linking to its source. Replaces the old fixed unread hint that used to sit in the
-# overview header. Recipient-scoped, so it always renders; the accessible_for scope still drops a
-# notification whose source the viewer can no longer see. Unread rows are marked. Configurable limit.
+# Overview widget: the viewer's latest in-app notifications (newest first, all event types), each
+# linking to its source. Replaces the old fixed unread hint that used to sit in the overview header.
+# Recipient-scoped, so it always renders; the accessible_for scope still drops a notification whose
+# source the viewer can no longer see. Unread rows are marked. Configurable limit.
 class Overview::RecentNotificationsComponent < ViewComponent::Base
   def initialize(organisation:, user:, briefing:, limit: nil)
     @organisation = organisation

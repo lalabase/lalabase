@@ -732,7 +732,6 @@ en:
       unread_summary_label: unread
       org_stats_cards: Key figures
       my_open_tickets: My open tickets
-      my_mentions: Mentions
       billing_overview: Billing
       recent_notifications: Notifications
       time_and_billing: Time and billing
@@ -791,9 +790,6 @@ en:
       overdue:
         one: 1 ticket overdue
         other: "%{count} tickets overdue"
-      unread:
-        one: 1 unread for you
-        other: "%{count} unread for you"
       hours: "%{hours} h this week"
       calm: Nothing is pressing.
       open_tickets:
@@ -801,20 +797,17 @@ en:
         one: 1 open ticket assigned to you.
         other: "%{count} open tickets assigned to you."
     today:
-      empty: Nothing is waiting. No open tickets and nothing unread for you.
+      empty: Nothing is waiting. No ticket is due and no to-do is open.
       group_overdue: Overdue
       group_due_today: Due today
       group_due_this_week: Due this week
       group_high_priority: High priority
-      group_unread: Unread for you
       group_meetings: From meetings
       group_todos: My to-dos
       open_suggestions:
         one: 1 open ticket suggestion
         other: "%{count} open ticket suggestions"
       group_other_open: Other open tickets
-    mentions:
-      empty: No new mentions
     notifications:
       empty: No notifications
       time_ago: "%{time} ago"

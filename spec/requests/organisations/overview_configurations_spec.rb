@@ -331,6 +331,27 @@ RSpec.describe 'Organisations::OverviewConfigurations', type: :request do
     end
   end
 
+  # "Mentions" was a widget until 2027-01-01. A layout stored before names it still: the editor leaves
+  # it out like the page does, so the next save stores the layout without it.
+  describe 'GET #edit with a stored layout that names a widget that is gone' do
+    before do
+      sign_in member
+      ActsAsTenant.with_tenant(organisation) do
+        create(:overview_configuration, user: member, organisation: organisation,
+                                        layout: [{ 'widgets' => [{ 'key' => 'org_activity_feed', 'units' => 4 },
+                                                                 { 'key' => 'my_mentions', 'limit' => 10 }] }])
+      end
+    end
+
+    it 'draws no card for it, and its neighbour takes the whole row' do
+      get edit_organisation_overview_configuration_path(organisation)
+
+      slots = Nokogiri::HTML(response.body).css('[data-dashboard-inline-edit-target="rows"] [data-slot]')
+      expect(slots.map { |slot| slot['data-widget-key'] }).to eq(%w[org_activity_feed])
+      expect(slots.first['data-units']).to eq(Dashboards::LayoutEngine::ROW_UNITS.to_s)
+    end
+  end
+
   # Persisted projects_table settings must round-trip into the editor markup: the saved mode
   # pre-checks its radio, the picker is shown only for "selected", and the saved project_ids are
   # pre-checked. Scoped to the LIVE slot (inside the rows container) so the hidden <template> clones

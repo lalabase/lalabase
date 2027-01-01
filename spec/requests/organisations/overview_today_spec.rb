@@ -4,7 +4,7 @@ require 'rails_helper'
 
 # The overview widget "Heute" (Overview::Today, Overview::TodayComponent), on the page: which
 # groups it draws and in which order, and what it never shows. A ticket of a project the reader may
-# not open, another person's notification, and the title of a conversation never reach it.
+# not open, a notification, and the title of a conversation never reach it.
 RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
   let(:organisation) { create(:organisation) }
   let(:reader) { create(:user) }
@@ -34,15 +34,6 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       attributes['status'] = status if status
       created.update_columns(custom_attributes: attributes)
       created
-    end
-  end
-
-  def mention(recipient: reader, read: false)
-    Prosopite.pause do
-      about = ticket('Erwaehnt in', assignee: nil)
-      create(:notification, recipient: recipient, actor: colleague, organisation: organisation, project: project,
-                            notifiable: about, channel: 'in_app', event_type: 'mention',
-                            state: read ? 'read' : 'queued')
     end
   end
 
@@ -122,34 +113,16 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
     expect(text).not_to include('Im geschlossenen Projekt', 'Projekt Geschlossen')
   end
 
-  it 'lists my unread mentions by event and who, each leading to its own address' do
-    unread = mention
-    mention(read: true)
-    mention(recipient: colleague)
-
-    widget = today_widget
-    section = widget.css('section').find { |node| node['aria-label'] == label('unread') }
-
-    expect(section.css('li').size).to eq(1)
-    expect(section.text).to include(I18n.t('notifications.titles.mention'))
-    expect(section.css('a').first['href']).to eq(open_organisation_notification_path(organisation, unread))
-  end
-
-  describe 'a row about a conversation' do
-    def conversation_row
-      Prosopite.pause do
-        unread_conversation_rows(organisation: organisation, recipient: reader, author: colleague).first
-      end
+  # What is unread has its places: "Mitteilungen" and "Nachrichten", each with its count.
+  it 'holds no unread row, neither a notification nor a message' do
+    Prosopite.pause do
+      create(:notification, recipient: reader, actor: colleague, organisation: organisation, project: project,
+                            notifiable: project, channel: 'in_app', event_type: 'project_announcement', state: 'queued')
+      unread_conversation_rows(organisation: organisation, recipient: reader, author: colleague)
     end
+    expect(reader.unread_notifications_count(organisation)).to eq(2)
 
-    it 'is left to "Nachrichten"' do
-      _row, conversation = conversation_row
-
-      widget = today_widget
-
-      expect(group_names(widget)).not_to include(label('unread'))
-      expect(widget.text).not_to include(conversation.title, I18n.t('notifications.titles.conversation_posted'))
-    end
+    expect(today_widget.text.squish).to eq("#{I18n.t('overview.widgets.today')} #{I18n.t('overview.today.empty')}")
   end
 
   describe 'meetings with open ticket suggestions' do
@@ -318,13 +291,9 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       ticket('Vorgestern faellig', due_date: Date.current - 2)
       ticket('Heute faellig', due_date: Date.current)
       ticket('Im geschlossenen Projekt', due_date: Date.current - 1, in_project: closed_project)
-      mention
-      mention(read: true)
 
-      text = sentence
-
-      expect(text).to include(I18n.t('overview.sentence.overdue', count: 2), I18n.t('overview.sentence.unread', count: 1))
-      expect(today_widget.text.squish).to include("#{label('overdue')} (2)", "#{label('unread')} (1)")
+      expect(sentence).to include(I18n.t('overview.sentence.overdue', count: 2))
+      expect(today_widget.text.squish).to include("#{label('overdue')} (2)")
     end
 
     it 'reads them from the same Overview::Today as the widget, once per request' do
@@ -358,5 +327,20 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
 
   it 'says once that nothing is waiting' do
     expect(today_widget.text.squish).to eq("#{I18n.t('overview.widgets.today')} #{I18n.t('overview.today.empty')}")
+  end
+
+  # A ticket of mine without a due date and of no high priority is in no group. Until 2027-01-01 the
+  # widget then said "no open tickets", below the sentence that counts that very ticket.
+  { 'de' => ['1 offenes Ticket bei dir.', 'Nichts steht an. Kein Ticket ist fällig und kein To-do offen.'],
+    'en' => ['1 open ticket assigned to you.', 'Nothing is waiting. No ticket is due and no to-do is open.'] }.each do |language, lines|
+    it "does not deny my open ticket that no group holds (#{language})" do
+      reader.update!(language_preference: language)
+      ticket('Irgendwann')
+
+      sign_in reader
+      get organisation_root_path(organisation)
+
+      expect(Nokogiri::HTML(response.body).at_css('turbo-frame#overview').text.squish).to include(*lines)
+    end
   end
 end

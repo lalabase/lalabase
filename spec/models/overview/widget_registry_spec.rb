@@ -80,9 +80,8 @@ RSpec.describe Overview::WidgetRegistry do
     end
   end
 
-  it 'stores a whitelisted item limit for the my_open_tickets / my_mentions list widgets' do
+  it 'stores a whitelisted item limit for the my_open_tickets list widget' do
     expect(build(key: 'my_open_tickets', limit: '15')).to eq('key' => 'my_open_tickets', 'limit' => 15)
-    expect(build(key: 'my_mentions', limit: '20')).to eq('key' => 'my_mentions', 'limit' => 20)
   end
 
   it 'stores a whitelisted item limit for the three list widgets of slice 7, and nothing else' do
@@ -233,12 +232,11 @@ RSpec.describe Overview::WidgetRegistry do
       end
     end
 
-    it 'opens with what needs me today, and no widget of its own for mentions' do
-      # Until 2026-12-07 "my open tickets" with its due buckets stood beside "mentions", which was
-      # empty on most days. "Today" holds both in one list; the two stay in the picker.
+    it 'opens with what needs me today, and keeps "my open tickets" in the picker' do
+      # Until 2026-12-07 "my open tickets" with its due buckets stood here. "Today" holds them.
       expect(key_of(layout.first['widgets'].first)).to eq('today')
-      expect(entries.map { |entry| key_of(entry) }).not_to include('my_open_tickets', 'my_mentions')
-      expect(described_class::WIDGETS.keys).to include('my_open_tickets', 'my_mentions')
+      expect(entries.map { |entry| key_of(entry) }).not_to include('my_open_tickets')
+      expect(described_class::WIDGETS.keys).to include('my_open_tickets')
     end
 
     it 'ends with what is new, and keeps the key figures and the feed of events in the picker' do

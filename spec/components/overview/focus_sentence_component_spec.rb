@@ -10,13 +10,12 @@ RSpec.describe Overview::FocusSentenceComponent, type: :component do
   let(:user) { build_stubbed(:user) }
   let(:organisation) { build_stubbed(:organisation) }
   let(:overdue) { 0 }
-  let(:unread) { 0 }
   let(:open_tickets) { 0 }
   let(:hours) { 0.0 }
   let(:time_area) { true }
 
   let(:today) do
-    instance_double(Overview::Today, overdue_count: overdue, unread_count: unread, assigned_open_count: open_tickets)
+    instance_double(Overview::Today, overdue_count: overdue, assigned_open_count: open_tickets)
   end
   let(:briefing) do
     instance_double(Dashboard::DailyBriefing, user: user, organisation: organisation, today: today,
@@ -39,21 +38,19 @@ RSpec.describe Overview::FocusSentenceComponent, type: :component do
   describe 'in German' do
     context 'with one of each' do
       let(:overdue) { 1 }
-      let(:unread) { 1 }
       let(:hours) { 1.0 }
 
-      it 'says all three parts, joined as a German list' do
-        expect(sentence.text).to eq('Guten Abend. 1 Ticket überfällig, 1 ungelesen an dich und 1,0 h diese Woche.')
+      it 'says both parts, joined as a German list' do
+        expect(sentence.text).to eq('Guten Abend. 1 Ticket überfällig und 1,0 h diese Woche.')
       end
     end
 
     context 'with many of each' do
       let(:overdue) { 2 }
-      let(:unread) { 3 }
       let(:hours) { 11.0 }
 
       it 'says the plural of each' do
-        expect(sentence.text).to eq('Guten Abend. 2 Tickets überfällig, 3 ungelesen an dich und 11,0 h diese Woche.')
+        expect(sentence.text).to eq('Guten Abend. 2 Tickets überfällig und 11,0 h diese Woche.')
       end
 
       it 'puts the overdue tickets, and only them, in red, the word included' do
@@ -85,15 +82,14 @@ RSpec.describe Overview::FocusSentenceComponent, type: :component do
 
   describe 'in English' do
     let(:overdue) { 2 }
-    let(:unread) { 1 }
     let(:hours) { 11.5 }
 
     it 'says the same in English words and numbers' do
-      expect(sentence(:en).text).to eq('Good evening. 2 tickets overdue, 1 unread for you, and 11.5 h this week.')
+      expect(sentence(:en).text).to eq('Good evening. 2 tickets overdue and 11.5 h this week.')
     end
 
     it 'says that nothing presses' do
-      allow(today).to receive_messages(overdue_count: 0, unread_count: 0, assigned_open_count: 1)
+      allow(today).to receive_messages(overdue_count: 0, assigned_open_count: 1)
       allow(briefing).to receive(:period_hours).and_return(tracked: 0.0)
 
       expect(sentence(:en).text).to eq('Good evening. Nothing is pressing. 1 open ticket assigned to you.')
@@ -102,32 +98,25 @@ RSpec.describe Overview::FocusSentenceComponent, type: :component do
 
   describe 'a part leaves when its number is zero or its area is missing' do
     let(:overdue) { 2 }
-    let(:unread) { 3 }
     let(:hours) { 11.0 }
 
     it 'leaves out the overdue tickets at zero' do
       allow(today).to receive(:overdue_count).and_return(0)
 
-      expect(sentence.text).to eq('Guten Abend. 3 ungelesen an dich und 11,0 h diese Woche.')
-    end
-
-    it 'leaves out the unread rows at zero' do
-      allow(today).to receive(:unread_count).and_return(0)
-
-      expect(sentence.text).to eq('Guten Abend. 2 Tickets überfällig und 11,0 h diese Woche.')
+      expect(sentence.text).to eq('Guten Abend. 11,0 h diese Woche.')
     end
 
     it 'leaves out the hours at zero' do
       allow(briefing).to receive(:period_hours).and_return(tracked: 0.0)
 
-      expect(sentence.text).to eq('Guten Abend. 2 Tickets überfällig und 3 ungelesen an dich.')
+      expect(sentence.text).to eq('Guten Abend. 2 Tickets überfällig.')
     end
 
     context 'without the time area' do
       let(:time_area) { false }
 
       it 'leaves out the hours, even booked ones, and does not read them' do
-        expect(sentence.text).to eq('Guten Abend. 2 Tickets überfällig und 3 ungelesen an dich.')
+        expect(sentence.text).to eq('Guten Abend. 2 Tickets überfällig.')
         expect(briefing).not_to have_received(:period_hours)
       end
     end

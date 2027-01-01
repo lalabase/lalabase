@@ -2,14 +2,13 @@
 
 module Overview
   # The sentence under the page head of the overview (F53 of the Belegungstabelle, plan of the
-  # overview 5.1): the greeting, then at most three parts, each only when it is above zero and
+  # overview 5.1): the greeting, then at most two parts, each only when it is above zero and
   # the viewer has its area:
   #
   #   overdue  my overdue open tickets, in red with the word (red means too late, and only that)
-  #   unread   unread rows addressed to me, the number of the group in "Heute"
   #   hours    my hours this week, only with the time area
   #
-  # With none of them: "Nichts drängt." and the number of my open tickets.
+  # With neither: "Nichts drängt." and the number of my open tickets.
   #
   # Page chrome like the onboarding banner, not a widget: no registry entry, shown above every
   # layout. The numbers come from the request's one Overview::Today and the briefing's hours, the
@@ -38,7 +37,7 @@ module Overview
     end
 
     def body
-      parts = [overdue_part, unread_part, hours_part].compact
+      parts = [overdue_part, hours_part].compact
       return calm if parts.empty?
 
       safe_join([helpers.to_sentence(parts), '.'])
@@ -49,11 +48,6 @@ module Overview
       return if count.zero?
 
       tag.span(t('overview.sentence.overdue', count: count), class: 'text-red-700 font-medium')
-    end
-
-    def unread_part
-      count = today.unread_count
-      t('overview.sentence.unread', count: count) if count.positive?
     end
 
     def hours_part

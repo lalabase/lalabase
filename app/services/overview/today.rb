@@ -8,8 +8,6 @@
 #   due_today      my open tickets due today
 #   due_this_week  my open tickets due later this week
 #   high_priority  my open tickets of high priority that no group above holds
-#   unread         unread mentions of me (a conversation row is listed under "Nachrichten",
-#                  Inbox::ListedElsewhere, and not here)
 #   meetings       meetings of the last MEETING_DAYS days with open ticket suggestions, that I
 #                  created or am a linked participant of, in a project where I may write meetings
 #                  (the rule of MeetingPolicy#update?, asked once for the projects): one row per
@@ -18,27 +16,23 @@
 #   other_open     open tickets of the organisation that are not mine, only while the groups
 #                  above hold fewer than OTHER_OPEN_BELOW rows
 #
-# "Open, readable, mine" is Tickets::OpenWork's, never written out here. A row about a
-# conversation is named by its event, never by the conversation (root CLAUDE.md), and this file
-# names none of the three conversation models. A ticket that waits (Tickets::Waiting) sorts to
-# the end of its group: it is mine, and I cannot work on it now.
+# What is unread is not here: notifications and messages each have a list and a count of their own.
+#
+# "Open, readable, mine" is Tickets::OpenWork's, never written out here. A ticket that waits
+# (Tickets::Waiting) sorts to the end of its group: it is mine, and I cannot work on it now.
 #
 # Every read is memoised, and Dashboard::DailyBriefing#today hands one instance per request to
 # both the widget and the sentence above the rows (Overview::FocusSentenceComponent), so they
 # share one set of queries and cannot tell two numbers. The widget's limit cuts its rows
 # (#groups), never the instance: the counts the sentence reads do not depend on it.
 #
-# Entry point: groups, overdue_count, unread_count, assigned_open_count
+# Entry point: groups, overdue_count, assigned_open_count
 module Overview
   class Today
     TICKET_GROUP_KEYS = %w[overdue due_today due_this_week high_priority].freeze
-    GROUP_KEYS = (TICKET_GROUP_KEYS + %w[unread meetings todos other_open]).freeze
+    GROUP_KEYS = (TICKET_GROUP_KEYS + %w[meetings todos other_open]).freeze
     # Without the days a suggestion nobody wants would stand here for ever.
     MEETING_DAYS = 14
-    UNREAD_EVENT_TYPES = [
-      Notifications::Constants::EVENT_TYPE_MENTION,
-      Notifications::Constants::EVENT_TYPE_CONVERSATION_POSTED
-    ].freeze
     # The organisation's other open tickets fill a quiet list, never a busy one.
     OTHER_OPEN_BELOW = 5
 
@@ -57,7 +51,7 @@ module Overview
     def groups(limit:)
       @groups ||= {}
       @groups[limit] ||= begin
-        mine = ticket_groups(limit) + [unread_group(limit), meetings_group(limit), todos_group(limit)].compact
+        mine = ticket_groups(limit) + [meetings_group(limit), todos_group(limit)].compact
         mine + [other_open_group(mine, limit)].compact
       end
     end
@@ -74,11 +68,6 @@ module Overview
     # My overdue open tickets, all of them (the group's total, not the rows the limit left).
     def overdue_count
       claimed_tickets.fetch('overdue').size
-    end
-
-    # The rows of the unread group, all of them.
-    def unread_count
-      @unread_count ||= unread_rows.count
     end
 
     # Every open ticket assigned to me, whatever group holds it or none.
@@ -116,13 +105,6 @@ module Overview
           read_today_group(key, &:to_a).select { |ticket| seen.add?(ticket.id) }
         end
       end
-    end
-
-    def unread_group(limit)
-      total = unread_count
-      return if total.zero?
-
-      Group.new(key: 'unread', rows: unread_rows.recent.includes(:actor, :project).limit(limit).to_a, total: total)
     end
 
     # Read each meeting's project, suggestion count and the total before LIMIT in one
@@ -188,14 +170,6 @@ module Overview
     # The ids among `ticket_ids` that wait on an open ticket, in one count for all groups.
     def waiting_ids(ticket_ids)
       Tickets::Waiting.counts_for(ticket_ids).select { |_id, counts| counts[:waiting_on].positive? }.keys.to_set
-    end
-
-    def unread_rows
-      @unread_rows ||= Inbox::ListedElsewhere.without(
-        user.notifications.channel_in_app.unread.where(organisation: organisation, event_type: UNREAD_EVENT_TYPES)
-            .accessible_for(user, organisation),
-        organisation_ids: Inbox::ListedElsewhere.organisation_ids(organisations: [organisation])
-      )
     end
   end
 end

@@ -1425,10 +1425,9 @@ Known split locations (legacy; Boy Scout rule: consolidate when touched):
   judged per project. The cockpit (`dashboard/cross_org_action_summary.rb`), the overview's key
   figures (`overview/portfolio_stats.rb`) and "my open tickets" ask it; a new reader of that set
   asks it too, never `assigned_to` plus `excluding_status_values` by hand.
-  `overview/today.rb` (7 December 2026) reads the groups of the overview widget "Heute" through
-  it, and through `Inbox::ListedElsewhere` for its unread rows (a conversation row by its event);
-  its meetings by the write rule of meetings (`MeetingPolicy#update?`, asked for the projects), its
-  to-dos are the viewer's own `PersonalTask`s, ticked through the notepad's PATCH.
+  `overview/today.rb` (7 December 2026) reads the ticket groups of the overview widget "Heute"
+  through it; its meetings by the write rule of meetings (`MeetingPolicy#update?`, asked for the
+  projects), its to-dos are the viewer's own `PersonalTask`s, ticked through the notepad's PATCH.
   Three more readers of the overview (8 December 2026): `overview/follow_up.rb` ("Nachfassen":
   open through `OpenWork`, followed by the viewer (a follow row: what the bell shows, never the
   creator column), assigned to an account that exists and not to them, untouched for

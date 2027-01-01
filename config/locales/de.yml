@@ -786,7 +786,6 @@ de:
       unread_summary_label: ungelesen
       org_stats_cards: Kennzahlen
       my_open_tickets: Meine offenen Tickets
-      my_mentions: Erwähnungen
       billing_overview: Abrechnung
       recent_notifications: Mitteilungen
       time_and_billing: Zeit und Abrechnung
@@ -845,9 +844,6 @@ de:
       overdue:
         one: 1 Ticket überfällig
         other: "%{count} Tickets überfällig"
-      unread:
-        one: 1 ungelesen an dich
-        other: "%{count} ungelesen an dich"
       hours: "%{hours} h diese Woche"
       calm: Nichts drängt.
       open_tickets:
@@ -855,20 +851,17 @@ de:
         one: 1 offenes Ticket bei dir.
         other: "%{count} offene Tickets bei dir."
     today:
-      empty: Nichts steht an. Keine offenen Tickets und nichts Ungelesenes an dich.
+      empty: Nichts steht an. Kein Ticket ist fällig und kein To-do offen.
       group_overdue: Überfällig
       group_due_today: Heute fällig
       group_due_this_week: Diese Woche fällig
       group_high_priority: Hohe Priorität
-      group_unread: Ungelesen an dich
       group_meetings: Aus Meetings
       group_todos: Eigene To-dos
       open_suggestions:
         one: 1 offener Ticket-Vorschlag
         other: "%{count} offene Ticket-Vorschläge"
       group_other_open: Weitere offene Tickets
-    mentions:
-      empty: Keine neuen Erwähnungen
     notifications:
       empty: Keine Mitteilungen
       time_ago: vor %{time}

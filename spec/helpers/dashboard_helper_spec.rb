@@ -132,7 +132,22 @@ RSpec.describe DashboardHelper, type: :helper do
     end
 
     it 'keeps hash entries and drops blanks' do
-      expect(helper.dashboard_edit_widgets([nil, { 'key' => 'a' }, ''])).to eq([{ 'key' => 'a' }])
+      expect(helper.dashboard_edit_widgets([nil, { 'key' => 'recent_notes' }, ''])).to eq([{ 'key' => 'recent_notes' }])
+    end
+
+    # A widget that left the catalogue stays named in the layouts stored before. The page draws nothing
+    # for it (component_for_widget); in the editor it stood as an empty card that took room in its row
+    # and went back into the layout with every save.
+    it 'leaves out a widget its surface does not know, in either stored form' do
+      stored = [{ 'key' => 'long_gone', 'units' => 4 }, 'long_gone:param', { 'key' => 'recent_notes' }]
+
+      expect(helper.dashboard_edit_widgets(stored)).to eq([{ 'key' => 'recent_notes' }])
+    end
+
+    it 'asks the catalogue of the surface that is edited' do
+      stored = [{ 'key' => 'recent_notes' }, { 'key' => 'today' }]
+
+      expect(helper.dashboard_edit_widgets(stored, registry: Overview::WidgetRegistry::WIDGETS)).to eq([{ 'key' => 'today' }])
     end
 
     it 'returns an empty array for a nil widget list' do

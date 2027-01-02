@@ -112,17 +112,26 @@ module Dashboards
       # the viewer's OWN config (owned: true) -> the surface DEFAULT (user_id NULL, owned: false) ->
       # the system default (owned: false). Each level is checked independently so an empty STORED
       # layout correctly falls through to the next (a saved [] means "no preference", not "blank
-      # dashboard"). `scope` is the surface key the config is found by ({ project: } or
-      # { organisation: }); it is merged with the viewer (or nil) to locate the personal/default rows.
+      # dashboard"). The same holds for a stored layout of which no widget is left in the catalogue: it
+      # would draw an empty page for good, in the place of the default. `scope` is the surface key the
+      # config is found by ({ project: } or { organisation: }); it is merged with the viewer (or nil) to
+      # locate the personal/default rows.
       # Kept generic so the org overview reuses the EXACT cascade instead of re-implementing it.
       def resolve_cascade(config_class:, scope:, user:, system_default:)
         own = config_class.find_by(scope.merge(user: user))
-        return LayoutResolution.new(own.layout, true) if own&.layout.present?
+        return LayoutResolution.new(own.layout, true) if known_widget_left?(own)
 
         default = config_class.find_by(scope.merge(user: nil))
-        return LayoutResolution.new(default.layout, false) if default&.layout.present?
+        return LayoutResolution.new(default.layout, false) if known_widget_left?(default)
 
         LayoutResolution.new(system_default, false)
+      end
+
+      # Whether a stored config (or nil) names at least one widget its surface still has.
+      def known_widget_left?(config)
+        Array(config&.layout).any? do |row|
+          Array(row['widgets']).any? { |stored| known_widget(stored, registry: config.class.widget_registry) }
+        end
       end
 
       # Project-surface binding (unchanged signature): the widgets a viewer may add to a PROJECT
@@ -338,6 +347,15 @@ module Dashboards
         result
       end
 
+      # The stored entry as a widget hash (a legacy string normalized), or nil where this surface has no
+      # such widget: a blank or malformed entry, or a widget that left the catalogue after the layout
+      # was stored. The page (component_for_widget) and the editor (dashboard_edit_widgets) both ask
+      # here, so they leave out the same entries.
+      def known_widget(stored, registry: WIDGET_REGISTRY)
+        widget = stored.is_a?(String) ? normalize_widget(stored, registry: registry) : stored
+        widget if registry.key?(base_widget_key(widget))
+      end
+
       # Creates a component instance for a widget key or widget hash. `registry` selects the surface's
       # widget catalogue; `base_params` is the surface's constructor context, forwarded verbatim to
       # the component — { project:, user: } for the project dashboard, { organisation:, user:,
@@ -345,14 +363,10 @@ module Dashboards
       # (component_for_widget(widget, project:, user:)) unchanged while letting the overview pass its
       # own context. Returns nil if the widget is unknown or its component class is missing.
       def component_for_widget(widget_data, registry: WIDGET_REGISTRY, **base_params)
-        widget_data = normalize_widget(widget_data, registry: registry) if widget_data.is_a?(String)
-        return nil unless widget_data.is_a?(Hash)
+        widget_data = known_widget(widget_data, registry: registry)
+        return nil unless widget_data
 
-        key = widget_data['key']
-        return nil if key.blank?
-
-        registry_entry = registry[key]
-        return nil unless registry_entry
+        registry_entry = registry[widget_data['key']]
 
         # D3: only a MISSING component class is swallowed (config drift -> skip widget). The .new
         # is OUTSIDE the rescue, so a bug inside a component's initializer (which can itself raise

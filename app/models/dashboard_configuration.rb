@@ -42,10 +42,11 @@ class DashboardConfiguration < ApplicationRecord
     Dashboards::LayoutEngine::WIDGET_REGISTRY
   end
 
-  # Factory method: loads or creates config for user + project
+  # Factory method: loads or creates config for user + project. A stored layout of which no widget is
+  # left starts over like a new one, as the page takes it for none (LayoutEngine.resolve_cascade).
   def self.for_user_project(user, project)
-    find_or_initialize_by(user: user, project: project) do |config|
-      config.layout = Dashboards::LayoutEngine::SYSTEM_DEFAULT_LAYOUT
+    find_or_initialize_by(user: user, project: project).tap do |config|
+      config.layout = Dashboards::LayoutEngine::SYSTEM_DEFAULT_LAYOUT unless Dashboards::LayoutEngine.known_widget_left?(config)
     end
   end
 

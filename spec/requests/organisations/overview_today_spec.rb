@@ -4,7 +4,7 @@ require 'rails_helper'
 
 # The overview widget "Heute" (Overview::Today, Overview::TodayComponent), on the page: which
 # groups it draws and in which order, and what it never shows. A ticket of a project the reader may
-# not open, another person's notification, and the title of a conversation never reach it.
+# not open, a notification, and the title of a conversation never reach it.
 RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
   let(:organisation) { create(:organisation) }
   let(:reader) { create(:user) }
@@ -34,15 +34,6 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       attributes['status'] = status if status
       created.update_columns(custom_attributes: attributes)
       created
-    end
-  end
-
-  def mention(recipient: reader, read: false)
-    Prosopite.pause do
-      about = ticket('Erwaehnt in', assignee: nil)
-      create(:notification, recipient: recipient, actor: colleague, organisation: organisation, project: project,
-                            notifiable: about, channel: 'in_app', event_type: 'mention',
-                            state: read ? 'read' : 'queued')
     end
   end
 
@@ -122,34 +113,20 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
     expect(text).not_to include('Im geschlossenen Projekt', 'Projekt Geschlossen')
   end
 
-  it 'lists my unread mentions by event and who, each leading to its own address' do
-    unread = mention
-    mention(read: true)
-    mention(recipient: colleague)
-
-    widget = today_widget
-    section = widget.css('section').find { |node| node['aria-label'] == label('unread') }
-
-    expect(section.css('li').size).to eq(1)
-    expect(section.text).to include(I18n.t('notifications.titles.mention'))
-    expect(section.css('a').first['href']).to eq(open_organisation_notification_path(organisation, unread))
-  end
-
-  describe 'a row about a conversation' do
-    def conversation_row
-      Prosopite.pause do
-        unread_conversation_rows(organisation: organisation, recipient: reader, author: colleague).first
-      end
+  # What is unread has its places: "Mitteilungen" and "Nachrichten", each with its count.
+  # A mention is a row no code writes; one that stands in the table all the same has no group here.
+  it 'holds no unread row, neither a notification nor a message nor a mention' do
+    Prosopite.pause do
+      create(:notification, recipient: reader, actor: colleague, organisation: organisation, project: project,
+                            notifiable: project, channel: 'in_app', event_type: 'mention', state: 'queued')
+      create(:notification, recipient: reader, actor: colleague, organisation: organisation, project: project,
+                            notifiable: project, channel: 'in_app', event_type: 'project_announcement', state: 'queued')
+      unread_conversation_rows(organisation: organisation, recipient: reader, author: colleague)
     end
+    expect(reader.unread_notifications_count(organisation)).to eq(3)
 
-    it 'is left to "Nachrichten"' do
-      _row, conversation = conversation_row
-
-      widget = today_widget
-
-      expect(group_names(widget)).not_to include(label('unread'))
-      expect(widget.text).not_to include(conversation.title, I18n.t('notifications.titles.conversation_posted'))
-    end
+    expect(today_widget.text.squish).to eq("#{I18n.t('overview.widgets.today')} #{I18n.t('overview.today.empty')}")
+    expect(Nokogiri::HTML(response.body).at_css('turbo-frame#overview').text).not_to include(I18n.t('notifications.titles.mention'))
   end
 
   describe 'meetings with open ticket suggestions' do
@@ -298,18 +275,39 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
     ticket('Von jemand anderem', assignee: colleague)
     ticket('Im geschlossenen Projekt', assignee: colleague, in_project: closed_project)
 
-    expect(group_names(today_widget)).to eq([label('other_open')])
-    expect(today_widget.text).to include('Von jemand anderem')
-    expect(today_widget.text).not_to include('Im geschlossenen Projekt')
+    widget = today_widget
+    expect(group_names(widget)).to eq([label('other_open')])
+    expect(widget.text).to include('Von jemand anderem')
+    expect(widget.text).not_to include('Im geschlossenen Projekt')
 
-    5.times { |i| ticket("Mein Termin #{i}", due_date: Date.current - 1) }
+    (Overview::Today::OTHER_OPEN_BELOW - 1).times { |i| ticket("Mein Termin #{i}", due_date: Date.current - 1) }
+    expect(group_names(today_widget)).to eq([label('overdue'), label('other_open')])
 
+    ticket('Mein letzter Termin', due_date: Date.current - 1)
     expect(group_names(today_widget)).to eq([label('overdue')])
+  end
+
+  it 'draws the groups that are no tickets of mine behind them: meetings, to-dos, then what others have' do
+    Prosopite.pause do
+      ProjectPermission.find_by!(user: reader, project: project).update!(meetings_access: 'read_write')
+      meeting = create(:meeting, organisation: organisation, project: project, creator: reader, occurred_at: 1.day.ago)
+      create(:meeting_ticket_suggestion, meeting: meeting, status: :open)
+      create(:personal_task, organisation: organisation, user: reader, title: 'Angebot schreiben')
+    end
+    ticket('Von jemand anderem', assignee: colleague)
+    ticket('Heute faellig', due_date: Date.current)
+
+    expect(group_names(today_widget)).to eq(%w[due_today meetings todos other_open].map { |key| label(key) })
   end
 
   describe 'the sentence above the rows' do
     def sentence
       today_widget
+      sentence_beside_widget
+    end
+
+    # On the page today_widget fetched last.
+    def sentence_beside_widget
       Nokogiri::HTML(response.body).at_css('p[data-overview-sentence]').text.squish
     end
 
@@ -318,13 +316,9 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       ticket('Vorgestern faellig', due_date: Date.current - 2)
       ticket('Heute faellig', due_date: Date.current)
       ticket('Im geschlossenen Projekt', due_date: Date.current - 1, in_project: closed_project)
-      mention
-      mention(read: true)
 
-      text = sentence
-
-      expect(text).to include(I18n.t('overview.sentence.overdue', count: 2), I18n.t('overview.sentence.unread', count: 1))
-      expect(today_widget.text.squish).to include("#{label('overdue')} (2)", "#{label('unread')} (1)")
+      expect(today_widget.text.squish).to include("#{label('overdue')} (2)")
+      expect(sentence_beside_widget).to include(I18n.t('overview.sentence.overdue', count: 2))
     end
 
     it 'reads them from the same Overview::Today as the widget, once per request' do
@@ -349,14 +343,21 @@ RSpec.describe 'Overview widget "Heute"', :ci_guard, type: :request do
       expect(Overview::Today).to have_received(:new).once
     end
 
-    it 'says that nothing presses, with the number of my open tickets' do
-      ticket('Irgendwann')
+    # A ticket of mine without a due date and of no high priority is in no group. Until 2027-01-01 the
+    # widget then said "no open tickets", below the sentence that counts that very ticket.
+    { 'de' => ['Nichts drängt. 1 offenes Ticket bei dir.',
+               'Heute Nichts steht an. Kein Ticket ist fällig und kein To-do offen.'],
+      'en' => ['Nothing is pressing. 1 open ticket assigned to you.',
+               'Today Nothing is waiting. No ticket is due and no to-do is open.'] }.each do |language, (calm, empty)|
+      it "says that nothing presses, and the widget does not deny the ticket it counts (#{language})" do
+        reader.update!(language_preference: language)
+        ticket('Irgendwann')
 
-      expect(sentence).to end_with("#{I18n.t('overview.sentence.calm')} #{I18n.t('overview.sentence.open_tickets', count: 1)}")
+        widget = I18n.with_locale(language) { today_widget }
+
+        expect(widget.text.squish).to eq(empty)
+        expect(sentence_beside_widget).to end_with(calm)
+      end
     end
-  end
-
-  it 'says once that nothing is waiting' do
-    expect(today_widget.text.squish).to eq("#{I18n.t('overview.widgets.today')} #{I18n.t('overview.today.empty')}")
   end
 end

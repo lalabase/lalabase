@@ -8,9 +8,8 @@ module Overview
   #
   # The ticket rows are the rows of "my open tickets" (overview/_my_open_tickets_bucket), so the
   # row markup lives in one place; a ticket that waits carries the hourglass of the ticket list.
-  # An unread row names its event and who acted, never what a conversation says.
   #
-  # Always renders: the unread rows need no area, and the ticket groups are empty without one.
+  # Always renders: the to-dos need no area, and the ticket groups are empty without one.
   class TodayComponent < ViewComponent::Base
     def initialize(organisation:, user:, briefing:, limit: nil)
       super()

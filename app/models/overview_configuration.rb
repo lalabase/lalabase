@@ -19,10 +19,11 @@ class OverviewConfiguration < ApplicationRecord
     Overview::WidgetRegistry::WIDGETS
   end
 
-  # Factory method: loads or creates config for user + organisation.
+  # Factory method: loads or creates config for user + organisation. A stored layout of which no widget
+  # is left starts over like a new one, as the page takes it for none (LayoutEngine.resolve_cascade).
   def self.for_user_organisation(user, organisation)
-    find_or_initialize_by(user: user, organisation: organisation) do |config|
-      config.layout = Overview::WidgetRegistry::SYSTEM_DEFAULT_LAYOUT
+    find_or_initialize_by(user: user, organisation: organisation).tap do |config|
+      config.layout = Overview::WidgetRegistry::SYSTEM_DEFAULT_LAYOUT unless Dashboards::LayoutEngine.known_widget_left?(config)
     end
   end
 

@@ -317,6 +317,35 @@ RSpec.describe Dashboards::LayoutEngine do
     end
   end
 
+  # Which stored entries a surface still has: asked by the page, the editor and the cascade.
+  describe '.known_widget' do
+    { 'project dashboard' => Dashboards::LayoutEngine::WIDGET_REGISTRY,
+      'overview' => Overview::WidgetRegistry::WIDGETS }.each do |surface, registry|
+      it "knows every widget of the #{surface}, in either stored form" do
+        from_strings = registry.keys.map { |key| described_class.known_widget(key, registry: registry) }
+        from_hashes = registry.keys.map { |key| described_class.known_widget({ 'key' => key }, registry: registry) }
+
+        expect(from_strings).to eq(registry.keys.map { |key| { 'key' => key } })
+        expect(from_hashes).to eq(from_strings)
+      end
+    end
+
+    it 'keeps what the entry says beside its key' do
+      stored = { 'key' => 'recent_notes', 'units' => 4, 'limit' => 10 }
+
+      expect(described_class.known_widget(stored)).to eq(stored)
+      expect(described_class.known_widget('smart_folder_tickets:abc-123'))
+        .to eq('key' => 'smart_folder_tickets', 'folder_id' => 'abc-123')
+    end
+
+    it 'knows no blank or malformed entry, no key that left the catalogue and none of the other surface' do
+      entries = [nil, '', ':abc', {}, { 'key' => nil }, { 'key' => '' }, { 'units' => 2 }, 42, [], true,
+                 'long_gone', 'long_gone:abc', { 'key' => 'long_gone' }, { 'key' => 'today' }]
+
+      expect(entries.filter_map { |entry| described_class.known_widget(entry) }).to eq([])
+    end
+  end
+
   describe '.component_for_widget' do
     it 'creates RecentTicketsComponent with display and period' do
       widget_data = { 'key' => 'recent_tickets', 'display' => 'list', 'period' => 'this_week' }
@@ -519,6 +548,64 @@ RSpec.describe Dashboards::LayoutEngine do
       result = described_class.resolve_layout_with_source(user, project)
       expect(result.layout).to eq(default_layout)
       expect(result.owned).to be false
+    end
+  end
+
+  # A layout stored before its widgets left the catalogue draws nothing. Taken for a preference it
+  # would hide the default behind a page that stays empty.
+  describe '.resolve_layout_with_source with a stored layout of which no widget is left' do
+    let(:gone) { [{ 'widgets' => [{ 'key' => 'long_gone', 'units' => 4 }] }, { 'widgets' => ['long_gone:param'] }] }
+    let(:default_layout) { [{ 'widgets' => ['stats_cards'] }] }
+
+    def stored(layout, user: nil)
+      create(:dashboard_configuration, user: user, project: project, organisation: organisation, layout: layout)
+    end
+
+    def resolved
+      described_class.resolve_layout_with_source(user, project).to_a
+    end
+
+    it 'goes on to the project default, no longer as the own layout' do
+      stored(gone, user: user)
+      stored(default_layout)
+
+      expect(resolved).to eq([default_layout, false])
+    end
+
+    it 'goes on to the system default when nothing is left of the project default either' do
+      stored(gone, user: user)
+      stored(gone)
+
+      expect(resolved).to eq([described_class::SYSTEM_DEFAULT_LAYOUT, false])
+    end
+
+    # Every surface has a catalogue of its own: "today" is a widget of the overview, and the project
+    # dashboard draws nothing for it.
+    it 'asks the catalogue of the surface the config belongs to' do
+      stored([{ 'widgets' => ['today'] }], user: user)
+      expect(resolved).to eq([described_class::SYSTEM_DEFAULT_LAYOUT, false])
+
+      overview = create(:overview_configuration, user: user, organisation: organisation, layout: [{ 'widgets' => ['today'] }])
+      expect(described_class.known_widget_left?(overview)).to be(true)
+      overview.layout = [{ 'widgets' => ['stats_cards'] }]
+      expect(described_class.known_widget_left?(overview)).to be(false)
+    end
+
+    it 'reads past a row without widgets, which the page draws nothing for either' do
+      config = build(:dashboard_configuration, user: user, project: project, organisation: organisation,
+                                               layout: [{}, { 'widgets' => nil }])
+      expect(described_class.known_widget_left?(config)).to be(false)
+
+      config.layout += [{ 'widgets' => ['recent_notes'] }]
+      expect(described_class.known_widget_left?(config)).to be(true)
+    end
+
+    it 'keeps the own layout, as it was stored, while one of its widgets is left' do
+      own = gone + [{ 'widgets' => ['long_gone', { 'key' => 'recent_notes' }] }]
+      stored(own, user: user)
+      stored(default_layout)
+
+      expect(resolved).to eq([own, true])
     end
   end
 

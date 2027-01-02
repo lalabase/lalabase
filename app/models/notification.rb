@@ -144,9 +144,6 @@ class Notification < ApplicationRecord
   # shape the :today scope beside it already had via Date#all_day.
   scope :this_week, -> { where(created_at: Time.current.all_week) }
   scope :grouped, -> { where('group_count > ?', 1) }
-  # @-mentions of the recipient. Single source for the "mention" filter — reused by
-  # Overview::MyMentionsComponent and the cross-org cockpit (Dashboard::CrossOrgActionSummary).
-  scope :mentions, -> { where(event_type: Notifications::Constants::EVENT_TYPE_MENTION) }
 
   # Scope for tenant-safe queries
   scope :for_current_tenant_user, lambda { |user|

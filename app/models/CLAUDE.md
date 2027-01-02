@@ -1,4 +1,4 @@
-# Map: app/models (as of 2026-12-27)
+# Map: app/models (as of 2026-12-31)
 
 ~80 models sit directly in this directory; namespaces exist only for `admin/`,
 `knowledge/`, `overview/`, `smart_folders/`, `time_sessions/`, `user/`. Domain membership cannot be
@@ -595,6 +595,12 @@ Pitfalls:
    `TicketAttributeDefinition::OptionRows` (#526).
 2. **Updates to Trackable models implicitly trigger the notification chain** — before changing
    Ticket/Project/Document/Note writes, read `docs/architektur/seiteneffekt_ketten.md`.
+   A commit tells what all saves of its transaction changed, every field once
+   (`Trackable#remember_saved_changes`, guard `spec/models/concerns/ticket_update_tracking_spec.rb`).
+   ⚠️ A commit callback that asks `saved_change_to_*` or `previous_changes` knows the last save
+   alone: a second save hides the change from it, and a touch of the record (a file, a comment)
+   shows it the same change again. Until 2026-12-31 the history was written that way: a ticket
+   saved with a file was mailed twice, "marked as billed" never.
 3. **`acts_as_tenant` on almost all models** — in tests, set the tenant BEFORE creating the model.
    Plain `.find` in jobs is not a tenant bug (the tenant is serialized into jobs).
    Deliberately tenant-FREE: `account` + `account_discount` + `price_list`/`price_tier` (billing sits

@@ -711,7 +711,7 @@ en:
       subject: "Ticket assigned"
       subject_titled: "Ticket assigned: %{title}"
       headline_html: "%{actor} assigned %{assignee} to ticket %{title}."
-      headline: "%{actor} assigned you to ticket \"%{title}\"."
+      headline: "%{actor} assigned %{assignee} to ticket \"%{title}\"."
     # The heading of a project event that has no words of its own (NotificationMailer#project_event).
     project_event:
       subject: "News in the project"

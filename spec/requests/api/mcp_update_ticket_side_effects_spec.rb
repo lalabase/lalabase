@@ -10,8 +10,9 @@ require 'rails_helper'
 #   people menu, a rename like the edit form. Two tickets that differ only in their
 #   number take the same change, one through the web, one through MCP, and their
 #   activities, outbox events and notifications (by recipient and channel) must
-#   match. Exactly one activity each: a second actor call, a touch or a second save
-#   would add one.
+#   match. Exactly one activity each, and one run for a board write: a second call of
+#   the actor would add a run. A touch or a second save in the same transaction adds
+#   nothing to either (Trackable#remember_saved_changes).
 RSpec.describe 'MCP update_ticket: side effects equal the web write', type: :request do
   let(:organisation) { create(:organisation) }
   let(:writer) { create(:user, first_name: 'Willi', last_name: 'Writer') }

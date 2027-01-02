@@ -14,17 +14,12 @@ require 'rails_helper'
 RSpec.describe 'The mail about a changed ticket', type: :mailer do
   include_context 'with the chain of a notification mail'
 
-  let(:ticket) do
-    create(:ticket, project: project, organisation: organisation, creator: writer, title: 'Regal wackelt',
-                    custom_attributes: { 'status' => 'open', 'priority' => 'low' })
-  end
+  let(:ticket) { followed_ticket(title: 'Regal wackelt', custom_attributes: { 'status' => 'open', 'priority' => 'low' }) }
 
   before do
     define_field('status', 'Status', 'State', 'open' => %w[offen open], 'wip' => ['in Arbeit', 'in progress'])
     define_field('priority', 'Dringlichkeit', 'Urgency', 'low' => %w[niedrig low], 'high' => %w[dringend urgent])
-    NotificationSubscription.system_subscribe(user: reader, item: ticket)
-    run_the_chain
-    mails.clear
+    ticket
   end
 
   # A field as a project configures it: a label of its own and labelled options.
@@ -38,9 +33,7 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
 
   # The write of the board, for one ticket or for several. nil takes the value away.
   def write(field, value, tickets: [ticket])
-    entry = { 'field' => field }.merge(value.nil? ? { 'clear' => true } : { 'value' => value })
-    expect(Actors::ApplyTicketChanges.call(project: project, ticket_ids: tickets.map(&:id), current_user: writer,
-                                           changes: [entry])).to be_success
+    change_tickets({ 'field' => field }.merge(value.nil? ? { 'clear' => true } : { 'value' => value }), tickets: tickets)
   end
 
   def change(...)
@@ -49,14 +42,7 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
   end
 
   # A second ticket the reader follows, with the values of the first.
-  def another_ticket
-    create(:ticket, project: project, organisation: organisation, creator: writer, title: 'Tür klemmt',
-                    custom_attributes: ticket.custom_attributes).tap do |other|
-      NotificationSubscription.system_subscribe(user: reader, item: other)
-      run_the_chain
-      mails.clear
-    end
-  end
+  def another_ticket = followed_ticket(title: 'Tür klemmt', custom_attributes: ticket.custom_attributes)
 
   { 'de' => { priority: { subject: 'Priorität geändert: Regal wackelt',
                           sentence: 'Ada Autorin hat die Priorität des Tickets',
@@ -229,6 +215,15 @@ RSpec.describe 'The mail about a changed ticket', type: :mailer do
 
       expect(mails.map { |mail| words_of(mail).last[/Dringlichkeit: \S+ → \S+/] })
         .to contain_exactly('Dringlichkeit: niedrig → dringend', 'Dringlichkeit: dringend → niedrig')
+    end
+
+    # Several fields of one ticket, changed in one go: each is an event of its own, as when they are
+    # changed in the ticket's form. Only the field that was written last used to be told.
+    it 'tells two fields changed in one go in two mails' do
+      change_tickets({ 'field' => 'status', 'value' => 'wip' }, { 'field' => 'priority', 'value' => 'high' })
+      run_the_chain
+
+      expect(mails.map(&:subject)).to contain_exactly('Status geändert: Regal wackelt', 'Priorität geändert: Regal wackelt')
     end
 
     # A run over several tickets is one event of the project, with a mail of its own kind.

@@ -177,15 +177,6 @@ RSpec.describe Actors::ApplyTicketChanges, :bulk_edit do
         expect(outcomes(from: 'wip', to: 'open')).to all(eq({ 'status' => 'open' }))
       end
 
-      # The feed reads the last save of a ticket: a clear that is moved behind
-      # the status would take its entry.
-      it 'writes the fields in the order they came, so the status keeps its entry in the history' do
-        ticket = bulk_ticket({ 'status' => 'open' })
-
-        expect { run([ticket.id, tickets.first.id], [clear_date, { 'field' => 'status', 'value' => 'wip' }]) }
-          .to change { Activity.where(trackable: ticket, action: 'status_changed').count }.by(1)
-      end
-
       it 'writes the other fields of a ticket that has no date to lose' do
         ticket = bulk_ticket({ 'status' => 'open' })
 
@@ -228,6 +219,31 @@ RSpec.describe Actors::ApplyTicketChanges, :bulk_edit do
                                         fields: Tickets::BulkFields.for(project: project, user: writer))
       expect(run(tickets.map(&:id), [{ 'field' => 'status', 'value' => 'open' }],
                  expected_stock: { 'status' => fresh[:fields]['status'][:digest] })).to be_success
+    end
+
+    # Each field of a run is a save of its own, and people are written beside the ticket. Until
+    # the history remembered every save, it named the last field alone, or none beside new people.
+    describe 'the history of each ticket after a run of several fields' do
+      let(:field_changes) do
+        { 'the status' => { 'field' => 'status', 'value' => 'wip' },
+          'the date' => { 'field' => 'due_date', 'value' => '2026-10-01' },
+          'the people' => { 'field' => 'assignees', 'add' => [follower.id] } }
+      end
+
+      ['the status', 'the date', 'the people'].permutation.each do |order|
+        it "names every field, changed in the order: #{order.join(', ')}" do
+          changed = tickets.first(2)
+
+          expect(run(changed.map(&:id), field_changes.fetch_values(*order))).to be_success
+
+          changed.each do |ticket|
+            entries = Activity.where(trackable: ticket).where.not(action: 'created').pluck(:action, :attribute_changes)
+            expect(entries).to contain_exactly(['status_changed', { 'status' => %w[open wip] }],
+                                               ['custom_attributes_changed', { 'due_date' => [nil, '2026-10-01'] }],
+                                               ['assigned', {}])
+          end
+        end
+      end
     end
 
     it 'refuses an empty set, a stranger, and a change the catalogue does not know' do

@@ -54,6 +54,20 @@ RSpec.describe PersonTrackable, type: :model do
     expect(serialized([activity])).not_to include('+49 40 1111111', 'Erika Neu')
   end
 
+  it 'names the fields of several saves in one activity, still without a value' do
+    person = create_person
+    Person.transaction do
+      person.update!(phone: '+49 40 1111111')
+      person.update!(notes: 'Neu')
+      person.update!(notes: 'Nur fuer uns')
+      person.update!(name: 'Erika Neu')
+    end
+
+    activity = Activity.where(trackable: person, action: 'updated').sole
+    expect(activity.attribute_changes).to eq('phone' => nil, 'name' => nil)
+    expect(serialized([activity])).not_to include('+49 40 1111111', 'Erika Neu')
+  end
+
   it 'records changed additional details by name only, never their values' do
     person = create_person
     person.update!(additional_details: [{ 'kind' => 'phone', 'label' => 'Fax geheim', 'value' => '+49 30 5550000' }])

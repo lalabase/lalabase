@@ -2,7 +2,7 @@
 <%= '=' * t('notification_mailer.ticket_assignment.subject').length %>
 
 <% if @actor %>
-<%= t('notification_mailer.ticket_assignment.headline', actor: @actor.full_name, title: @ticket&.title.presence || t('notification_mailer.shared.untitled')) %>
+<%= t('notification_mailer.ticket_assignment.headline', actor: @actor.full_name, assignee: @assignee, title: @ticket&.title.presence || t('notification_mailer.shared.untitled')) %>
 <% end %>
 
 <% if @ticket %>

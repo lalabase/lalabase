@@ -180,7 +180,7 @@ class Activity < ApplicationRecord
 
   # Returns formatted changes, keyed by display name. A nil value marks a
   # change with no old/new pair worth showing (a rich-text body, see
-  # Trackable#rich_text_changed_attrs) - the action names it, the details
+  # Trackable#capture_rich_text_changes) - the action names it, the details
   # table skips it.
   def formatted_changes
     return {} if attribute_changes.blank?

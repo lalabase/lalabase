@@ -40,6 +40,17 @@ starts (`db:prepare lalabase:data_backfills`). Without Docker, run
   the admin area said so; the notification in the app was right. The mail says who changed the
   priority, from what to what, in the words of the project's field, and no longer calls the
   ticket blocked (#573).
+- A ticket that is saved with a file is told and mailed once. The history took the stored file for
+  a second edit: a new ticket with a file and an assignee sent three mails, a changed status with
+  a file two (#575).
+- The history names every field of a ticket that was changed in one go, and whoever follows the
+  ticket hears of each of them. Only the last one was told, or none of them when people were
+  assigned in the same step. A change of several tickets at once still tells nobody per ticket.
+  Entries that were never written stay missing (#575).
+- The history of a billing says who marked it as billed, with the invoice number, and who took
+  that back. Neither was ever written (#575).
+- The text part of the mail about an assignment names who was assigned. It said "you" to everybody
+  who follows the ticket (#575).
 - A mail about a project says what happened: a new meeting, a moved ticket, a new member, a
   changed right. Before, every one of them spoke of an announcement. A meeting that was moved to
   another project is called that in the list of the notifications as well (#573).

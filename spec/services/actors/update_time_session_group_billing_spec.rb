@@ -16,6 +16,7 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
   let(:user) { create(:user) }
   let(:project) { create(:project, organisation: organisation) }
   let(:group) { create(:time_session_group, organisation: organisation, creator: user, name: 'Sprint Mai') }
+  let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
 
   before do
     ActsAsTenant.current_tenant = organisation
@@ -72,8 +73,6 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
   end
 
   describe 'transition billed -> unbilled' do
-    let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
-
     it 'clears the invoice data on group + sessions for an explicit billed: 0' do
       session = session_in(billed_group, billed: true, invoice_number: billed_group.invoice_number)
 
@@ -87,6 +86,65 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
       session.reload
       expect(session.billed).to be(false)
       expect(session.invoice_number).to be_nil
+    end
+  end
+
+  # The actor saves the billing twice in one transaction, the transition and then the other
+  # fields. The history only knew the second save: nobody could see who had marked a billing.
+  describe 'the history of the billing' do
+    # What a call leaves in the history: the invoice number a transition set or took back, the old
+    # and new values of any other change.
+    def told(target, params)
+      known = target.activities.pluck(:id)
+      expect(call_actor(target, params)).to be_success
+      target.activities.where.not(id: known).includes(:actor).map do |entry|
+        [entry.action, entry.actor, entry.parameters.slice('invoice_number', 'previous_invoice_number').merge(entry.attribute_changes)]
+      end
+    end
+
+    it 'says who marked it as billed, with the invoice number' do
+      expect(told(group, { billed: '1', invoice_number: 'INV-81', billed_at: '' }))
+        .to eq([['marked_as_billed', user, { 'invoice_number' => 'INV-81' }]])
+    end
+
+    it 'says who marked it as not billed, with the number it had' do
+      number = billed_group.invoice_number
+
+      expect(told(billed_group, { billed: '0' })).to eq([['marked_as_unbilled', user, { 'previous_invoice_number' => number }]])
+    end
+
+    # The commit hands over the transition and the other fields together. The history named the
+    # transition alone then, and nobody could see the new name.
+    it 'also says that the billing was renamed in the step that marked it as billed' do
+      expect(told(group, { billed: '1', invoice_number: 'INV-82', name: 'Sprint Juni' }))
+        .to contain_exactly(['marked_as_billed', user, { 'invoice_number' => 'INV-82' }],
+                            ['updated', user, { 'name' => ['Sprint Mai', 'Sprint Juni'] }])
+    end
+
+    it 'also says that the billing was renamed in the step that marked it as not billed' do
+      number = billed_group.invoice_number
+      name = billed_group.name
+
+      expect(told(billed_group, { billed: '0', name: 'Sprint Juli' }))
+        .to contain_exactly(['marked_as_unbilled', user, { 'previous_invoice_number' => number }],
+                            ['updated', user, { 'name' => [name, 'Sprint Juli'] }])
+    end
+
+    # The page warns about these: the invoice is out already.
+    { name: 'Sprint Juli', description: 'Mit Nachtrag', invoice_number: 'INV-83' }.each do |field, value|
+      it "says that the #{field} of a billed billing was changed after it was billed" do
+        before = billed_group[field]
+
+        expect(told(billed_group, { field => value })).to eq([['billed_data_changed', user, { field.to_s => [before, value] }]])
+      end
+    end
+
+    it 'tells the new name of an open billing as an ordinary change' do
+      expect(told(group, { name: 'Sprint Juli' })).to eq([['updated', user, { 'name' => ['Sprint Mai', 'Sprint Juli'] }]])
+    end
+
+    it 'says nothing when nothing changed' do
+      expect(told(billed_group, { billed: '1', invoice_number: billed_group.invoice_number })).to be_empty
     end
   end
 
@@ -122,7 +180,6 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
     # must roll the whole unbilling back (no silent partial success: group AND
     # sessions keep their billed state including the invoice data).
     it 'rolls the unbilling back when a remaining field is invalid (billed -> unbilled)' do
-      billed_group = create(:time_session_group, :billed, organisation: organisation, creator: user)
       invoice_number = billed_group.invoice_number
       session = session_in(billed_group, billed: true, invoice_number: invoice_number)
 
@@ -167,7 +224,6 @@ RSpec.describe Actors::UpdateTimeSessionGroupBilling, type: :service do
 
   describe '[P1] billing semantics matrix (plan §9.8-4)' do
     context 'on a billed group' do
-      let(:billed_group) { create(:time_session_group, :billed, organisation: organisation, creator: user) }
       let!(:session) { session_in(billed_group, billed: true, invoice_number: billed_group.invoice_number) }
 
       it 'treats an ABSENT :billed key as "no billing change"' do

@@ -54,8 +54,7 @@ RSpec.describe TicketTimelineService do
       it 'returns all items in chronological order' do
         items = service.timeline_items
 
-        # Includes posts, time session, and various activities from callbacks;
-        # the created activity is filtered, the marker stands in its place.
+        # The created activity is filtered, the marker stands in its place.
         expect(items).to include(post1, time_session, post2, updated_activity)
         expect(items).not_to include(created_activity)
         marker = creation_marker(items)
@@ -265,14 +264,9 @@ RSpec.describe TicketTimelineService do
       end
 
       it 'still includes posts and activities' do
-        service = described_class.new(ticket, user)
-        items = service.timeline_items
+        ticket.update!(title: 'Updated')
 
-        posts_in_timeline = items.select { |item| item.is_a?(Post) }
-        activities_in_timeline = items.select { |item| item.is_a?(Activity) }
-
-        expect(posts_in_timeline).not_to be_empty
-        expect(activities_in_timeline).not_to be_empty
+        expect(described_class.new(ticket, user).timeline_items).to include(post, ticket.activities.find_by!(action: 'title_changed'))
       end
     end
 

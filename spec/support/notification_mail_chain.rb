@@ -9,7 +9,8 @@
 #        and stubs nothing.
 # How:   include_context 'with the chain of a notification mail'. `fan_out` writes the rows,
 #        `run_the_chain` also runs the jobs of the rows that leave at once, and `words_of`
-#        gives what a reader reads in each part of a mail.
+#        gives what a reader reads in each part of a mail. `followed_ticket` and
+#        `change_tickets` are the ticket the reader follows and the board's write to it.
 RSpec.shared_context 'with the chain of a notification mail' do
   let(:organisation) { create(:organisation, name: 'Nord GmbH') }
   let(:project) { create(:project, organisation: organisation, name: 'Regalbau') }
@@ -31,6 +32,21 @@ RSpec.shared_context 'with the chain of a notification mail' do
     create(:user, first_name: first_name, last_name: last_name).tap do |user|
       create(:membership, user: user, organisation: organisation, role: role)
     end
+  end
+
+  # A ticket the reader follows. What its creation told is over: no mail of it is left.
+  def followed_ticket(title:, **attributes)
+    create(:ticket, project: project, organisation: organisation, creator: writer, title: title, **attributes).tap do |ticket|
+      NotificationSubscription.system_subscribe(user: reader, item: ticket)
+      run_the_chain
+      mails.clear
+    end
+  end
+
+  # The write of the board: one change or several in one go, to one ticket or to several.
+  def change_tickets(*changes, tickets: [ticket])
+    expect(Actors::ApplyTicketChanges.call(project: project, ticket_ids: tickets.map(&:id), current_user: writer,
+                                           changes: changes)).to be_success
   end
 
   # In the order the events were written, as the queue takes them.

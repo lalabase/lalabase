@@ -63,7 +63,7 @@ en:
               body: What you archive ends up here.
             nothing_yet:
               title: No notifications yet.
-              body: Comments, assignments and mentions show up here.
+              body: Comments, assignments and changes to tickets show up here.
         filter:
           status_label: Status
           view_label: View
@@ -217,6 +217,8 @@ en:
           auto_follow_created_desc: Automatically watch tickets you create
           assigned_auto_follow: Tickets assigned to you are always automatically watched.
           per_ticket_toggle: You can toggle notifications for individual tickets directly on the ticket.
+          ticket_mails: Ticket emails
+          ticket_mails_desc: Choose what you also get an email about. What is switched off above does not come by email either.
           th_event: Event
           th_in_app: In-App
           th_email: Email
@@ -246,8 +248,8 @@ en:
                 other: "%{count} hours"
           save: Save
           # Under the heading of every section: whom it applies to. The ticket settings and the
-          # mail about messages are the person's (User#preferences), the table of events is kept
-          # per organisation (NotificationPreference).
+          # mail about messages are the person's (User#preferences), the mails about tickets and the
+          # table of events are kept per organisation (NotificationPreference).
           scope_all: Applies to all your organisations.
           scope_organisation: Applies to %{organisation} only.
           # The name of a box in the table of events, for a screen reader (the row and the

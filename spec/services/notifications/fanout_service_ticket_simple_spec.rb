@@ -324,6 +324,71 @@ RSpec.describe Notifications::FanoutService, 'simplified ticket notifications' d
   end
 
   # =========================================================================
+  # The mail beside the notification
+  # =========================================================================
+
+  # A ticket is asked about twice: the switches above say whether a person is told at all, a row
+  # of NotificationPreference whether a mail comes along. The order of the rows is
+  # NotificationPreference.deciding_row (spec/models/notification_preference_order_spec.rb);
+  # here it is that the fanout of a ticket asks for it at all.
+  describe 'the mail beside the notification' do
+    def row(organisation: nil, **attributes)
+      NotificationPreference.create!({ user: watcher, organisation: organisation, event_type: 'ticket_commented',
+                                       channel: 'email', enabled: true, frequency: 'immediate' }.merge(attributes))
+    end
+
+    # The channels a comment reached the watcher on.
+    def channels_after_a_comment
+      expect(run_fanout(create(:activity, :post_added, organisation: organisation, trackable: ticket, actor: actor))[:success])
+        .to be(true)
+      Notification.where(recipient: watcher, notifiable: ticket).pluck(:channel)
+    end
+
+    # What a bounce or a complaint writes (EmailLog#disable_all_email_notifications!).
+    it 'stays out where the row for every organisation is off' do
+      row(enabled: false, frequency: 'never')
+
+      expect(channels_after_a_comment).to eq(['in_app'])
+    end
+
+    it 'goes by the row of this organisation before the one for every organisation' do
+      row(enabled: false, frequency: 'never')
+      row(organisation: organisation)
+
+      expect(channels_after_a_comment).to contain_exactly('in_app', 'email')
+    end
+
+    it 'stays out where a row is on and never delivered' do
+      row(organisation: organisation, frequency: 'never')
+
+      expect(channels_after_a_comment).to eq(['in_app'])
+    end
+
+    it 'is not held back by a row of another organisation, of another event or of the list' do
+      row(organisation: create(:organisation), enabled: false)
+      row(organisation: organisation, event_type: 'ticket_assigned', enabled: false)
+      row(organisation: organisation, channel: 'in_app', enabled: false)
+
+      expect(channels_after_a_comment).to contain_exactly('in_app', 'email')
+    end
+
+    it 'asks for the rows of all recipients at once' do
+      Prosopite.pause # two more followers, written one after the other
+      2.times do
+        follower = create(:user)
+        create(:membership, user: follower, organisation: organisation, role: admin_role, active: true)
+        NotificationSubscription.create!(user: follower, subscribable: ticket, mode: 'follow')
+      end
+      row(organisation: organisation, enabled: false)
+
+      statements = capture_sql { channels_after_a_comment }
+
+      expect(Notification.where(notifiable: ticket, channel: 'email').count).to eq(3) # the creator and the two
+      expect(statements.grep(/FROM "notification_preferences"/).size).to eq(1)
+    end
+  end
+
+  # =========================================================================
   # Non-subscriber exclusion
   # =========================================================================
 

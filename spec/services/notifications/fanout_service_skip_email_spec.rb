@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
 # skip_email channel override (doc/onboarding_plan.md, Outside Voice #1/#8):
-# ticket notifications are hard-wired to [:in_app, :email]. Seeded onboarding
-# assignments must reach the inbox WITHOUT triggering assignment e-mails right
-# after signup — the override has to cut the email channel BEFORE notification
-# creation (an email Notification row could still be delivered later by
-# retries/jobs, so suppressing delivery alone is not enough). The contract:
-# with skip_email there is no email Notification AND no EmailDeliveryJob.
+# a ticket notification comes with a mail unless the person switched that mail
+# off. Seeded onboarding assignments must reach the inbox WITHOUT triggering
+# assignment e-mails right after signup — the override has to cut the email
+# channel BEFORE notification creation (an email Notification row could still be
+# delivered later by retries/jobs, so suppressing delivery alone is not enough).
+# The contract: with skip_email there is no email Notification AND no
+# EmailDeliveryJob.
 require 'rails_helper'
 
 RSpec.describe Notifications::FanoutService, 'skip_email channel override' do

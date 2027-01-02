@@ -8,7 +8,7 @@ require 'rails_helper'
 # Three readers go by it, each with rows it found its own way:
 #
 #   .resolve_for                  one event for one person (the suppressor, the
-#                                 index outcome, the fallback of the fanout)
+#                                 index outcome)
 #   FanoutService#resolve_preference_from_batch
 #                                 the rows the fanout loaded for all recipients
 #   .delivered_without_scope      the table of the settings, where no item is named

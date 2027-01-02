@@ -63,7 +63,7 @@ de:
               body: Was du archivierst, landet hier.
             nothing_yet:
               title: Noch keine Mitteilungen.
-              body: Kommentare, Zuweisungen und Erwähnungen erscheinen hier.
+              body: Kommentare, Zuweisungen und Änderungen an Tickets erscheinen hier.
         filter:
           status_label: Status
           view_label: Ansicht
@@ -217,6 +217,8 @@ de:
           auto_follow_created_desc: Tickets die du erstellst automatisch beobachten
           assigned_auto_follow: Tickets die dir zugewiesen werden, werden immer automatisch beobachtet.
           per_ticket_toggle: Du kannst Mitteilungen für einzelne Tickets direkt am Ticket an- und ausschalten.
+          ticket_mails: E-Mails zu Tickets
+          ticket_mails_desc: Wähle aus, wofür du zusätzlich eine E-Mail bekommst. Was oben ausgeschaltet ist, kommt auch nicht per E-Mail.
           th_event: Ereignis
           th_in_app: In-App
           th_email: E-Mail
@@ -247,8 +249,8 @@ de:
                 other: "%{count} Stunden"
           save: Speichern
           # Under the heading of every section: whom it applies to. The ticket settings and the
-          # mail about messages are the person's (User#preferences), the table of events is kept
-          # per organisation (NotificationPreference).
+          # mail about messages are the person's (User#preferences), the mails about tickets and the
+          # table of events are kept per organisation (NotificationPreference).
           scope_all: Gilt für alle deine Organisationen.
           scope_organisation: Gilt nur für %{organisation}.
           # The name of a box in the table of events, for a screen reader (the row and the

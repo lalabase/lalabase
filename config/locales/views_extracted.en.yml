@@ -79,7 +79,7 @@ en:
         priority_label: 'Priority:'
         event_description:
           mention: When you are mentioned in comments or tickets
-          ticket_assigned: When a ticket is assigned to you
+          ticket_assigned: When a ticket is assigned to you or to somebody else
           ticket_blocker: When the priority of a ticket changes
           ticket_commented: When someone comments on a ticket
           ticket_status_changed: When the status of a ticket changes

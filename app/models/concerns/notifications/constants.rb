@@ -63,6 +63,17 @@ module Notifications
       EVENT_TYPE_TICKET_STATUS_CHANGED
     ].freeze
 
+    # The mails about a ticket a person switches on and off, one box each in the
+    # settings (organisations/notifications/_settings), in the order of the
+    # switches above them. Every event of the list above but the mention, which no
+    # code writes: a box for it would switch nothing.
+    TICKET_MAIL_EVENT_TYPES = [
+      EVENT_TYPE_TICKET_STATUS_CHANGED,
+      EVENT_TYPE_TICKET_BLOCKER,
+      EVENT_TYPE_TICKET_COMMENTED,
+      EVENT_TYPE_TICKET_ASSIGNED
+    ].freeze
+
     # Defines which activity keys and actions lead to which notification event type.
     # The keys (`activity.key`) take precedence over the actions (`activity.action`).
     EVENT_TYPE_MAPPING = {

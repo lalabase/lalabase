@@ -36,6 +36,24 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
 
   def lane_params = JSON.parse(html.at_css('.inbox-page')['data-lane-params'])
 
+  # The form of one section as the page drew it.
+  def form(section) = html.at_css("[data-settings-section='#{section}'] form")
+
+  def box(event_type, channel)
+    html.at_css("input[type=checkbox][name='preferences[#{event_type}][#{channel}][enabled]']")
+  end
+
+  # Whether the event reaches the person on the channel in this organisation, as the delivery asks.
+  def delivered?(event_type, channel)
+    NotificationPreference.resolve_for(user: user, event_type: event_type, channel: channel).should_deliver_now?
+  end
+
+  # A stored row of the mail channel: of an organisation, or (nil) for all of them.
+  def preference(organisation, event_type, enabled)
+    NotificationPreference.create!(user: user, organisation: organisation, event_type: event_type, channel: 'email',
+                                   enabled: enabled, frequency: enabled ? 'immediate' : 'never')
+  end
+
   def json_patch(params)
     patch preferences_organisation_notifications_path(organisation), params: params,
                                                                      headers: { 'Accept' => 'application/json' }
@@ -143,7 +161,7 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
 
       sections = html.css('[data-testid="notification-settings"] [data-settings-section]')
       expect(sections.map { |section| section['data-settings-section'] })
-        .to eq(%w[tickets conversations projects_documents system code_index])
+        .to eq(%w[tickets ticket_mails conversations projects_documents system code_index])
       sections.each do |section|
         expect(section['data-controller']).to eq('preferences-autosave')
         expect(section.css('form').size).to eq(1)
@@ -164,14 +182,7 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
                                                      channel: I18n.t("#{scope}.th_email"))
       labelled = boxes.find { |box| box['name'] == 'preferences[index_failed][email][enabled]' }
       expect(html.at_css("##{labelled['aria-labelledby']}").text).to eq(email)
-      expect(html.css('[data-testid="notification-settings"] noscript button[type=submit]').size).to eq(5)
-    end
-
-    it 'asks about the mail of messages' do
-      inbox(settings: 1)
-
-      sections = html.css('[data-settings-section]').map { |section| section['data-settings-section'] }
-      expect(sections).to eq(%w[tickets conversations projects_documents system code_index])
+      expect(html.css('[data-testid="notification-settings"] noscript button[type=submit]').size).to eq(6)
     end
 
     # The page and the write go by one list (User::NotificationSettings::TICKET_SWITCHES):
@@ -193,31 +204,6 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
   # section sends every box it draws, so a box drawn empty where its channel is on
   # wrote "off" with one change for every channel of the section the person never touched.
   describe 'the boxes of the table of events' do
-    def box(event_type, channel)
-      html.at_css("input[type=checkbox][name='preferences[#{event_type}][#{channel}][enabled]']")
-    end
-
-    def delivered?(event_type, channel)
-      NotificationPreference.resolve_for(user: user, event_type: event_type, channel: channel).should_deliver_now?
-    end
-
-    # What the form of a section sends after one box was clicked: every field as
-    # drawn (the script sends FormData), that one checkbox the other way.
-    def section_with_one_box_flipped(key, flipped)
-      html.at_css("[data-settings-section='#{key}'] form").css('input[name]').filter_map do |input|
-        next [input['name'], input['value']] unless input['type'] == 'checkbox'
-
-        on = input['checked'].present?
-        on = !on if input['name'] == flipped
-        [input['name'], input['value']] if on
-      end
-    end
-
-    def preference(organisation, event_type, enabled)
-      NotificationPreference.create!(user: user, organisation: organisation, event_type: event_type, channel: 'email',
-                                     enabled: enabled, frequency: enabled ? 'immediate' : 'never')
-    end
-
     it 'shows what applies here: the row of this organisation, else the one for every organisation, else on' do
       preference(organisation, 'document_added', false)
       preference(nil, 'system_message', false)
@@ -243,10 +229,7 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
       inbox(settings: 1)
       expect([box('system_message', 'email')['checked'], box('system_message', 'in_app')['checked']]).to all(be_nil)
 
-      body = section_with_one_box_flipped('system', 'preferences[system_message][in_app][enabled]')
-      patch preferences_organisation_notifications_path(organisation),
-            params: Rack::Utils.parse_nested_query(URI.encode_www_form(body)),
-            headers: { 'Accept' => 'application/json' }
+      json_patch(fields_of(form('system'), flipped: 'preferences[system_message][in_app][enabled]'))
 
       expect(response.parsed_body).to eq('success' => true, 'errors' => [])
       expect(delivered?('system_message', 'email')).to be(false)
@@ -255,16 +238,56 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
 
     it 'changes the one box clicked and leaves the channels nobody touched on' do
       inbox(settings: 1)
-      body = section_with_one_box_flipped('projects_documents', 'preferences[document_added][email][enabled]')
 
-      patch preferences_organisation_notifications_path(organisation),
-            params: Rack::Utils.parse_nested_query(URI.encode_www_form(body)),
-            headers: { 'Accept' => 'application/json' }
+      json_patch(fields_of(form('projects_documents'), flipped: 'preferences[document_added][email][enabled]'))
 
       expect(response.parsed_body).to eq('success' => true, 'errors' => [])
       expect([delivered?('document_added', 'in_app'), delivered?('project_announcement', 'in_app'),
               delivered?('project_announcement', 'email')]).to all(be(true))
       expect(delivered?('document_added', 'email')).to be(false)
+    end
+  end
+
+  # The mails about a ticket, one box each: the row the unsubscribe link of such a mail writes.
+  # Whether the ticket stands in the list of the notifications is the section above it.
+  describe 'the boxes of the mails about tickets' do
+    let(:mails) { Notifications::Constants::TICKET_MAIL_EVENT_TYPES }
+
+    # Whoever makes another event leave as a mail at once gives it a box, or nobody can stop it
+    # but over the link in the mail. The mention is a constant without a writer.
+    it 'has a box for every mail that leaves at once' do
+      expect(mails).to match_array(Notifications::Constants::IMMEDIATE_DELIVERY_EVENTS - ['mention'])
+    end
+
+    it 'draws one per mail and none for the list, each as it applies here, named as the unsubscribe page names it' do
+      preference(organisation, 'ticket_commented', false)
+      preference(nil, 'ticket_blocker', false)
+      preference(nil, 'ticket_assigned', false)
+      preference(organisation, 'ticket_assigned', true)
+      preference(create(:organisation), 'ticket_status_changed', false)
+
+      inbox(settings: 1)
+
+      boxes = form('ticket_mails').css('input[type=checkbox]')
+      expect(boxes.map { |drawn| [drawn['name'], drawn['checked'].present?] })
+        .to eq([['preferences[ticket_status_changed][email][enabled]', true], ['preferences[ticket_blocker][email][enabled]', false],
+                ['preferences[ticket_commented][email][enabled]', false], ['preferences[ticket_assigned][email][enabled]', true]])
+      expect(boxes.map { |drawn| html.at_css("##{drawn['aria-labelledby']}").text.strip })
+        .to eq(mails.map { |event_type| I18n.t("notifications.titles.#{event_type}") })
+    end
+
+    # A save writes every channel of an event it was not told about as off
+    # (UpdatePreferencesService), and this section draws no box for the list.
+    it 'saves the one box clicked, for the mail alone' do
+      inbox(settings: 1)
+
+      json_patch(fields_of(form('ticket_mails'), flipped: 'preferences[ticket_blocker][email][enabled]'))
+
+      expect(response.parsed_body).to eq('success' => true, 'errors' => [])
+      expect(mails.index_with { |event_type| delivered?(event_type, 'email') })
+        .to eq('ticket_status_changed' => true, 'ticket_blocker' => false, 'ticket_commented' => true, 'ticket_assigned' => true)
+      expect(NotificationPreference.where(user: user).pluck(:channel).uniq).to eq(['email'])
+      expect(NotificationPreference.where(user: user).pluck(:organisation_id).uniq).to eq([organisation.id])
     end
   end
 
@@ -375,12 +398,8 @@ RSpec.describe 'The settings of the notifications in the lane of the inbox', typ
     it 'comes back into the lane beside the list it was sent from, with its search and view' do
       unread = Inbox::MasterListPresenter::STATUS_VIEWS.fetch('unread')
       inbox(settings: 1, search: 'Angebot', state_filters: unread)
-      form = html.at_css("[data-settings-section='tickets'] form")
-      fields = form.css('input[name]').filter_map do |input|
-        [input['name'], input['value']] unless input['type'] == 'checkbox' && input['checked'].blank?
-      end
 
-      patch form['action'], params: Rack::Utils.parse_nested_query(URI.encode_www_form(fields))
+      patch form('tickets')['action'], params: fields_of(form('tickets'))
 
       back = URI.parse(response.location)
       expect(back.path).to eq(organisation_notifications_path(organisation))

@@ -450,6 +450,18 @@ Important:
    Every OTHER mailer (invitations, Devise, data export, founder request) is logged by the
    delivery callback in `config/initializers/email_log.rb` through `EmailLogs::RecordDelivery`
    (since 2026-12-04): a row with `source` instead of a notification, never a body.
+   * **Whether a recipient gets an email row at all** is one rule for every event of the fanout, a
+     ticket's too (`FanoutService#determine_channels_for_recipient`; the mail about messages asks
+     `Conversations::MailGate`, the outcome of an index `IndexOutcomeNotifier`): on, unless the row of
+     `NotificationPreference` that decides is off. The button behind the unsubscribe link of a mail
+     writes that row (`NotificationUnsubscribesController`), the settings do, and so does the stop
+     after a bounce or a complaint (`EmailLog`). Until 2026-12-31 a ticket never asked for it: the
+     page said "no more mails", and the next one went out. A mail about a ticket that leaves at once
+     has a box in the settings, section `ticket_mails` (`TICKET_MAIL_EVENT_TYPES`, every event of
+     `IMMEDIATE_DELIVERY_EVENTS` but the mention); it writes the same row and is the way back from
+     the button. Guards: "the mail about a ticket" in
+     `spec/requests/notification_unsubscribes_spec.rb` (from the mail over the button to the next
+     event and back), "the mail beside the notification" in `fanout_service_ticket_simple_spec.rb`.
    * **Which email row is sent** says `Notification#should_send_immediately?`, asked by the fanout
      when it wrote the row: a score of 80 or more, or an event of `IMMEDIATE_DELIVERY_EVENTS` (a
      comment, an assignment, a changed status or priority of a ticket; a mention as well, which
@@ -480,6 +492,8 @@ Important:
      write asked a section that was no hash for its boxes (a 500). A slot that is no hash
      (the column is free JSON) reads as no setting and is written over by the next save;
      that holds for the slot of the conversations' mail as well (one reader, `#slot`).
+     A switch says whether the person is told at all, in every organisation, and turns the
+     notification and its mail off together; whether a mail comes along is the row of point 2.
    * The order in which a row of `NotificationPreference` decides is
      `NotificationPreference.deciding_row`: the item, its project, the organisation, the
      person's row for every organisation (a bounce writes one), else the default, which is on
@@ -494,8 +508,11 @@ Important:
      write of the settings (`UpdatePreferencesService`, which the button of that page calls
      for its one box), so a save changes the row the page shows. ⚠️ The schema still lets
      such twins stand; an index that takes NULL for equal, with a cleanup of the rows there
-     are, is open. One writer does not go by it yet: the stop after a bounce (`EmailLog`)
-     switches off one row of the level and leaves its time. Guards:
+     are, is open. The stop after a bounce, a complaint or an unsubscribe at the provider
+     (`EmailLog#stop_emails!`) goes past the order: it switches off EVERY mail row the person has
+     for the event, in every organisation, and adds the one for all of them, because a save of the
+     settings leaves a row that says on for each box of its section, and that row decides first.
+     Guards: `spec/models/email_log_disable_notifications_spec.rb`,
      `spec/models/notification_preference_order_spec.rb` (the three readers, the same
      questions), `spec/models/user/notification_settings_spec.rb`,
      `spec/requests/notification_unsubscribes_spec.rb`.

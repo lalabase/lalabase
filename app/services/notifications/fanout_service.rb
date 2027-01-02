@@ -13,6 +13,8 @@
 #   notifications (filtered by user settings for event types).
 # - Non-tickets (Project, Document, etc.): Existing score-based logic with
 #   ScoreCalculator + Suppressor.
+# Whether a recipient also gets a MAIL is one rule for both paths
+# (#determine_channels_for_recipient).
 #
 # EXAMPLE:
 # Ticket #123 gets a comment from Tim
@@ -311,7 +313,7 @@ module Notifications
     end
 
     # Existing score-based filter for non-ticket notifications.
-    def should_notify_for_generic?(recipient, channel, score, prefetch_data = {})
+    def should_notify_for_generic?(recipient, channel, score, prefetch_data)
       guaranteed = guaranteed_recipient_ids.include?(recipient.id)
 
       # Use pre-fetched data for Suppressor if available
@@ -336,47 +338,29 @@ module Notifications
     # Channel Determination
     # =========================================================================
 
-    def determine_channels_for_recipient(recipient, prefetch_data = {})
-      if @activity.trackable.is_a?(Ticket)
-        # In-app-only escape hatch (mirrors the skip_notifications parameter in
-        # should_create_notifications?): system-generated activities such as the
-        # onboarding seed assignments must reach the inbox but never send mail,
-        # and so must the tickets a merge of two field values rewrites
-        # (Actors::MergeTicketAttributeOption), one mail per ticket otherwise.
-        # Cutting the channel HERE (before notification creation) guarantees no
-        # email Notification row exists that a later retry/job could deliver.
-        return [:in_app] if @activity.parameters&.dig('skip_email')
+    # The list of the notifications always, and a mail unless a row of
+    # NotificationPreference holds it back. The unsubscribe link of a mail writes
+    # such a row, the settings do, and EmailLog after a bounce or a complaint.
+    #
+    # A ticket is asked about twice, each question with an owner of its own.
+    # WHETHER a person is told is their switch per event, one for all
+    # organisations; it turns off the notification and its mail together
+    # (User::NotificationSettings, asked in #should_notify_for_ticket?). Whether a
+    # mail comes ALONG is the row, as for every other event. Until 2026-12-31 a
+    # ticket never asked for the row: the page behind the unsubscribe link said
+    # "no more mails", stored it, and the next mail went out.
+    def determine_channels_for_recipient(recipient, prefetch_data)
+      # In-app-only escape hatch (mirrors the skip_notifications parameter in
+      # should_create_notifications?): system-generated activities such as the
+      # onboarding seed assignments must reach the inbox but never send mail,
+      # and so must the tickets a merge of two field values rewrites
+      # (Actors::MergeTicketAttributeOption), one mail per ticket otherwise.
+      # Cutting the channel HERE (before notification creation) guarantees no
+      # email Notification row exists that a later retry/job could deliver.
+      return [:in_app] if @activity.trackable.is_a?(Ticket) && @activity.parameters&.dig('skip_email')
 
-        # DELIBERATE simplification: ticket channels are NOT controlled via the
-        # hierarchical NotificationPreference system. Instead, tickets use the
-        # simple JSONB toggles in User::NotificationSettings
-        # (ticket_notify_on_comment?, etc.), which are checked in
-        # should_notify_for_ticket? via the User facade
-        # ticket_notification_enabled_for?.
-        # This reduces complexity for the user — one toggle per event type
-        # instead of nested channel preferences.
-        %i[in_app email]
-      else
-        # Use pre-fetched preferences for non-tickets
-        channels = [:in_app]
-        email_preference = resolve_preference_from_batch(
-          prefetch_data, recipient.id, 'email'
-        )
-
-        if email_preference
-          channels << :email if email_preference.enabled?
-        else
-          # Fallback to DB query if no prefetch data available
-          email_preference = NotificationPreference.resolve_for(
-            user: recipient,
-            event_type: derive_event_type,
-            channel: :email,
-            scope: @activity.trackable
-          )
-          channels << :email if email_preference.enabled?
-        end
-        channels
-      end
+      email_preference = resolve_preference_from_batch(prefetch_data, recipient.id, 'email')
+      email_preference.should_deliver_now? ? %i[in_app email] : [:in_app]
     end
 
     # =========================================================================
@@ -445,19 +429,18 @@ module Notifications
         data[:existing_groups][key] ||= notif # Keep first (most recent)
       end
 
-      # 2. For non-ticket path: pre-fetch subscriptions and preferences
+      # 2. Preferences for channel determination + Suppressor
+      #    Load ALL preferences for these users + event_type to enable hierarchy resolution
+      data[:preferences] = NotificationPreference
+                           .where(user_id: recipient_ids, event_type: derive_event_type)
+                           .to_a
+                           .group_by(&:user_id)
+
+      # 3. For non-ticket path: pre-fetch the subscriptions for the Suppressor
       unless is_ticket
-        # Subscriptions for Suppressor
         data[:subscriptions] = NotificationSubscription
                                .where(user_id: recipient_ids, subscribable: trackable)
                                .index_by(&:user_id)
-
-        # Preferences for channel determination + Suppressor
-        # Load ALL preferences for these users + event_type to enable hierarchy resolution
-        data[:preferences] = NotificationPreference
-                             .where(user_id: recipient_ids, event_type: derive_event_type)
-                             .to_a
-                             .group_by(&:user_id)
       end
 
       data
@@ -503,15 +486,12 @@ module Notifications
 
     # The row that decides for one recipient and channel, from the rows this run
     # loaded for all recipients (prefetch_data[:preferences]), or the default when
-    # none decides. The order is NotificationPreference.deciding_row, the one
-    # .resolve_for goes by; nil when nothing was loaded for the recipient, and the
-    # caller asks .resolve_for.
+    # none decides: most people have no row, and none of them costs a query of its
+    # own. The order is NotificationPreference.deciding_row, the one .resolve_for
+    # goes by.
     def resolve_preference_from_batch(prefetch_data, user_id, channel)
-      user_prefs = prefetch_data.dig(:preferences, user_id)
-      return nil unless user_prefs
-
       channel_str = channel.to_s
-      rows = user_prefs.select { |p| p.channel == channel_str }
+      rows = prefetch_data.fetch(:preferences).fetch(user_id, []).select { |p| p.channel == channel_str }
 
       NotificationPreference.deciding_row(rows, scope: @activity.trackable, organisation: @organisation) ||
         NotificationPreference.create_default_for(
